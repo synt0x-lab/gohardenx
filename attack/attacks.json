@@ -1,0 +1,500 @@
+{
+  "about": "The attacks of gohardenx. Ignore fields that you do not know: later versions may add some. An ID never changes its meaning, but titles and texts may change.",
+  "attacks": [
+    {
+      "id": "GHX-ACCESS-01",
+      "title": "a visitor without a login gets in",
+      "cwe": [
+        "CWE-306"
+      ],
+      "owasp_top10": [
+        "A07:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-8.2.1",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "Somebody without a login used a route that the rule keeps for people who are signed in. The request changed something, or the answer showed what only a successful answer shows.",
+      "does_not_prove": "It does not prove that the rule itself is right, or that nobody else gets in.",
+      "skip": [],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-ACCESS-02",
+      "title": "somebody without the required role gets in",
+      "cwe": [
+        "CWE-862"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-8.2.1",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "Somebody without the role that the rule asks for used the route. The request changed something, or the answer showed what only a successful answer shows.",
+      "does_not_prove": "It does not prove that the rule itself is right, or that nobody else gets in.",
+      "skip": [],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-ACCESS-03",
+      "title": "an owner without the required role gets in",
+      "cwe": [
+        "CWE-862"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-8.2.1",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "The owner of an object used a route that also asks for a role, and the owner does not have that role.",
+      "does_not_prove": "It does not prove that the rule itself is right, or that nobody else gets in.",
+      "skip": [],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-ACCESS-04",
+      "title": "somebody gets at an object of another user",
+      "cwe": [
+        "CWE-639"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-8.2.2",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "Somebody read or changed a new object that belongs to another user, although the rule does not allow it.",
+      "does_not_prove": "It does not prove which other objects or fields are open. Without this finding, not every ID and field is known to be safe.",
+      "skip": [],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-ACCESS-05",
+      "title": "an ID of another user is accepted next to an own one",
+      "cwe": [
+        "CWE-639"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-8.2.2",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "A request with one ID of the user and one ID of another user reached the object of the other user. The application checks the IDs one by one, but not that they belong together.",
+      "does_not_prove": "It does not prove which other combinations work.",
+      "skip": [],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-ACCESS-06",
+      "title": "a list shows an object of another user",
+      "cwe": [
+        "CWE-639"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-8.2.2",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "A page without an ID in its address showed a new object of another user to somebody who may not read that object.",
+      "does_not_prove": "It says nothing about other pages of the list, or about filters and search.",
+      "skip": [],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-ACCESS-07",
+      "title": "a foreign object can be told from a missing one",
+      "cwe": [
+        "CWE-204"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [],
+      "proves": "The answer for an object of another user always differs from the answer for an object that does not exist. So anybody can find out which IDs exist.",
+      "does_not_prove": "It does not prove that the content of the object leaks. Differences in time are not measured.",
+      "skip": [],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-ACCESS-08",
+      "title": "somebody gets in where nobody may",
+      "cwe": [
+        "CWE-862"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-8.2.1",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "The rule says that nobody may use this route, and an answer showed what only a successful answer shows.",
+      "does_not_prove": "Without this finding, only one address is known to refuse. It says nothing about others that the same pattern matches.",
+      "skip": [],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-CSRF-01",
+      "title": "a request that is marked as coming from another site is accepted",
+      "cwe": [
+        "CWE-352"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-3.5.1",
+          "covers": "part",
+          "note": ""
+        },
+        {
+          "id": "v5.0.0-3.5.2",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "The application carried out a request that a form on another website can send, although the request said that it came from there.",
+      "does_not_prove": "It does not prove that a browser sends the login with it. A SameSite cookie may prevent that. PUT, PATCH and DELETE are not tried.",
+      "skip": [],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-CSRF-02",
+      "title": "a request that is marked as coming from another subdomain is accepted",
+      "cwe": [
+        "CWE-352"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-3.5.1",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "The application carried out a request that said that it came from another subdomain of the same site. SameSite cookies do not stop such a request.",
+      "does_not_prove": "It does not prove that an attacker controls a subdomain.",
+      "skip": [],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-CSRF-03",
+      "title": "a GET request changes the object",
+      "cwe": [
+        "CWE-352"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-3.5.3",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "Opening an address changed the object. A link or an image on any website can open that address for a user who is signed in.",
+      "does_not_prove": "It says nothing about changes to other data.",
+      "skip": [],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-HEADER-01",
+      "title": "an answer has no X-Content-Type-Options: nosniff",
+      "cwe": [
+        "CWE-693"
+      ],
+      "owasp_top10": [
+        "A06:2025",
+        "A02:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-3.4.4",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "At least one answer went out without this header, so a browser may guess the type of its content.",
+      "does_not_prove": "It says nothing about answers that the test did not see, or about headers that a proxy adds or removes.",
+      "skip": [
+        "headers",
+        "X-Content-Type-Options"
+      ],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-HEADER-02",
+      "title": "an HTML page can be shown inside another site",
+      "cwe": [
+        "CWE-1021"
+      ],
+      "owasp_top10": [
+        "A06:2025",
+        "A02:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-3.4.6",
+          "covers": "part",
+          "note": "The requirement asks for frame-ancestors. This check also accepts X-Frame-Options, which is not enough for the requirement."
+        }
+      ],
+      "proves": "At least one HTML page went out without frame-ancestors and without X-Frame-Options, so another website can show it in a frame.",
+      "does_not_prove": "It says nothing about answers that the test did not see, or about headers that a proxy adds or removes.",
+      "skip": [
+        "headers",
+        "X-Frame-Options"
+      ],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-HEADER-03",
+      "title": "an HTML page has no Content-Security-Policy that limits scripts",
+      "cwe": [
+        "CWE-693"
+      ],
+      "owasp_top10": [
+        "A06:2025",
+        "A02:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-3.4.3",
+          "covers": "part",
+          "note": "The requirement asks for a header with certain directives. This check also accepts a meta element, and does not judge how good the policy is."
+        }
+      ],
+      "proves": "At least one HTML page went out without a policy that limits which scripts may run.",
+      "does_not_prove": "A page that passes may still have a weak policy, for example with unsafe-inline. It says nothing about answers that the test did not see, or about headers that a proxy adds or removes.",
+      "skip": [
+        "headers",
+        "Content-Security-Policy"
+      ],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-HEADER-04",
+      "title": "an HTML page has no Referrer-Policy",
+      "cwe": [
+        "CWE-200"
+      ],
+      "owasp_top10": [
+        "A01:2025",
+        "A02:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-3.4.5",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "At least one HTML page went out without a policy for the Referer header, or with one that sends full addresses to other websites.",
+      "does_not_prove": "It does not prove that an address holds something secret. It says nothing about answers that the test did not see, or about headers that a proxy adds or removes.",
+      "skip": [
+        "headers",
+        "Referrer-Policy"
+      ],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-CACHE-01",
+      "title": "an answer with personal data may be stored",
+      "cwe": [
+        "CWE-525"
+      ],
+      "owasp_top10": [
+        "A06:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-14.3.2",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "A page that shows data of a signed-in user went out without no-store, so the browser may keep it on the computer.",
+      "does_not_prove": "Personal data is found only by the texts that the test knows. It says nothing about answers that the test did not see, or about headers that a proxy adds or removes.",
+      "skip": [
+        "no-store"
+      ],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-COOKIE-01",
+      "title": "the session cookie has no HttpOnly",
+      "cwe": [
+        "CWE-1004"
+      ],
+      "owasp_top10": [
+        "A02:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-3.3.4",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "The application set the cookie of the login without HttpOnly, so a script on the page can read it.",
+      "does_not_prove": "It does not prove that an attacker can run a script. Other cookies are not checked.",
+      "skip": [
+        "cookies"
+      ],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-COOKIE-02",
+      "title": "the session cookie has no SameSite",
+      "cwe": [
+        "CWE-1275"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-3.3.2",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "The application set the cookie of the login without SameSite, or with None, so a browser may send it with requests from other websites.",
+      "does_not_prove": "It does not prove that such a request succeeds. Other cookies are not checked.",
+      "skip": [
+        "cookies"
+      ],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-COOKIE-03",
+      "title": "the session cookie has no Secure",
+      "cwe": [
+        "CWE-614"
+      ],
+      "owasp_top10": [
+        "A02:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-3.3.1",
+          "covers": "part",
+          "note": "The requirement also asks for a certain beginning of the name. This check does not."
+        }
+      ],
+      "proves": "The application set the cookie of the login over HTTPS without Secure, so a browser also sends it without encryption.",
+      "does_not_prove": "It does not prove that the application answers without encryption. Other cookies are not checked.",
+      "skip": [
+        "cookies"
+      ],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-RULE-01",
+      "title": "a route has no rule that says who may use it",
+      "cwe": [
+        "CWE-862"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-8.1.1",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "The application has a route that nobody wrote a rule for, so the test cannot say who should get in.",
+      "does_not_prove": "It does not prove that the route is open. It was not attacked.",
+      "skip": [],
+      "since": "v0.1.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-RULE-02",
+      "title": "no rule says who may use this method",
+      "cwe": [
+        "CWE-862"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-8.1.1",
+          "covers": "part",
+          "note": ""
+        },
+        {
+          "id": "v5.0.0-4.1.4",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "A route accepts an HTTP method that no rule names.",
+      "does_not_prove": "It does not prove that somebody gets in who should not. Only a user who may use the route with another method was tried.",
+      "skip": [],
+      "since": "v0.1.0",
+      "retired": ""
+    }
+  ],
+  "schema": 1,
+  "standards": {
+    "asvs": "5.0.0",
+    "owasp_top10": "2025"
+  }
+}

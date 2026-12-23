@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem in gohardenx
+    url: https://github.com/synt0x-lab/gohardenx/security/advisories/new
+    about: Report it privately, also a green run that hides something. See SECURITY.md.

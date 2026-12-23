@@ -1,0 +1,27 @@
+# The IDs of released attacks: the ID, a space, and what the attack proves in a few words.
+#
+# Each release adds its new ones. A line that was released is never changed or removed. See
+# TestReleasedIDs.
+
+# v0.1.0
+GHX-ACCESS-01 a visitor without a login gets in
+GHX-ACCESS-02 somebody without the required role gets in
+GHX-ACCESS-03 an owner without the required role gets in
+GHX-ACCESS-04 somebody gets at an object of another user
+GHX-ACCESS-05 an ID of another user is accepted next to an own one
+GHX-ACCESS-06 a list shows an object of another user
+GHX-ACCESS-07 a foreign object can be told from a missing one
+GHX-ACCESS-08 somebody gets in where nobody may
+GHX-CSRF-01 a request that is marked as coming from another site is accepted
+GHX-CSRF-02 a request that is marked as coming from another subdomain is accepted
+GHX-CSRF-03 a GET request changes the object
+GHX-HEADER-01 an answer has no X-Content-Type-Options: nosniff
+GHX-HEADER-02 an HTML page can be shown inside another site
+GHX-HEADER-03 an HTML page has no Content-Security-Policy that limits scripts
+GHX-HEADER-04 an HTML page has no Referrer-Policy
+GHX-CACHE-01 an answer with personal data may be stored
+GHX-COOKIE-01 the session cookie has no HttpOnly
+GHX-COOKIE-02 the session cookie has no SameSite
+GHX-COOKIE-03 the session cookie has no Secure
+GHX-RULE-01 a route has no rule that says who may use it
+GHX-RULE-02 no rule says who may use this method

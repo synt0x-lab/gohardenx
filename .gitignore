@@ -1,0 +1,15 @@
+# Build output
+/dist/
+*.test
+*.out
+*.prof
+
+# Local notes, not part of the project
+/forblog/
+
+# Secrets, editors and systems
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store

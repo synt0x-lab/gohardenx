@@ -1,0 +1,44 @@
+name: Missed attack
+description: An attack works, but gohardenx did not report it
+title: "Missed: "
+labels: ["missed attack"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        If gohardenx tries this attack according to its documentation and is green all the same,
+        please report it privately instead (SECURITY.md). Leave out passwords, tokens and data of
+        real people, and do not name an application of somebody else.
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: Of gohardenx, Go and the framework
+      placeholder: gohardenx v0.1.0, Go 1.27.5, chi v5.5.0
+    validations:
+      required: true
+  - type: textarea
+    id: attack
+    attributes:
+      label: The attack
+      description: The requests, who sends them, and what that person gains
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: A small handler with the mistake, and one without it
+      description: gohardenx must report the first and be silent about the second.
+      render: go
+    validations:
+      required: true
+  - type: textarea
+    id: spec
+    attributes:
+      label: Your attack.Spec for it
+      render: go
+  - type: textarea
+    id: report
+    attributes:
+      label: What the report said, also its lists of what was not checked
+      render: text

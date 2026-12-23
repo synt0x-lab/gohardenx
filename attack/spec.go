@@ -1,0 +1,193 @@
+// Package attack attacks an application from its own tests.
+//
+// A green run means that these attacks did not succeed. It does not mean that
+// the application is secure.
+package attack
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/synt0x-lab/gohardenx/access"
+)
+
+// Marker is replaced in a request body by a value that is unique to each
+// attack. If that value can be read back later, the write went through.
+const Marker = "GOHARDENX-MARKER"
+
+// Tail is the name under which the rest of the path is given for a pattern
+// that ends in a slash, such as "GET /files/".
+const Tail = "..."
+
+// Anonymous is the name of the visitor without a login. It is always part of
+// the attack and must not be listed among the actors.
+const Anonymous = "anonymous"
+
+// Spec describes the application under attack.
+type Spec struct {
+	Target Target
+	// Routes lists every route of the application, for example from
+	// route.Mux. A route that is missing here is not noticed.
+	Routes []string
+	Actors []Actor
+	// LoginCheck is a route without placeholders that shows each signed-in
+	// actor their own Actor.Sees. It proves that a login is alive. It may be
+	// empty if every actor has their own.
+	LoginCheck string
+	Rules      access.Rules
+	// Requests adds bodies and other details to single routes.
+	Requests map[string]Request
+	// Objects says how to create each kind of object named in the rules.
+	Objects map[string]Object
+	// Refusals returns the pages that turn the named actor away without an
+	// error status. The login page is known and need not be listed. An answer
+	// must equal a page as a whole. The function is called twice, and only what
+	// differs between the two calls may differ in the answer, so render a page
+	// with a new random token each time if the real one has one.
+	Refusals func(actor string) []Page
+	// SkipChecks leaves out checks of the answers, for example because a proxy in
+	// front of the application adds a header. The key is Headers, Cookies, NoStore or
+	// the name of a header: X-Content-Type-Options, X-Frame-Options (which also stands
+	// for frame-ancestors), Content-Security-Policy or Referrer-Policy. The value is
+	// the reason. The report always lists what was skipped.
+	SkipChecks map[string]string
+	// Exceptions accept single findings for a limited time.
+	Exceptions []Exception
+}
+
+// Page is a complete answer.
+type Page struct {
+	Status   int // 0 means 200
+	Location string
+	Body     string
+}
+
+// Actor is one way to be signed in: a user together with the kind of login.
+// Most users need one actor. A user with a session and an API token, or with a
+// login before and after the second factor, needs one actor for each, with the
+// same User and different roles.
+type Actor struct {
+	// Name is unique among the actors.
+	Name string
+	// Role is what the rules call this actor. Give a weaker login its own role,
+	// such as "read token" or "before the second factor": access.SignedIn and
+	// access.Owner without WithRole let every login in.
+	Role string
+	// User is the user who signs in, by default Name. Objects belong to users,
+	// so all actors of one user own the same objects. An actor who may not use a
+	// route is also attacked on an object of their own user.
+	User string
+	// LoginCheck replaces Spec.LoginCheck for this actor.
+	LoginCheck string
+	// Login signs the actor in and returns the new credentials. It must sign in
+	// anew each time: it is called again whenever the last login may have ended or
+	// changed, which is after every request that writes.
+	//
+	// That is often, hundreds of times for a larger application. A real password
+	// hash takes most of the time then. So let Login create the session directly,
+	// with the function that the application calls after the password was checked,
+	// and return its cookie. Test the login form on its own route.
+	//
+	// The text of an error is withheld from the report, except that of Printable.
+	Login func() (Auth, error)
+	// Sees is a text that LoginCheck shows to this user only, such as an e-mail
+	// address. Only actors of the same user may have the same text. It must not
+	// be secret.
+	Sees string
+}
+
+// Auth adds credentials to a request.
+type Auth func(*http.Request) error
+
+// Params holds the values of placeholders by name.
+type Params map[string]string
+
+// Object describes one kind of object.
+type Object struct {
+	// New creates a fresh object that belongs to the named user and contains
+	// the marker in a field that can be read back. The owner is an Actor.User,
+	// which is the name of the actor if User is empty. New returns the values of
+	// the placeholders, and other values for Request.Header and Request.Query,
+	// such as a version. If the kind has no owner, ignore the name.
+	New func(owner, marker string) (Params, error)
+	// Missing holds values that belong to no object, under the names that New uses. Rules
+	// with an owner need it, unless they reveal existence. If none of the names is used
+	// by a request, the result is inconclusive. A name that New does not return is listed.
+	Missing Params
+	// Read is the route that shows the marker. It is used after an attack to
+	// see whether the data changed.
+	Read string
+	// ReadAs is the Name of the actor who uses Read. By default it is the first
+	// one in Actors whose User is the owner, so list a user's full login first.
+	ReadAs string
+	// Owners names the users (Actor.User) who can own such an object. By default
+	// all can.
+	Owners []string
+}
+
+// Request adds details to the requests of one route.
+type Request struct {
+	Body Body
+	// Params fills placeholders that no object fills.
+	Params Params
+	// Header and Query add headers and query parameters, also when the route is
+	// used as Read or as LoginCheck. In their values, Marker is replaced as in the
+	// body, and {key} by the value that a placeholder of that name would get:
+	//
+	//	Header: map[string]string{"If-Match": `"{version}"`}
+	//
+	// Cookie, Authorization and Host cannot be set, because they belong to the
+	// login. What Auth sets wins over Header.
+	Header map[string]string
+	Query  map[string]string
+	// CountsViews says that a GET on this route counts views or stores the time of the
+	// last one. A change of numbers and times is then accepted, and listed. A change of
+	// other text is still reported, except for some English words that belong to a
+	// counter or a time, such as "3 views" or "last opened". Other languages are not
+	// known: if "soha" becomes a date, that is a change of text. Then let New return an
+	// object that was opened once already, or use an Exception. A state that is stored as a number, such as
+	// status 1 that becomes 2, looks like a counter, so do not set it there.
+	CountsViews bool
+	// Token adds a CSRF token to the request.
+	Token Token
+	// Shows is a text that appears in the body or the headers of a successful
+	// response and in no other. It is the proof where no marker is visible.
+	Shows string
+}
+
+// Body is a request body. In Data, Marker is replaced wherever it occurs, and {key} by the
+// value that a placeholder of that name would get, so that the ID of a fresh object can
+// be in the body:
+//
+//	attack.Body{ContentType: "application/json", Data: `{"ticketId": {ticketId}, "name": "{name}"}`}
+//	attack.JSON(map[string]string{"token": "{token}"})
+//	attack.Form(url.Values{"ticket": {"{ticketId}"}})
+//
+// Without quotes in JSON, the value must be a number, true, false or null. JSON cannot
+// write that, so use Data for a number. Texts in JSON and in a simple form are encoded.
+// In any other body, a value may have only English letters, digits and . _ ~ -.
+//
+// A key is a name in braces without spaces. If the body needs such a text itself, give it
+// as a value: Params: attack.Params{"name": "{name}"}.
+type Body struct {
+	ContentType string
+	Data        string
+	err         error
+}
+
+// Form returns the body of a submitted HTML form.
+func Form(v url.Values) Body {
+	return Body{ContentType: "application/x-www-form-urlencoded", Data: v.Encode()}
+}
+
+// JSON returns v encoded as JSON.
+func JSON(v any) Body {
+	b, err := json.Marshal(v)
+	return Body{ContentType: "application/json", Data: string(b), err: err}
+}
+
+func (b Body) withMarker(marker string) string {
+	return strings.ReplaceAll(b.Data, Marker, marker)
+}

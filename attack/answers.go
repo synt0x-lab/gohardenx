@@ -1,0 +1,303 @@
+package attack
+
+import (
+	"mime"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Keys of Spec.SkipChecks for whole groups of checks. The name of a single header
+// is a key too.
+const (
+	Headers = "headers"
+	Cookies = "cookies"
+	NoStore = "no-store"
+)
+
+// headerCheck is a header that every answer of a kind must have.
+type headerCheck struct {
+	name, id, evidence string
+	html               bool // only for HTML
+	good               func(policies) bool
+}
+
+var headerChecks = []headerCheck{
+	{"X-Content-Type-Options", noSniff,
+		"without it, a browser may guess another type for the body, such as a script", false,
+		func(p policies) bool {
+			return strings.EqualFold(strings.TrimSpace(p.header.Get("X-Content-Type-Options")), "nosniff")
+		}},
+	// A browser ignores frame-ancestors in a meta element.
+	{"X-Frame-Options", framing,
+		"it has neither frame-ancestors in Content-Security-Policy nor X-Frame-Options with DENY or SAMEORIGIN", true,
+		func(p policies) bool { return notFramed(p.header) }},
+	{"Content-Security-Policy", scriptPolicy,
+		"it has neither script-src nor default-src, so nothing limits an injected script", true,
+		func(p policies) bool {
+			return p.scripts || directive(p.header, "script-src") != nil || directive(p.header, "default-src") != nil
+		}},
+	{"Referrer-Policy", referrerPolicy,
+		"it is missing, unknown or unsafe-url, so addresses may reach other sites", true, policies.hidesAddresses},
+}
+
+// directive returns the values of a directive in the policy that is enforced, or
+// nil. Of several policies, all apply, so one is enough.
+func directive(h http.Header, name string) []string {
+	for _, line := range h.Values("Content-Security-Policy") {
+		for policy := range strings.SplitSeq(line, ",") {
+			if d := policyDirective(policy, name); d != nil {
+				return d
+			}
+		}
+	}
+	return nil
+}
+
+func notFramed(h http.Header) bool {
+	// A browser that knows frame-ancestors ignores the other header.
+	if d := directive(h, "frame-ancestors"); d != nil {
+		return !slices.ContainsFunc(d[1:], func(s string) bool { return s == "*" || s == "http:" || s == "https:" })
+	}
+	v := strings.ToUpper(strings.TrimSpace(h.Get("X-Frame-Options")))
+	return v == "DENY" || v == "SAMEORIGIN"
+}
+
+// tally counts the answers with and without what a check wants.
+type tally struct {
+	good []seenAnswer
+	bad  []seenAnswer
+}
+
+type seenAnswer struct {
+	route  string
+	status int
+}
+
+// seenCookie is a cookie that an answer set. Its value is not kept.
+type seenCookie struct {
+	seenAnswer
+	name                       string
+	httpOnly, secure, sameSite bool
+}
+
+type answers struct {
+	checks  map[string]*tally
+	cookies []seenCookie
+	session map[string][]string // names of session cookies to the actors
+}
+
+func (a *answers) count(check string, good bool, route string, status int) {
+	t := a.checks[check]
+	if t == nil {
+		t = &tally{}
+		a.checks[check] = t
+	}
+	list, at := &t.bad, seenAnswer{route, status}
+	if good {
+		list = &t.good
+	}
+	if !slices.Contains(*list, at) {
+		*list = append(*list, at)
+	}
+}
+
+// storable reports whether a browser or a cache may keep an answer: statuses that
+// it keeps without being told to, and answers that allow it.
+func storable(status int, h http.Header) bool {
+	if slices.Contains([]int{200, 203, 204, 206, 300, 301, 308, 404, 405, 410, 414, 501}, status) {
+		return true
+	}
+	v := strings.ToLower(strings.Join(h.Values("Cache-Control"), ","))
+	if strings.Contains(v, "public") || strings.Contains(v, "max-age") {
+		return true
+	}
+	at, err := http.ParseTime(h.Get("Expires")) // "0" is no date, and means the past
+	return err == nil && at.After(time.Now())
+}
+
+var anyMarker = regexp.MustCompile(`ghx[0-9a-f]{24}`)
+
+// observe looks at every answer that the application gives.
+func (r *runner) observe(s session, p pattern, params Params, out exchange) {
+	route, a := p.String(), &r.answers
+	if out.body != "" {
+		kind, _, _ := mime.ParseMediaType(out.header.Get("Content-Type"))
+		html := kind == "text/html" || kind == "application/xhtml+xml"
+		page := policies{header: out.header}
+		if kind == "text/html" {
+			page = pagePolicies(out.header, out.body)
+		}
+		for _, c := range headerChecks {
+			if html || !c.html {
+				a.count(c.name, c.good(page), route, out.status)
+			}
+		}
+	}
+	if s.actor != nil && p.method == http.MethodGet && storable(out.status, out.header) {
+		body := out.body
+		for _, v := range params { // the page may repeat the address
+			if anyMarker.MatchString(v) || out.status >= 300 && strings.Contains(v, s.actor.Sees) {
+				body = strings.ReplaceAll(body, v, "")
+			}
+		}
+		if strings.Contains(body, s.actor.Sees) || anyMarker.MatchString(body) && !r.isPublic(p) {
+			stored := !strings.Contains(strings.ToLower(strings.Join(out.header.Values("Cache-Control"), ",")), "no-store")
+			a.count(NoStore, !stored, route, out.status)
+		}
+	}
+	for _, c := range (&http.Response{Header: out.header}).Cookies() {
+		if c.MaxAge < 0 || c.MaxAge == 0 && !c.Expires.IsZero() && c.Expires.Before(time.Now()) || c.Value == "" {
+			continue // it takes the cookie away
+		}
+		a.cookies = append(a.cookies, seenCookie{seenAnswer{route, out.status}, c.Name, c.HttpOnly, c.Secure,
+			c.SameSite == http.SameSiteLaxMode || c.SameSite == http.SameSiteStrictMode})
+	}
+}
+
+// findSessionCookies sends LoginCheck without each cookie, and with nothing but
+// that cookie. It belongs to the login if the actor is then no longer known, or is
+// known by it alone.
+func (r *runner) findSessionCookies() {
+	r.answers.session = map[string][]string{}
+	for i := range r.spec.Actors {
+		a := &r.spec.Actors[i]
+		s, prob := r.signIn(a.Name, false)
+		if prob != nil {
+			continue // every attack says so
+		}
+		cookies := (&http.Request{Header: http.Header{"Cookie": ambient(s)["Cookie"]}}).Cookies()
+		// known opens LoginCheck without some cookies, or with other credentials.
+		known := func(s session, without ...*http.Cookie) (yes, sure bool) {
+			for _, c := range without {
+				s.cookies = append(s.cookies, &http.Cookie{Name: c.Name, MaxAge: -1})
+			}
+			res, prob := r.idle(s)
+			return prob == nil && res.status < 400 && res.contains(a.Sees), prob == nil && !cannotJudge(res.status)
+		}
+		found := false
+		for _, c := range cookies {
+			alone := s
+			alone.auth = func(req *http.Request) error { req.AddCookie(c); return nil }
+			with, sure := known(s, c)
+			enough, _ := known(alone)
+			if sure && !with || enough {
+				found = true
+				if names := r.answers.session[c.Name]; !slices.Contains(names, a.Name) {
+					r.answers.session[c.Name] = append(names, a.Name)
+				}
+			}
+		}
+		if !found && len(cookies) > 0 {
+			if without, sure := known(s, cookies...); sure && !without {
+				note(&r.report.cookieUnknown, a.Name)
+			}
+		}
+	}
+	clear(r.alive)
+}
+
+// skipReason returns why a check is skipped, or "".
+func (s Spec) skipReason(check string) string {
+	for key, reason := range s.SkipChecks {
+		if checkKey(key) == check || checkKey(key) == Headers && slices.ContainsFunc(headerChecks, func(c headerCheck) bool { return c.name == check }) {
+			return oneLine(reason)
+		}
+	}
+	return ""
+}
+
+// checkKey returns the usual spelling of a key of SkipChecks, or "".
+func checkKey(key string) string {
+	if key == Headers || key == Cookies || key == NoStore {
+		return key
+	}
+	for _, c := range headerChecks {
+		if strings.EqualFold(c.name, key) {
+			return c.name
+		}
+	}
+	return ""
+}
+
+// judgeAnswers reports what observe has seen.
+func (r *runner) judgeAnswers() {
+	judge := func(name, id, evidence string) {
+		t := r.answers.checks[name]
+		if t == nil {
+			t = &tally{}
+		}
+		if why := r.spec.skipReason(name); why != "" {
+			note(&r.report.skipped, name+": "+why)
+			if len(t.good) > 0 && len(t.bad) == 0 {
+				note(&r.report.skippedGood, name)
+			}
+			return
+		}
+		r.report.good[id] = t.good
+		for _, b := range t.bad {
+			f := proven(id, b.route)
+			f.perRoute, f.evidence = true, evidence
+			r.report.add(f, "", "", b.status)
+		}
+	}
+	for _, c := range headerChecks {
+		judge(c.name, c.id, c.evidence)
+	}
+	judge(NoStore, storedAnswer,
+		"it shows the text in Sees or the marker of an object, and Cache-Control has no no-store")
+
+	why := r.spec.skipReason(Cookies)
+	if why != "" {
+		note(&r.report.skipped, Cookies+": "+why)
+	}
+	flawless, seen := true, map[string]bool{}
+	for _, c := range r.answers.cookies {
+		if len(r.answers.session[c.name]) == 0 {
+			continue
+		}
+		seen[c.name] = true
+		check := func(ok bool, id, evidence string) {
+			if ok {
+				r.report.good[id] = append(r.report.good[id], c.seenAnswer)
+				return
+			}
+			flawless = false
+			if why == "" {
+				f := proven(id, c.route)
+				f.perRoute, f.evidence = true, evidence
+				r.report.add(f, "", "", c.status)
+			}
+		}
+		check(c.httpOnly, cookieScript, "an injected script can read it")
+		check(c.sameSite, cookieSameSite, "it is missing or None, so a browser may send the cookie with requests from other sites")
+		if scheme, _ := r.spec.Target.origin(pattern{}); c.secure || scheme == "https" {
+			check(c.secure, cookieSecure, "a browser also sends it without encryption")
+		} else if why == "" {
+			note(&r.report.notSecure, c.route)
+		}
+	}
+	if why != "" && flawless && len(seen) > 0 {
+		note(&r.report.skippedGood, Cookies)
+	}
+	if why == "" {
+		for _, name := range sortedKeys(r.answers.session) {
+			if !seen[name] {
+				for _, actor := range r.answers.session[name] {
+					note(&r.report.cookieUnseen, actor)
+				}
+			}
+		}
+	}
+}
+
+func (r *runner) isPublic(p pattern) bool {
+	for key, rule := range r.spec.Rules {
+		if q, err := parsePattern(key); err == nil && q == p {
+			return r.readsForeign(rule, Anonymous)
+		}
+	}
+	return false
+}

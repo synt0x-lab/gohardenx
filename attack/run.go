@@ -1,0 +1,439 @@
+package attack
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/synt0x-lab/gohardenx/access"
+)
+
+// Run attacks the application and fails the test unless every attack ran and
+// none succeeded.
+func Run(t testing.TB, spec Spec) {
+	t.Helper()
+	onlyInTests()
+	r := check(spec)
+	if r.green() {
+		t.Log("\n" + r.String())
+		return
+	}
+	t.Errorf("\n%s\nRun again: go test -run '^%s$'", r, t.Name())
+}
+
+func onlyInTests() {
+	if !testing.Testing() {
+		panic("attack: only available in a test binary")
+	}
+}
+
+type runner struct {
+	spec    Spec
+	report  *report
+	logins  []*login // every LoginCheck in use
+	users   []string // in the order of the actors
+	alive   map[loginUse]session
+	answers answers
+	listed  map[string]bool // lists that were checked
+
+	compared map[string]pattern // kinds that are compared with a missing one, and a route
+}
+
+// problem says why an attack could not be judged.
+type problem struct {
+	title  string
+	reason string
+	global bool // not specific to the route
+	status int
+}
+
+func check(spec Spec) *report {
+	r := &runner{spec: spec, report: &report{good: map[string][]seenAnswer{}}, alive: map[loginUse]session{},
+		answers: answers{checks: map[string]*tally{}}, listed: map[string]bool{}, compared: map[string]pattern{}}
+	if !r.validate() || !r.checkAnonymous() {
+		return r.report
+	}
+	r.coverage()
+	for _, kind := range sortedKeys(r.compared) { // last, because it is no attack and creates an object
+		clear(r.alive)
+		r.checkMissing(r.compared[kind], kind)
+	}
+	r.findSessionCookies()
+	r.judgeAnswers()
+	r.report.accept(spec.Exceptions)
+	return r.report
+}
+
+func (r *runner) misconfigured(title, reason string) {
+	r.report.add(finding{verdict: inconclusive, title: title, evidence: reason}, "", "", 0)
+}
+
+func (r *runner) validate() bool {
+	s := r.spec
+	var names []string
+	bad := func(title, reason string) { r.misconfigured("the spec is incomplete: "+title, reason) }
+	if s.Target.wrong != "" {
+		bad("bad Target", s.Target.wrong)
+	} else if s.Target.do == nil {
+		bad("no Target", "there is nothing to attack")
+	}
+	if len(s.Routes) == 0 {
+		bad("no Routes", "without the list of routes, nothing can be covered")
+	}
+	if len(s.Actors) == 0 {
+		bad("no Actors", "without a signed-in actor, a refusal proves nothing")
+	}
+	const form = "it must be a method and a path without placeholders, such as \"GET /account\""
+	needed := slices.ContainsFunc(s.Actors, func(a Actor) bool { return a.LoginCheck == "" })
+	if (needed || s.LoginCheck != "") && r.addLogin(s.LoginCheck) != nil {
+		bad("no usable LoginCheck", form)
+	}
+	sees := map[string]string{} // text to user
+	for _, a := range s.Actors {
+		if a.LoginCheck != "" && r.addLogin(a.LoginCheck) != nil {
+			bad("actor "+a.Name+" has no usable LoginCheck", form)
+		}
+		switch {
+		case a.Name == "" || a.Name == Anonymous || slices.Contains(names, a.Name):
+			bad("bad actor name", "every actor needs a unique name other than "+Anonymous)
+		case a.User == Anonymous:
+			bad("actor "+a.Name+" has a bad User", Anonymous+" is the visitor without a login")
+		case a.Login == nil:
+			bad("actor "+a.Name+" has no Login", "the actor cannot sign in")
+		case a.Sees == "" || sees[a.Sees] != "" && sees[a.Sees] != a.user():
+			bad("actor "+a.Name+" has no unique Sees", "a live login of this user could not be recognized")
+		}
+		names = append(names, a.Name)
+		note(&r.users, a.user())
+		sees[a.Sees] = a.user()
+	}
+	for _, name := range sortedKeys(s.Objects) {
+		o := s.Objects[name]
+		if o.New == nil {
+			bad("object "+name+" has no New", "no fresh object can be created")
+		}
+		if o.Read != "" {
+			if p, err := parsePattern(o.Read); err != nil || p.method == "" {
+				bad("object "+name+" has a bad Read", "it must be a method and a path")
+			}
+		}
+		if o.ReadAs != "" && !slices.Contains(names, o.ReadAs) {
+			bad("object "+name+" names an unknown actor", "ReadAs must be the Name of an actor")
+		}
+		for _, n := range o.Owners {
+			if !slices.Contains(r.users, n) {
+				bad("object "+name+" names an unknown user", "Owners must be the User of an actor, which is the Name if User is empty")
+			}
+		}
+	}
+	for _, key := range sortedKeys(s.SkipChecks) {
+		if checkKey(key) == "" {
+			bad("SkipChecks has an unknown key", "use Headers, Cookies, NoStore, or the name of a header that is checked")
+		} else if oneLine(s.SkipChecks[key]) == "" {
+			bad("SkipChecks has no reason for "+checkKey(key), "say why the check is not needed here")
+		}
+	}
+	for i, e := range s.Exceptions {
+		if why := e.invalid(); why != "" {
+			bad(fmt.Sprintf("bad exception number %d", i+1), why)
+		}
+	}
+	return len(r.report.findings) == 0
+}
+
+// login is a LoginCheck with what an anonymous visitor gets there.
+type login struct {
+	pattern pattern
+	refusal []outcome
+}
+
+// addLogin remembers each LoginCheck once.
+func (r *runner) addLogin(s string) error {
+	p, err := parsePattern(s)
+	if err == nil && (p.method == "" || len(p.placeholders()) > 0) {
+		err = errors.New("not usable")
+	}
+	if err == nil && !slices.ContainsFunc(r.logins, func(l *login) bool { return l.pattern == p }) {
+		r.logins = append(r.logins, &login{pattern: p})
+	}
+	return err
+}
+
+func (r *runner) loginOf(a *Actor) pattern {
+	s := a.LoginCheck
+	if s == "" {
+		s = r.spec.LoginCheck
+	}
+	p, _ := parsePattern(s)
+	return p
+}
+
+// openLogin requests a LoginCheck.
+func (r *runner) openLogin(s session, p pattern) (exchange, *problem) {
+	req := r.requestFor(p).withoutBody()
+	return r.send(s, p, req.Params, req, "")
+}
+
+// checkAnonymous makes sure that every LoginCheck can tell a login from none,
+// and remembers what a refusal looks like there.
+func (r *runner) checkAnonymous() bool {
+	for _, l := range r.logins {
+		for range 2 {
+			res, prob := r.openLogin(session{}, l.pattern)
+			if prob == nil && res.status >= 500 {
+				prob = &problem{title: "LoginCheck does not work", reason: "the application answered an anonymous visitor with a server error"}
+			}
+			for _, a := range r.spec.Actors {
+				if prob == nil && r.loginOf(&a) == l.pattern && res.contains(a.Sees) {
+					prob = &problem{title: "LoginCheck does not work", reason: "an anonymous visitor sees the same text as " + a.Name}
+				}
+			}
+			if prob != nil {
+				r.misconfigured(prob.title, l.pattern.String()+": "+prob.reason)
+				return false
+			}
+			l.refusal = append(l.refusal, outcome{exchange: res, path: l.pattern.path})
+		}
+	}
+	return true
+}
+
+var commonMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
+
+// coverage pairs routes with rules and attacks each pair.
+func (r *runner) coverage() {
+	used := map[string]bool{}
+	registered := map[string]bool{}
+	for _, s := range r.spec.Routes {
+		if p, err := parsePattern(s); err == nil {
+			registered[p.String()] = true
+		}
+	}
+	rules := map[string]access.Rule{} // by normalized pattern
+	for _, key := range sortedKeys(r.spec.Rules) {
+		p, err := parsePattern(key)
+		if err != nil || p.method == "" {
+			r.report.add(finding{verdict: inconclusive, coverage: true, route: key, title: "the rule names no method",
+				evidence: "write one rule per method, such as \"GET /export\""}, "", "", 0)
+			continue
+		}
+		if _, twice := rules[p.String()]; twice {
+			r.twice("Rules", p)
+		}
+		rules[p.String()] = r.spec.Rules[key]
+	}
+	r.unusedObjects(rules)
+	asked := map[string]bool{}
+	for _, key := range sortedKeys(r.spec.Requests) {
+		if p, err := parsePattern(key); err == nil {
+			if asked[p.String()] {
+				r.twice("Requests", p)
+			}
+			asked[p.String()] = true
+		}
+	}
+	var uncovered []string // lines to copy into Rules
+	noRule := func(p pattern) {
+		line := fmt.Sprintf("%q: access.Rule{},", p)
+		if p.method == "" {
+			line = fmt.Sprintf("// %q serves every method: write one entry for each, such as %q", p, p.withMethod(http.MethodGet))
+		}
+		uncovered = append(uncovered, line)
+	}
+	for _, name := range sortedKeys(registered) {
+		p, _ := parsePattern(name)
+		if p.method != "" {
+			rule, ok := rules[name]
+			used[name] = ok
+			if !ok || len(rule.Grants) == 0 {
+				noRule(p)
+				continue
+			}
+			r.attackRoute(p, rule)
+			continue
+		}
+		// The pattern serves every method. Rules cover some of them; the
+		// handler must refuse the others.
+		var covered []pattern
+		for _, key := range sortedKeys(rules) {
+			q, _ := parsePattern(key)
+			if q.host+q.path == name && !registered[key] {
+				used[key] = true
+				covered = append(covered, q)
+			}
+		}
+		if len(covered) == 0 {
+			noRule(p)
+			continue
+		}
+		for _, q := range covered {
+			if rule := rules[q.String()]; len(rule.Grants) == 0 {
+				noRule(q)
+			} else {
+				r.attackRoute(q, rule)
+			}
+		}
+		for _, m := range commonMethods {
+			q := p.withMethod(m)
+			if _, ok := rules[q.String()]; !ok && !registered[q.String()] {
+				like := covered[0]
+				for _, c := range covered { // whoever may use one method says more than who may use none
+					if nobody, _ := forNobody(rules[c.String()]); !nobody {
+						like = c
+						break
+					}
+				}
+				r.attackMethod(q, like, rules[like.String()])
+			}
+		}
+	}
+	if n := len(uncovered); n > 0 {
+		f := proven(routeNoRule, "")
+		f.title = fmt.Sprintf("%d routes have no rule that says who may use them", n)
+		if n == 1 {
+			f.title = "1 route has no rule that says who may use it"
+		}
+		f.coverage, f.list = true, uncovered
+		f.evidence = "Rules has no entry for them, or one that grants nothing; copy the lines and replace access.Rule{}"
+		r.report.add(f, "", "", 0)
+	}
+	for _, key := range sortedKeys(rules) {
+		if !used[key] {
+			r.report.add(finding{verdict: inconclusive, coverage: true, route: key, title: "the rule has no route",
+				evidence: "Routes does not list it, so the rule was never tested"}, "", "", 0)
+		}
+	}
+	for _, key := range sortedKeys(r.spec.Requests) {
+		if p, err := parsePattern(key); err != nil || !used[p.String()] {
+			r.report.add(finding{verdict: inconclusive, coverage: true, route: key, title: "the entry in Requests was not used",
+				evidence: "no route with a rule has this pattern"}, "", "", 0)
+		}
+	}
+	for _, s := range r.spec.Routes {
+		if _, err := parsePattern(s); err != nil {
+			r.report.add(finding{verdict: inconclusive, coverage: true, title: "Routes has an invalid pattern",
+				evidence: "a pattern needs a path that starts with a slash"}, "", "", 0)
+		}
+	}
+}
+
+// twice reports two keys that differ only in the space after the method.
+func (r *runner) twice(field string, p pattern) {
+	r.report.add(finding{verdict: inconclusive, coverage: true, route: p.String(), title: field + " has this pattern twice",
+		evidence: "the keys differ only in their spaces, and only one entry would count"}, "", "", 0)
+}
+
+// unusedObjects reports kinds that nothing uses. One with a Read is still looked for in
+// lists.
+func (r *runner) unusedObjects(rules map[string]access.Rule) {
+	used := map[string]bool{}
+	for _, rule := range rules {
+		for _, kind := range rule.Objects {
+			used[kind] = true
+		}
+		for _, ref := range rule.Params {
+			used[ref.Object] = true
+		}
+	}
+	for _, kind := range sortedKeys(r.spec.Objects) {
+		if !used[kind] && r.spec.Objects[kind].Read == "" {
+			r.report.add(finding{verdict: inconclusive, coverage: true, title: "the object " + kind + " is not used",
+				evidence: "no rule names it, and it has no Read, so it is not looked for in lists either"}, "", "", 0)
+		}
+	}
+}
+
+// attackMethod sends a method that no rule names to a route that serves every
+// method, as an actor who may use the route with the method in like.
+func (r *runner) attackMethod(p, like pattern, rule access.Rule) {
+	pl, prob := r.plan(like, rule)
+	if prob != nil {
+		return // reported by attackRoute
+	}
+	clear(r.alive)
+	for _, c := range pl.cells {
+		if !c.allowed && !pl.nobody {
+			continue
+		}
+		pl.pattern, pl.request.Body = p, Body{}
+		pl.primary = "" // nothing to read back
+		res := r.attempt(pl, c)
+		switch {
+		case res.problem != nil:
+			r.undecided(p, *res.problem, c.name)
+		case res.status < 400:
+			f := proven(methodNoRule, p.String())
+			f.coverage = true
+			f.evidence = "the pattern is registered without a method, and the handler accepts this one; register it with a method"
+			f.repeat = fmt.Sprintf("%s as %s", p, c.name)
+			r.report.add(f, c.name, "", res.status)
+		case slices.Contains([]int{401, 403, 404, 405}, res.status):
+			r.report.hold(p.String(), true)
+		default:
+			r.undecided(p, problem{title: "cannot tell whether the handler accepts this method",
+				reason: "the pattern is registered without a method; register it with one", status: res.status}, c.name)
+		}
+		return
+	}
+}
+
+func (r *runner) undecided(p pattern, prob problem, actor string) {
+	f := finding{verdict: inconclusive, title: prob.title, evidence: prob.reason}
+	if !prob.global {
+		f.route = p.String()
+	}
+	r.report.add(f, actor, p.String(), prob.status)
+}
+
+func (r *runner) actor(name string) *Actor {
+	for i := range r.spec.Actors {
+		if r.spec.Actors[i].Name == name {
+			return &r.spec.Actors[i]
+		}
+	}
+	return nil
+}
+
+func (a *Actor) user() string {
+	if a.User != "" {
+		return a.User
+	}
+	return a.Name
+}
+
+// actorOf returns the first actor of a user.
+func (r *runner) actorOf(user string) string {
+	for _, a := range r.spec.Actors {
+		if a.user() == user {
+			return a.Name
+		}
+	}
+	return ""
+}
+
+func (r *runner) userOf(actor string) string {
+	if a := r.actor(actor); a != nil {
+		return a.user()
+	}
+	return ""
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	// By path first, so that the methods of one path stay together.
+	slices.SortFunc(keys, func(a, b string) int {
+		if c := strings.Compare(pathOf(a), pathOf(b)); c != 0 {
+			return c
+		}
+		return strings.Compare(a, b)
+	})
+	return keys
+}
+
+func pathOf(s string) string { return s[strings.LastIndexAny(s, " \t")+1:] }

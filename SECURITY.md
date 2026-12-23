@@ -1,0 +1,50 @@
+# Security policy
+
+## What is a security issue
+
+Please report these privately:
+
+- **A silent false green:** an attack succeeds, or was not tried, and the report neither fails
+  nor says so. The same goes for a route that an adapter loses without an error.
+- A cookie, a token, a password or the content of an answer in the output of gohardenx.
+- A way to make `attack.Loopback` send something to another computer.
+- A way to run an attack, or to switch off a defence of an application, outside a test.
+- A weakness in the release: the published files, their checksums and signatures, or the
+  workflows.
+
+What gohardenx does not attack at all is not a security issue. The [README](README.md) has the
+list. If a documented attack misses something and that gives nobody an advantage, or if there
+is a false alarm, an [issue](https://github.com/synt0x-lab/gohardenx/issues/new/choose) is fine.
+In doubt, report privately.
+
+## Reporting
+
+**Please do not open a public issue for these.** Use GitHub's private vulnerability reporting
+on this repository, or write to **synt0xlab@gmail.com**. Include the version, a small
+application or a test that shows the problem, and whether you would like to be credited.
+
+Please do not send real passwords, tokens or data of your users.
+
+You will get an answer within 5 working days. The advisory is published with the fix, or after
+90 days, and credits you if you wish.
+
+## Use it only on your own application
+
+gohardenx attacks a handler in your own test, or a server on your own computer. It refuses
+other computers. Please do not change that to attack a system that is not yours.
+
+## Check a release
+
+```sh
+sha256sum --check SHA256SUMS
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity="https://github.com/synt0x-lab/gohardenx/.github/workflows/release.yml@refs/tags/v0.1.0" \
+  --certificate-oidc-issuer=https://token.actions.githubusercontent.com SHA256SUMS
+gh attestation verify gohardenx-0.1.0-attacks.json --repo synt0x-lab/gohardenx
+```
+
+The modules themselves are checked by `go`, with the public checksum database.
+
+## Supported versions
+
+The latest release. Each adapter has a version of its own, and the latest one counts.

@@ -1,0 +1,39 @@
+# Measures gohardenx on the released images of gobreakx and compares with the stored result.
+# Only started by hand. The result is an artifact of the run; nothing is published or changed.
+name: Measure
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: measure-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  gobreakx:
+    name: gobreakx
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Measure and compare
+        run: go test -tags measure -count=1 -timeout 25m -v ./measure/gobreakx
+      - name: The result of this run
+        if: always()
+        run: go test -tags measure -count=1 -timeout 25m ./measure/gobreakx -write
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: measured
+          path: measure/gobreakx/results/
+          retention-days: 30

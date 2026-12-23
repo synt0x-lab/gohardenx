@@ -1,0 +1,140 @@
+# Every job calls the scripts in tools/ that developers run too. The list of modules is read
+# from the repository, so a new module cannot be left out.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1" # each Monday, for vulnerabilities that became known
+  workflow_dispatch:
+  workflow_call: # the release workflow runs all of this for the tag
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  modules:
+    name: List of modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: list
+        run: |
+          list=$(tools/modules.sh --json)
+          echo "$list"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test ${{ matrix.module }}, Go ${{ matrix.go }}
+    needs: [modules]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.modules.outputs.list) }}
+        go: ["1.26.12", "1.27.5"] # the oldest supported one and the newest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          go: ${{ matrix.go }}
+      - run: tools/test.sh "$MODULE"
+        env:
+          MODULE: ${{ matrix.module }}
+
+  lint:
+    name: Lint ${{ matrix.module }}
+    needs: [modules]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.modules.outputs.list) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+      - run: tools/lint.sh "$MODULE"
+        env:
+          MODULE: ${{ matrix.module }}
+
+  vulnerabilities:
+    name: Known vulnerabilities in ${{ matrix.module }}
+    needs: [modules]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.modules.outputs.list) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      - run: govulncheck -C "$MODULE" -test ./...
+        env:
+          MODULE: ${{ matrix.module }}
+
+  repository:
+    name: Secrets, released IDs and the modules as a user gets them
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # secrets can be in an old commit, and the last release is needed
+      - uses: ./.github/actions/setup
+      - name: Secrets in the whole history
+        run: >-
+          docker run --rm --network none -v "$PWD:/repo:ro"
+          ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git --redact --no-banner /repo
+      - run: tools/compare-released.sh
+      - run: tools/try-modules.sh
+
+  # The one check that a rule for the branch needs to name.
+  complete:
+    name: CI complete
+    if: always()
+    needs: [modules, test, lint, vulnerabilities, repository]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: |
+          echo "$RESULTS"
+          jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"
+        env:
+          RESULTS: ${{ toJSON(needs) }}

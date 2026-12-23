@@ -1,0 +1,216 @@
+package attack
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// The IDs of the attacks. An ID says what the attack proves, and that never changes.
+// Titles and texts may. A released ID is never removed or used for something else.
+const (
+	visitorGetsIn  = "GHX-ACCESS-01"
+	roleMissing    = "GHX-ACCESS-02"
+	ownerRole      = "GHX-ACCESS-03"
+	foreignObject  = "GHX-ACCESS-04"
+	mixedIDs       = "GHX-ACCESS-05"
+	leakingList    = "GHX-ACCESS-06"
+	foreignShows   = "GHX-ACCESS-07"
+	nobodyMay      = "GHX-ACCESS-08"
+	crossSiteWrite = "GHX-CSRF-01"
+	subdomainWrite = "GHX-CSRF-02"
+	getWrites      = "GHX-CSRF-03"
+	noSniff        = "GHX-HEADER-01"
+	framing        = "GHX-HEADER-02"
+	scriptPolicy   = "GHX-HEADER-03"
+	referrerPolicy = "GHX-HEADER-04"
+	storedAnswer   = "GHX-CACHE-01"
+	cookieScript   = "GHX-COOKIE-01"
+	cookieSameSite = "GHX-COOKIE-02"
+	cookieSecure   = "GHX-COOKIE-03"
+	routeNoRule    = "GHX-RULE-01"
+	methodNoRule   = "GHX-RULE-02"
+)
+
+// An entry describes one attack. attacks.json is written from these.
+type entry struct {
+	ID    string   `json:"id"`
+	Title string   `json:"title"`
+	CWE   []string `json:"cwe"`
+	// OWASP names categories of the Top 10. That of the CWE comes first.
+	OWASP        []string      `json:"owasp_top10"`
+	ASVS         []requirement `json:"asvs"`
+	Proves       string        `json:"proves"`
+	DoesNotProve string        `json:"does_not_prove"`
+	Skip         []string      `json:"skip"` // keys of Spec.SkipChecks
+	Since        string        `json:"since"`
+	Retired      string        `json:"retired"` // the version that no longer has the attack
+}
+
+type requirement struct {
+	ID string `json:"id"`
+	// Covers is always "part": no attack shows that a requirement is met.
+	Covers string `json:"covers"`
+	Note   string `json:"note"`
+}
+
+func asvs(ids ...string) []requirement {
+	out := []requirement{}
+	for _, id := range ids {
+		out = append(out, requirement{ID: "v5.0.0-" + id, Covers: "part"})
+	}
+	return out
+}
+
+func asvsNote(id, note string) []requirement {
+	return []requirement{{ID: "v5.0.0-" + id, Covers: "part", Note: note}}
+}
+
+const (
+	byRule       = "It does not prove that the rule itself is right, or that nobody else gets in."
+	seenOnly     = "It says nothing about answers that the test did not see, or about headers that a proxy adds or removes."
+	firstRelease = "v0.1.0"
+)
+
+var catalog = []entry{
+	{ID: visitorGetsIn, Title: "a visitor without a login gets in",
+		CWE: []string{"CWE-306"}, OWASP: []string{"A07:2025"}, ASVS: asvs("8.2.1"),
+		Proves:       "Somebody without a login used a route that the rule keeps for people who are signed in. The request changed something, or the answer showed what only a successful answer shows.",
+		DoesNotProve: byRule},
+	{ID: roleMissing, Title: "somebody without the required role gets in",
+		CWE: []string{"CWE-862"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.1"),
+		Proves:       "Somebody without the role that the rule asks for used the route. The request changed something, or the answer showed what only a successful answer shows.",
+		DoesNotProve: byRule},
+	{ID: ownerRole, Title: "an owner without the required role gets in",
+		CWE: []string{"CWE-862"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.1"),
+		Proves:       "The owner of an object used a route that also asks for a role, and the owner does not have that role.",
+		DoesNotProve: byRule},
+	{ID: foreignObject, Title: "somebody gets at an object of another user",
+		CWE: []string{"CWE-639"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.2"),
+		Proves:       "Somebody read or changed a new object that belongs to another user, although the rule does not allow it.",
+		DoesNotProve: "It does not prove which other objects or fields are open. Without this finding, not every ID and field is known to be safe."},
+	{ID: mixedIDs, Title: "an ID of another user is accepted next to an own one",
+		CWE: []string{"CWE-639"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.2"),
+		Proves:       "A request with one ID of the user and one ID of another user reached the object of the other user. The application checks the IDs one by one, but not that they belong together.",
+		DoesNotProve: "It does not prove which other combinations work."},
+	{ID: leakingList, Title: "a list shows an object of another user",
+		CWE: []string{"CWE-639"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.2"),
+		Proves:       "A page without an ID in its address showed a new object of another user to somebody who may not read that object.",
+		DoesNotProve: "It says nothing about other pages of the list, or about filters and search."},
+	{ID: foreignShows, Title: "a foreign object can be told from a missing one",
+		CWE: []string{"CWE-204"}, OWASP: []string{"A01:2025"}, ASVS: []requirement{},
+		Proves:       "The answer for an object of another user always differs from the answer for an object that does not exist. So anybody can find out which IDs exist.",
+		DoesNotProve: "It does not prove that the content of the object leaks. Differences in time are not measured."},
+	{ID: nobodyMay, Title: "somebody gets in where nobody may",
+		CWE: []string{"CWE-862"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.1"),
+		Proves:       "The rule says that nobody may use this route, and an answer showed what only a successful answer shows.",
+		DoesNotProve: "Without this finding, only one address is known to refuse. It says nothing about others that the same pattern matches."},
+	{ID: crossSiteWrite, Title: "a request that is marked as coming from another site is accepted",
+		CWE: []string{"CWE-352"}, OWASP: []string{"A01:2025"}, ASVS: asvs("3.5.1", "3.5.2"),
+		Proves:       "The application carried out a request that a form on another website can send, although the request said that it came from there.",
+		DoesNotProve: "It does not prove that a browser sends the login with it. A SameSite cookie may prevent that. PUT, PATCH and DELETE are not tried."},
+	{ID: subdomainWrite, Title: "a request that is marked as coming from another subdomain is accepted",
+		CWE: []string{"CWE-352"}, OWASP: []string{"A01:2025"}, ASVS: asvs("3.5.1"),
+		Proves:       "The application carried out a request that said that it came from another subdomain of the same site. SameSite cookies do not stop such a request.",
+		DoesNotProve: "It does not prove that an attacker controls a subdomain."},
+	{ID: getWrites, Title: "a GET request changes the object",
+		CWE: []string{"CWE-352"}, OWASP: []string{"A01:2025"}, ASVS: asvs("3.5.3"),
+		Proves:       "Opening an address changed the object. A link or an image on any website can open that address for a user who is signed in.",
+		DoesNotProve: "It says nothing about changes to other data."},
+	{ID: noSniff, Title: "an answer has no X-Content-Type-Options: nosniff",
+		CWE: []string{"CWE-693"}, OWASP: []string{"A06:2025", "A02:2025"}, ASVS: asvs("3.4.4"),
+		Proves:       "At least one answer went out without this header, so a browser may guess the type of its content.",
+		DoesNotProve: seenOnly, Skip: []string{Headers, "X-Content-Type-Options"}},
+	{ID: framing, Title: "an HTML page can be shown inside another site",
+		CWE: []string{"CWE-1021"}, OWASP: []string{"A06:2025", "A02:2025"},
+		ASVS:         asvsNote("3.4.6", "The requirement asks for frame-ancestors. This check also accepts X-Frame-Options, which is not enough for the requirement."),
+		Proves:       "At least one HTML page went out without frame-ancestors and without X-Frame-Options, so another website can show it in a frame.",
+		DoesNotProve: seenOnly, Skip: []string{Headers, "X-Frame-Options"}},
+	{ID: scriptPolicy, Title: "an HTML page has no Content-Security-Policy that limits scripts",
+		CWE: []string{"CWE-693"}, OWASP: []string{"A06:2025", "A02:2025"},
+		ASVS:         asvsNote("3.4.3", "The requirement asks for a header with certain directives. This check also accepts a meta element, and does not judge how good the policy is."),
+		Proves:       "At least one HTML page went out without a policy that limits which scripts may run.",
+		DoesNotProve: "A page that passes may still have a weak policy, for example with unsafe-inline. " + seenOnly, Skip: []string{Headers, "Content-Security-Policy"}},
+	{ID: referrerPolicy, Title: "an HTML page has no Referrer-Policy",
+		CWE: []string{"CWE-200"}, OWASP: []string{"A01:2025", "A02:2025"}, ASVS: asvs("3.4.5"),
+		Proves:       "At least one HTML page went out without a policy for the Referer header, or with one that sends full addresses to other websites.",
+		DoesNotProve: "It does not prove that an address holds something secret. " + seenOnly, Skip: []string{Headers, "Referrer-Policy"}},
+	{ID: storedAnswer, Title: "an answer with personal data may be stored",
+		CWE: []string{"CWE-525"}, OWASP: []string{"A06:2025"}, ASVS: asvs("14.3.2"),
+		Proves:       "A page that shows data of a signed-in user went out without no-store, so the browser may keep it on the computer.",
+		DoesNotProve: "Personal data is found only by the texts that the test knows. " + seenOnly, Skip: []string{NoStore}},
+	{ID: cookieScript, Title: "the session cookie has no HttpOnly",
+		CWE: []string{"CWE-1004"}, OWASP: []string{"A02:2025"}, ASVS: asvs("3.3.4"),
+		Proves:       "The application set the cookie of the login without HttpOnly, so a script on the page can read it.",
+		DoesNotProve: "It does not prove that an attacker can run a script. Other cookies are not checked.", Skip: []string{Cookies}},
+	{ID: cookieSameSite, Title: "the session cookie has no SameSite",
+		CWE: []string{"CWE-1275"}, OWASP: []string{"A01:2025"}, ASVS: asvs("3.3.2"),
+		Proves:       "The application set the cookie of the login without SameSite, or with None, so a browser may send it with requests from other websites.",
+		DoesNotProve: "It does not prove that such a request succeeds. Other cookies are not checked.", Skip: []string{Cookies}},
+	{ID: cookieSecure, Title: "the session cookie has no Secure",
+		CWE: []string{"CWE-614"}, OWASP: []string{"A02:2025"}, ASVS: asvsNote("3.3.1", "The requirement also asks for a certain beginning of the name. This check does not."),
+		Proves:       "The application set the cookie of the login over HTTPS without Secure, so a browser also sends it without encryption.",
+		DoesNotProve: "It does not prove that the application answers without encryption. Other cookies are not checked.", Skip: []string{Cookies}},
+	{ID: routeNoRule, Title: "a route has no rule that says who may use it",
+		CWE: []string{"CWE-862"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.1.1"),
+		Proves:       "The application has a route that nobody wrote a rule for, so the test cannot say who should get in.",
+		DoesNotProve: "It does not prove that the route is open. It was not attacked."},
+	{ID: methodNoRule, Title: "no rule says who may use this method",
+		CWE: []string{"CWE-862"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.1.1", "4.1.4"),
+		Proves:       "A route accepts an HTTP method that no rule names.",
+		DoesNotProve: "It does not prove that somebody gets in who should not. Only a user who may use the route with another method was tried."},
+}
+
+func init() {
+	for i := range catalog {
+		catalog[i].Since = firstRelease
+		if catalog[i].Skip == nil {
+			catalog[i].Skip = []string{}
+		}
+	}
+}
+
+func attackByID(id string) *entry {
+	for i := range catalog {
+		if catalog[i].ID == id {
+			return &catalog[i]
+		}
+	}
+	return nil
+}
+
+// proven returns a finding that says that an attack succeeded. There is no other way
+// to make one, so none is without an ID.
+func proven(id, route string) finding {
+	e := attackByID(id)
+	return finding{verdict: broken, id: id, route: route, title: e.Title, cwe: e.CWE[0]}
+}
+
+var (
+	idShape     = regexp.MustCompile(`^GHX-[A-Z]+-[0-9]{2}$`)
+	manyNoRules = regexp.MustCompile(`^[0-9]+ routes? ha(s|ve) no rule`)
+)
+
+// badFinding says what is wrong with the Finding of an exception, or nothing.
+func badFinding(finding string) string {
+	e := attackByID(finding)
+	switch {
+	case e != nil && e.Retired == "":
+		return ""
+	case e != nil:
+		return finding + " is not tried since " + e.Retired + "; remove the exception"
+	case idShape.MatchString(finding):
+		return "its Finding is an ID that does not exist: " + finding
+	}
+	title := finding
+	if at := strings.LastIndex(title, " [CWE-"); at >= 0 {
+		title = title[:at]
+	}
+	if manyNoRules.MatchString(title) {
+		title = attackByID(routeNoRule).Title
+	}
+	if at := slices.IndexFunc(catalog, func(e entry) bool { return e.Title == title }); at >= 0 {
+		return "its Finding is a title, which may change; use the ID " + catalog[at].ID
+	}
+	return "" // the title of an inconclusive finding, or it fits nothing, which is red
+}

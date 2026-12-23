@@ -1,0 +1,43 @@
+name: False alarm
+description: gohardenx reports something that is not a problem, or cannot judge what it should
+title: "False alarm: "
+labels: ["false alarm"]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave out passwords, tokens and data of real people.
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: Of gohardenx, Go and the framework
+      placeholder: gohardenx v0.1.0, Go 1.27.5, chi v5.5.0
+    validations:
+      required: true
+  - type: input
+    id: attack
+    attributes:
+      label: ID or title in the report
+      placeholder: GHX-ACCESS-04
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: This part of the report
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it not a problem?
+      description: What does the application do on this route, and what does your rule say?
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: A small handler that shows it
+      description: This helps the most. It becomes a test.
+      render: go

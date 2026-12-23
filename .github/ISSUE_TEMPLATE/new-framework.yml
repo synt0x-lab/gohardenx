@@ -1,0 +1,41 @@
+name: New framework
+description: An adapter for another router or framework
+title: "Framework: "
+labels: ["new framework"]
+body:
+  - type: input
+    id: package
+    attributes:
+      label: Package and version
+      placeholder: github.com/julienschmidt/httprouter v1.3.0
+    validations:
+      required: true
+  - type: textarea
+    id: list
+    attributes:
+      label: How does it list its routes?
+      description: The function, and what it leaves out, such as hosts, groups, mounted handlers or files
+    validations:
+      required: true
+  - type: dropdown
+    id: handler
+    attributes:
+      label: Is it an http.Handler?
+      options:
+        - "Yes"
+        - Through a function that translates
+        - "No"
+        - I do not know
+    validations:
+      required: true
+  - type: textarea
+    id: paths
+    attributes:
+      label: Its special paths
+      description: Optional parameters, expressions, wildcards, what a slash at the end means
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Help
+      options:
+        - label: I would like to write the adapter (CONTRIBUTING.md).

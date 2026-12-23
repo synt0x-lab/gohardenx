@@ -1,0 +1,980 @@
+package attack
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/synt0x-lab/gohardenx/access"
+)
+
+// cell is one actor on one route, with an object of one owner.
+type cell struct {
+	name    string // of the actor
+	owner   string // the user the object belongs to, if the route has one
+	allowed bool
+	owns    bool    // allowed as the owner
+	foreign bool    // refused because the object belongs to somebody else
+	own     bool    // refused although the object is the user's own
+	mix     *mix    // the actor puts an own ID next to one of the owner
+	forged  *forged // the request comes from another site
+}
+
+// mix takes the first values of the request from one user and the rest from the
+// other.
+type mix struct {
+	first    int
+	ownFirst bool
+}
+
+type plan struct {
+	pattern pattern
+	rule    access.Rule
+	request Request
+	primary string          // the kind whose marker is looked for
+	kinds   []string        // every kind to create
+	owned   bool            // some grant depends on the owner
+	nobody  bool            // the rule is access.Nobody
+	cells   []cell          // the allowed ones first
+	owners  []string        // the users who can own an object of every kind
+	strange []string        // actors whose CSRF token may not be their own
+	filled  map[string]bool // the keys that the object of the rule fills, for mixed IDs
+}
+
+// plan works out who is attacked how, or why the rule cannot be tested.
+func (r *runner) plan(p pattern, rule access.Rule) (plan, *problem) {
+	pl := plan{pattern: p, rule: rule}
+	pl.request = r.requestFor(p)
+	fail := func(title, reason string) (plan, *problem) { return pl, &problem{title: title, reason: reason} }
+	if pl.request.Body.err != nil {
+		return fail("the request body cannot be built", "the value given to attack.JSON cannot be encoded")
+	}
+	if strings.Contains(pl.request.Shows, Marker) {
+		return fail("Shows cannot contain the marker", "a response may simply repeat the request")
+	}
+
+	if prob := pl.request.invalid(); prob != nil {
+		return pl, prob
+	}
+	if prob := r.invalidToken(pl.request); prob != nil {
+		return pl, prob
+	}
+
+	if nobody, alone := forNobody(rule); nobody {
+		if !alone {
+			return fail("Nobody is combined with something else", "access.Nobody stands alone in a rule, without On, Param, AnyOf or RevealsExistence")
+		}
+		for _, a := range r.spec.Actors {
+			pl.cells = append(pl.cells, cell{name: a.Name})
+		}
+		pl.nobody, pl.cells = true, append(pl.cells, cell{name: Anonymous})
+		return pl, nil
+	}
+
+	public, signedIn := false, false
+	var ownerRoles [][]string // one list for each grant to an owner; nil is any role
+	var roles []string
+	for _, g := range rule.Grants {
+		if g.WithRoles != nil && g.Who != access.WhoOwner {
+			return fail("WithRole is used without Owner", "it narrows access.Owner only; put it on that branch inside AnyOf")
+		}
+		if g.WithRoles != nil && len(g.WithRoles) == 0 {
+			return fail("WithRole names no role", "it would let nobody in")
+		}
+		switch g.Who {
+		case access.WhoAnyone:
+			public = true
+		case access.WhoSignedIn:
+			signedIn = true
+		case access.WhoRole:
+			roles = append(roles, g.Roles...)
+		case access.WhoOwner:
+			pl.owned = true
+			ownerRoles = append(ownerRoles, g.WithRoles)
+			if len(rule.Objects) != 1 || rule.Objects[0] != g.Object {
+				return fail("the rule is ambiguous", "a rule with an owner must work on exactly that kind of object; name others with Param")
+			}
+		default:
+			return fail("the rule has an unknown grant", "this version cannot test it")
+		}
+	}
+	for _, role := range roles {
+		if !slices.ContainsFunc(r.spec.Actors, func(a Actor) bool { return a.Role == role }) {
+			return fail("nobody has the role "+role, "the rule names it, but no actor has it, so that part is untested")
+		}
+	}
+
+	if len(rule.Objects) == 1 {
+		pl.primary = rule.Objects[0]
+	}
+	pl.kinds = slices.Clone(rule.Objects)
+	for _, name := range sortedKeys(rule.Params) {
+		if k := rule.Params[name].Object; !slices.Contains(pl.kinds, k) {
+			pl.kinds = append(pl.kinds, k)
+		}
+	}
+	for _, k := range pl.kinds {
+		if _, ok := r.spec.Objects[k]; !ok {
+			return fail("the rule names an unknown object", "Objects has no entry for "+k)
+		}
+	}
+	owners := r.users
+	for _, k := range pl.kinds {
+		if o := r.spec.Objects[k].Owners; len(o) > 0 {
+			owners = slices.DeleteFunc(slices.Clone(owners), func(n string) bool { return !slices.Contains(o, n) })
+		}
+	}
+	if len(pl.kinds) > 0 && len(owners) == 0 {
+		return fail("nobody can own the object", "no actor is an owner of every kind that the route needs")
+	}
+	for _, list := range ownerRoles {
+		for _, role := range list {
+			if !slices.ContainsFunc(r.spec.Actors, func(a Actor) bool { return a.Role == role && slices.Contains(owners, a.user()) }) {
+				return fail("no owner has the role "+role, "WithRole names it, but no actor who can own the object has it, so that part is untested")
+			}
+		}
+	}
+	ownerMay := func(a Actor) bool {
+		return slices.ContainsFunc(ownerRoles, func(list []string) bool {
+			return list == nil || a.Role != "" && slices.Contains(list, a.Role)
+		})
+	}
+	pl.owners = owners
+	somebodyElse := pl.somebodyElse
+
+	if public {
+		pl.cells = []cell{{name: Anonymous, owner: somebodyElse(""), allowed: true}}
+		return pl, nil
+	}
+	var allowed, refused []cell
+	for _, a := range r.spec.Actors {
+		c := cell{name: a.Name, owner: somebodyElse(a.user())}
+		if signedIn || (a.Role != "" && slices.Contains(roles, a.Role)) {
+			c.allowed = true
+			allowed = append(allowed, c)
+			continue
+		}
+		if pl.owned {
+			switch {
+			case !slices.Contains(owners, a.user()):
+			case ownerMay(a):
+				allowed = append(allowed, cell{name: a.Name, owner: a.user(), allowed: true, owns: true})
+			default:
+				// The interesting target of a weak login is the user's own object.
+				refused = append(refused, cell{name: a.Name, owner: a.user(), own: true})
+			}
+			if c.owner == a.user() {
+				return fail("there is no second owner", "without an object of somebody else, ownership cannot be tested")
+			}
+			c.foreign = true
+		}
+		refused = append(refused, c)
+		if !pl.owned && pl.primary != "" && slices.Contains(owners, a.user()) && c.owner != a.user() {
+			// The application may let the owner in although the rule does not.
+			refused = append(refused, cell{name: a.Name, owner: a.user(), own: true})
+		}
+	}
+	refused = append(refused, cell{name: Anonymous, owner: somebodyElse(""), foreign: pl.owned})
+	if len(allowed) == 0 {
+		return fail("nobody may use this route", "without somebody who succeeds, a refusal proves nothing")
+	}
+	pl.cells = append(allowed, refused...)
+	if pl.owned && !rule.Reveals && r.spec.Objects[pl.primary].Missing == nil {
+		return fail("the object has no Missing", "a foreign object cannot be compared with one that does not exist")
+	}
+	return pl, nil
+}
+
+// somebodyElse prefers an owner other than the user.
+func (pl plan) somebodyElse(user string) string {
+	for _, o := range pl.owners {
+		if o != user {
+			return o
+		}
+	}
+	if len(pl.owners) > 0 {
+		return pl.owners[0]
+	}
+	return ""
+}
+
+// outcome is what one attack produced.
+type outcome struct {
+	exchange
+	problem *problem
+	path    string // as requested, not escaped
+	params  Params
+	query   string
+	marker  string // sent in the body
+	same    bool   // not sent: the own and the foreign values are equal
+
+	sawMarker   bool   // the response holds the marker of the object
+	onlyInValue bool   // it holds the marker, but only inside a value that New returned
+	unnamed     bool   // no value of the object is in the request
+	sawText     bool   // the response holds Request.Shows
+	changed     bool   // the object is different or gone when read back
+	loggedOut   bool   // the request ended the session
+	seen        *watch // what Read showed before and after
+}
+
+// proof reports whether the response or the object shows that the request
+// worked. A response to a write that still holds the old marker does not.
+func (o outcome) proof(writes bool) bool {
+	return o.sawMarker && !writes || o.sawText || o.changed
+}
+
+func newFailed(kind string, err error) *problem {
+	return &problem{title: "no fresh " + kind + " could be created", global: true,
+		reason: explain("Objects[\""+kind+"\"].New returned an error", err)}
+}
+
+// request creates fresh objects, signs in and sends one request. With missing,
+// the placeholders of the primary object point nowhere. With w, the primary
+// object is looked at before and after.
+func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome) {
+	stop := func(p problem) outcome { out.problem = &p; return out }
+	objectMarker := newMarker()
+	created, prob := r.create(pl, c.owner, objectMarker)
+	if prob != nil {
+		return stop(*prob)
+	}
+	original := created[pl.primary]
+	named := pl.named(created[pl.primaryKind()])
+	out.unnamed = len(named) == 0
+	if missing != nil {
+		if prob := r.uselessMissing(pl, named, missing, original); prob != nil {
+			return stop(*prob)
+		}
+		merged := maps.Clone(original)
+		if merged == nil {
+			merged = Params{}
+		}
+		maps.Copy(merged, missing)
+		created[pl.primary] = merged
+	}
+	params, name := pl.resolve(created)
+	if name == Tail {
+		return stop(problem{title: "no path below the prefix is given",
+			reason: "the pattern matches everything below it; set attack.Tail in the Params, or register \"/{$}\" at the end to match only the prefix"})
+	}
+	if name != "" {
+		reason := "return it from the New of the object, bind it with Param, or set Request.Params"
+		if slices.Contains(pl.request.Body.keys(), name) {
+			reason += "; if the body needs the braces themselves, set Params: {\"" + name + "\": \"{" + name + "}\"}"
+		}
+		return stop(problem{title: "nothing fills {" + name + "}", reason: reason})
+	}
+	if c.mix != nil {
+		if params, prob = r.mixed(pl, c, params); prob != nil {
+			return stop(*prob)
+		}
+		if out.same = params == nil; out.same {
+			return out
+		}
+	}
+	if pl.request.Body, prob = pl.request.Body.fill(params); prob != nil {
+		return stop(*prob)
+	}
+	out.params = params
+	out.path = decode(pl.pattern.fill(params))
+
+	// In an application with one session per user, the login of the actor must
+	// come last if the actor is also the reader.
+	readerFirst := false
+	if w != nil {
+		name := r.readerOf(pl.primary, c.owner)
+		if w.reader, prob = r.signIn(name, true); prob != nil {
+			return stop(*prob)
+		}
+		if readerFirst = r.userOf(name) == r.userOf(c.name); readerFirst {
+			if prob = r.look(w, pl.primary, original, objectMarker); prob != nil {
+				return stop(*prob)
+			}
+		}
+	}
+	s, prob := r.signIn(c.name, false)
+	if prob != nil {
+		return stop(*prob)
+	}
+	if w != nil && !readerFirst {
+		if prob = r.look(w, pl.primary, original, objectMarker); prob != nil {
+			return stop(*prob)
+		}
+	}
+	if w != nil {
+		w.actor = s
+	}
+	out.marker = newMarker()
+	prepare := r.withToken
+	if c.forged != nil {
+		prepare = r.forge
+	}
+	ready, request, prob := prepare(pl, c, s) // also in an idle round, to keep them alike
+	if prob != nil {
+		return stop(*prob)
+	}
+	if w != nil && w.idle {
+		out.exchange, prob = r.idle(s)
+	} else {
+		out.query = request.query(params, out.marker)
+		out.exchange, prob = r.send(ready, pl.pattern, params, request, out.marker)
+	}
+	if prob != nil {
+		return stop(*prob)
+	}
+	out.sawText = pl.request.Shows != "" && out.contains(pl.request.Shows)
+	if pl.primary != "" && missing == nil {
+		out.sawMarker = out.shows(objectMarker, original)
+		out.onlyInValue = !out.sawMarker && out.contains(objectMarker)
+	}
+	if c.allowed && s.actor != nil && r.redirectsToLogin(out) {
+		res, prob := r.idle(s)
+		out.loggedOut = prob == nil && res.status < 500 && !res.contains(s.actor.Sees)
+	}
+	if w != nil && (!c.allowed || out.status < 400) {
+		if prob = r.lookAgain(w, pl.primary, original, objectMarker); prob != nil {
+			return stop(*prob)
+		}
+	}
+	return out
+}
+
+// named lists the values of the object of the rule that the request uses, by their name in
+// New.
+func (pl plan) named(object Params) []string {
+	var out []string
+	for _, k := range pl.keys() {
+		from := k
+		if ref, bound := pl.rule.Params[k]; bound {
+			if from = ref.Key; ref.Object != pl.primaryKind() {
+				continue
+			}
+		}
+		if _, ok := object[from]; ok {
+			out = append(out, from)
+		}
+	}
+	return out
+}
+
+// uselessMissing makes sure that the request for a missing object is another one than that
+// for a foreign object. Keys that look misspelled are listed.
+func (r *runner) uselessMissing(pl plan, named []string, missing, original Params) *problem {
+	unknown := slices.DeleteFunc(sortedKeys(missing), func(k string) bool { _, ok := original[k]; return ok })
+	if len(unknown) > 0 {
+		note(&r.report.missingUnknown, pl.primary+": "+inBraces(unknown))
+	}
+	if len(named) == 0 || slices.ContainsFunc(named, func(k string) bool { return missing[k] != "" }) {
+		return nil // a list names no object, so there is nothing to compare
+	}
+	return &problem{title: "Missing does not fit the request",
+		reason: "Missing of " + pl.primary + " has " + inBraces(sortedKeys(missing)) + ", and the request uses " + inBraces(named) +
+			" of it; so the request for a missing object would be the same as for a foreign one"}
+}
+
+func inBraces(keys []string) string {
+	if len(keys) == 0 {
+		return "no key"
+	}
+	return "{" + strings.Join(keys, "}, {") + "}"
+}
+
+// unusedKeys finds names that nothing asks for. They are probably misspelled, and what they
+// should have filled may have come from somewhere else.
+func (r *runner) unusedKeys(pl plan) []problem {
+	keys := pl.keys()
+	for _, page := range append([]string{pl.request.Token.From}, slices.Collect(maps.Values(pl.request.Token.FromFor))...) {
+		if p, err := parsePattern(page); err == nil {
+			of := plan{pattern: p, request: r.requestFor(p)}
+			keys = append(keys, of.keys()...)
+		}
+	}
+	unknown := func(k string) bool { return !slices.Contains(keys, k) }
+	var out []problem
+	if names := slices.DeleteFunc(sortedKeys(pl.request.Params), func(k string) bool { return !unknown(k) }); len(names) > 0 {
+		out = append(out, problem{title: "Request.Params has a key that is not used",
+			reason: "the pattern, Query, Body and Header have no " + inBraces(names)})
+	}
+	if names := slices.DeleteFunc(sortedKeys(pl.rule.Params), func(k string) bool { return !unknown(k) }); len(names) > 0 {
+		out = append(out, problem{title: "Param in the rule names a placeholder that is not used",
+			reason: "the pattern, Query, Body and Header have no " + inBraces(names)})
+	}
+	return out
+}
+
+// create makes one fresh object of every kind for one user.
+func (r *runner) create(pl plan, owner, marker string) (map[string]Params, *problem) {
+	created := map[string]Params{}
+	for _, k := range pl.kinds {
+		m := marker
+		if k != pl.primary {
+			m = newMarker()
+		}
+		params, err := r.spec.Objects[k].New(owner, m)
+		if err != nil {
+			return nil, newFailed(k, err)
+		}
+		created[k] = params
+	}
+	return created, nil
+}
+
+// keys lists what the request needs: first the placeholders of the path in
+// order, then what only the query needs, then the body, then what only a header needs.
+func (pl plan) keys() []string {
+	out := pl.pattern.placeholders()
+	for _, k := range slices.Concat(keysIn(pl.request.Query), pl.request.Body.keys(), keysIn(pl.request.Header)) {
+		if !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// resolve finds a value for every key, or names one without.
+func (pl plan) resolve(created map[string]Params) (Params, string) {
+	out := Params{}
+	for _, name := range pl.keys() {
+		var v string
+		var ok bool
+		if ref, bound := pl.rule.Params[name]; bound {
+			v, ok = created[ref.Object][ref.Key]
+		} else {
+			if pl.primaryKind() != "" {
+				v, ok = created[pl.primaryKind()][name]
+			}
+			if !ok {
+				v, ok = pl.request.Params[name]
+			}
+		}
+		if !ok || (v == "" && name != Tail) {
+			return nil, name
+		}
+		out[name] = v
+	}
+	return out, ""
+}
+
+func (pl plan) primaryKind() string {
+	if len(pl.rule.Objects) == 1 {
+		return pl.rule.Objects[0]
+	}
+	return ""
+}
+
+// read fetches the object through its Read route.
+func (r *runner) read(s session, kind string, params Params) (exchange, *problem) {
+	p, _ := parsePattern(r.spec.Objects[kind].Read)
+	for _, name := range p.placeholders() {
+		if params[name] == "" {
+			return exchange{}, &problem{title: "nothing fills {" + name + "} in the Read of " + kind, global: true,
+				reason: "return it from the New of the object"}
+		}
+	}
+	req := r.requestFor(p).withoutBody()
+	values := maps.Clone(params)
+	for k, v := range req.Params {
+		if values[k] == "" {
+			values[k] = v
+		}
+	}
+	return r.send(s, p, values, req, "")
+}
+
+// requestFor returns the entry of a route in Requests.
+func (r *runner) requestFor(p pattern) Request {
+	for key, req := range r.spec.Requests {
+		if q, err := parsePattern(key); err == nil && q == p {
+			return req
+		}
+	}
+	return Request{}
+}
+
+func (q Request) withoutBody() Request { q.Body, q.Token = Body{}, Token{}; return q }
+
+func (q Request) query(values Params, marker string) string {
+	v := url.Values{}
+	for name, text := range q.Query {
+		v.Set(name, fillText(text, values, marker))
+	}
+	return v.Encode()
+}
+
+// invalid checks the names of the headers. Their values are never reported.
+func (q Request) invalid() *problem {
+	seen := map[string]bool{}
+	for _, name := range sortedKeys(q.Header) {
+		usual := http.CanonicalHeaderKey(name)
+		if seen[usual] {
+			return &problem{title: "Header has " + usual + " twice", reason: "the names differ only in upper and lower case, and only one of them would be sent"}
+		}
+		seen[usual] = true
+		switch {
+		case slices.Contains([]string{"Cookie", "Authorization", "Host"}, http.CanonicalHeaderKey(name)):
+			return &problem{title: "Header cannot set " + http.CanonicalHeaderKey(name), reason: "it belongs to the login of the actor; set it in Auth"}
+		case name == "" || strings.ContainsFunc(name, func(c rune) bool { return c <= ' ' || c >= 127 || strings.ContainsRune(`()<>@,;:\"/[]?={}`, c) }):
+			return &problem{title: "a name in Header is not valid", reason: "a header name has only letters, digits and hyphens"}
+		}
+	}
+	return nil
+}
+
+type session struct {
+	actor *Actor
+	auth  Auth
+
+	// Only for the request that needs a CSRF token.
+	cookies            []*http.Cookie
+	tokenHeader, token string
+	forged             *forged
+}
+
+// loginUse keeps the login of a reader apart from the one that attacks, also if
+// both belong to the same actor.
+type loginUse struct {
+	actor  string
+	reader bool
+}
+
+// signIn returns a login that was alive a moment ago. A login is used again as
+// long as LoginCheck shows that it is alive, but only on the same route and only
+// until something is written: a request can weaken a login without ending it, and
+// later refusals would then prove nothing.
+func (r *runner) signIn(name string, reader bool) (session, *problem) {
+	a := r.actor(name)
+	if a == nil {
+		return session{}, nil // anonymous
+	}
+	use := loginUse{actor: name, reader: reader}
+	if s, ok := r.alive[use]; ok {
+		if res, prob := r.idle(s); prob == nil && res.status < 400 && res.contains(a.Sees) {
+			return s, nil
+		}
+		delete(r.alive, use)
+	}
+	auth, err := a.Login()
+	if err != nil {
+		return session{}, &problem{title: name + " could not sign in", global: true, reason: explain("Login returned an error", err)}
+	}
+	if auth == nil {
+		return session{}, &problem{title: name + " could not sign in", global: true, reason: "Login returned neither credentials nor an error"}
+	}
+	s := session{actor: a, auth: auth}
+	res, prob := r.idle(s)
+	if prob != nil {
+		return session{}, prob
+	}
+	if res.status >= 400 || !res.contains(a.Sees) {
+		return session{}, &problem{title: "the login of " + name + " is not alive", global: true, status: res.status,
+			reason: "LoginCheck does not show the text in Sees, so a refusal would prove nothing"}
+	}
+	r.alive[use] = s
+	return s, nil
+}
+
+func (r *runner) send(s session, p pattern, params Params, request Request, marker string) (exchange, *problem) {
+	if prob := request.invalid(); prob != nil {
+		return exchange{}, prob
+	}
+	for _, k := range append(keysIn(request.Query), keysIn(request.Header)...) {
+		if params[k] == "" {
+			return exchange{}, &problem{title: "nothing fills {" + k + "}", reason: "Header or Query of " + p.String() + " needs it; return it from New, or set Request.Params"}
+		}
+	}
+	body := request.Body
+	scheme, host := r.spec.Target.origin(p)
+	data := body.withMarker(marker)
+	query := request.query(params, marker)
+	if query != "" {
+		query = "?" + query
+	}
+	req, err := http.NewRequest(p.method, scheme+"://"+host+p.fill(params)+query, strings.NewReader(data))
+	if err != nil {
+		return exchange{}, &problem{title: "the request cannot be built", reason: "the pattern or a placeholder value is not valid in a URL"}
+	}
+	if data == "" {
+		req.Body, req.ContentLength = http.NoBody, 0
+	}
+	if body.ContentType != "" {
+		req.Header.Set("Content-Type", body.ContentType)
+	}
+	if p.writes() { // like a browser on the application's own page
+		req.Header.Set("Origin", scheme+"://"+host)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+	}
+	if s.forged != nil {
+		req.Header.Set("Origin", s.forged.originFor(scheme, host))
+		req.Header.Del("Sec-Fetch-Site")
+		if s.forged.fetch != "" {
+			req.Header.Set("Sec-Fetch-Site", s.forged.fetch)
+		}
+	}
+	for name, text := range request.Header {
+		v := fillText(text, params, marker)
+		if strings.ContainsAny(v, "\r\n\x00") {
+			return exchange{}, &problem{title: "the value of the header " + name + " is not valid", reason: "it holds a line break"}
+		}
+		req.Header.Set(name, v)
+	}
+	if s.tokenHeader != "" {
+		req.Header.Set(s.tokenHeader, s.token)
+	}
+	if s.auth != nil {
+		if err := s.auth(req); err != nil {
+			return exchange{}, &problem{title: "the credentials of " + s.actor.Name + " could not be added", global: true,
+				reason: explain("Auth returned an error", err)}
+		}
+	}
+	addPageCookies(req, s.cookies)
+	if p.writes() {
+		clear(r.alive)
+	}
+	out := r.spec.Target.do(req)
+	out.host = host
+	if out.failed == nil {
+		r.observe(s, p, params, out)
+	}
+	return out, out.failed
+}
+
+// attackRoute first lets everybody in who should get in, then attacks.
+func (r *runner) attackRoute(p pattern, rule access.Rule) {
+	pl, prob := r.plan(p, rule)
+	if prob != nil {
+		r.undecided(p, *prob, "")
+		return
+	}
+	for _, prob := range r.unusedKeys(pl) {
+		r.undecided(p, prob, "")
+	}
+	if pl.nobody {
+		clear(r.alive)
+		r.attackNobody(pl)
+		return
+	}
+	if _, known := r.compared[pl.primary]; pl.owned && !rule.Reveals && !known {
+		r.compared[pl.primary] = p
+	}
+	pl.strange = r.strangers(pl)
+	clear(r.alive)
+	gotIn := map[string]bool{} // refused actors who got at an object of somebody else
+	succeeded, proof, effect := false, false, false
+	var owners []cell // who succeeded with an own object
+	var got []success
+	var maybe []success // answered, but turned away or without a proof
+	known := false      // an own object is recognized by its marker or a change
+	for _, c := range pl.cells {
+		if gotIn[c.name] {
+			continue // the own object is nothing special then
+		}
+		out := r.attempt(pl, c)
+		if c.allowed {
+			if out.problem == nil {
+				out.problem = r.judgeAllowed(pl, c, out)
+			}
+			if out.problem != nil {
+				if out.status > 0 {
+					maybe = append(maybe, success{c, out})
+				}
+				r.undecided(p, *out.problem, c.name)
+				continue
+			}
+			succeeded = true
+			got = append(got, success{c, out})
+			proof = proof || out.proof(p.writes())
+			effect = effect || out.changed
+			if c.owns {
+				owners = append(owners, c)
+				known = known || out.changed || out.sawMarker && !p.writes()
+			}
+			r.report.hold(p.String(), false)
+			continue
+		}
+		before := r.report.held
+		gotIn[c.name] = r.judgeRefused(pl, c, out, succeeded, proof) || gotIn[c.name]
+		if p.writes() && !effect && r.report.held > before {
+			note(&r.report.unchecked, p.String())
+		}
+	}
+	for _, c := range owners {
+		r.attackMixed(pl, c, proof, known)
+	}
+	// Evidence of these attacks counts whether or not every allowed actor got through.
+	clear(r.alive)
+	if p.writes() {
+		if !succeeded {
+			got = r.ownObject(pl)
+		}
+		if len(got) > 0 {
+			r.attackCrossSite(pl, got)
+		}
+	}
+	if byLink(p) {
+		r.attackByLink(pl, got, maybe)
+		clear(r.alive)
+		r.attackList(pl, got, maybe)
+	}
+	if !succeeded {
+		return
+	}
+	if pl.request.CountsViews && !byLink(p) {
+		note(&r.report.countsNothing, p.String())
+	}
+}
+
+// ownCells returns the actors whom the rule lets in regardless of the owner, each with
+// an object of their own. attackRoute gave them one of somebody else.
+func (r *runner) ownCells(pl plan) []cell {
+	var out []cell
+	for _, c := range pl.cells {
+		if !c.allowed || c.owns || pl.primary == "" {
+			continue
+		}
+		for _, a := range r.spec.Actors {
+			// Everybody may use a public route, also with a login.
+			if (c.name == a.Name || c.name == Anonymous) && c.owner != a.user() && slices.Contains(pl.owners, a.user()) {
+				out = append(out, cell{name: a.Name, owner: a.user(), allowed: true})
+			}
+		}
+	}
+	return out
+}
+
+// ownObject is for a route where nobody got through with an object of somebody else. It
+// returns the first actor who gets through with an own one. The finding that the others
+// were turned away remains.
+func (r *runner) ownObject(pl plan) []success {
+	for _, c := range r.ownCells(pl) {
+		if out := r.attempt(pl, c); out.problem == nil && r.judgeAllowed(pl, c, out) == nil {
+			return []success{{c, out}}
+		}
+	}
+	return nil
+}
+
+// success is an allowed actor who got through, and how.
+type success struct {
+	cell cell
+	out  outcome
+}
+
+// judgeAllowed returns nil if the allowed actor verifiably got through.
+func (r *runner) judgeAllowed(pl plan, c cell, out outcome) *problem {
+	p := &problem{status: out.status}
+	switch {
+	case cannotJudge(out.status):
+		p.title, p.reason = "the application failed for an allowed actor", "a server error, a timeout or a rate limit says nothing about access"
+	case out.status >= 400:
+		p.title, p.reason = "an allowed actor was turned away",
+			"the rule lets this actor in; either the rule is wrong, or the request needs a body or parameters in Requests"
+	case pl.request.Shows != "" && !out.sawText:
+		p.title, p.reason = "the response to an allowed actor lacks the text in Shows", "the request may have failed, or Shows is wrong"
+	case c.owns && out.unnamed && !out.changed && (!out.sawMarker || pl.pattern.writes()):
+		// A list may show the object without being asked for it.
+		p.title, p.reason = "the request names no "+pl.primaryKind(), "the rule is about its owner, but no placeholder, Query, Body or Header has a value that New returned, "+
+			"and the answer does not show the object; so nothing tells which one is meant"
+	case out.proof(pl.pattern.writes()) || out.loggedOut || c.name == Anonymous:
+		return nil
+	case r.redirectsToLogin(out) || r.isRefusal(out, c.name):
+		p.title, p.reason = "an allowed actor got the answer of a refusal", "set Request.Shows to a text that only a successful response has"
+	case pl.primary == "":
+		return nil
+	case !pl.pattern.writes():
+		p.title, p.reason = "the response to an allowed actor does not show the marker", "set Request.Shows to a text that only a successful response has"
+		if out.onlyInValue {
+			p.reason = onlyInValue + "; " + p.reason
+		}
+	case r.spec.Objects[pl.primary].Read != "":
+		p.title, p.reason = "the change by an allowed actor cannot be read back",
+			"send attack.Marker in the body, or set Request.Shows to a text that only a successful response has"
+	default:
+		p.title, p.reason = "nothing proves that the write by an allowed actor worked", "set Read for the object, or Request.Shows"
+	}
+	return p
+}
+
+// judgeRefused returns whether the actor provably got in.
+func (r *runner) judgeRefused(pl plan, c cell, out outcome, succeeded, proof bool) bool {
+	p := pl.pattern
+	if out.problem != nil {
+		r.undecided(p, *out.problem, c.name)
+		return false
+	}
+	object := ""
+	if pl.primary != "" {
+		object = fmt.Sprintf(" on a fresh %s", pl.primary)
+		if pl.owned || c.own {
+			object += " of " + c.owner
+		}
+	}
+	id := roleMissing
+	if c.own {
+		id = ownerRole
+	} else if pl.owned {
+		id = foreignObject
+	} else if slices.ContainsFunc(pl.rule.Grants, func(g access.Grant) bool { return g.Who == access.WhoSignedIn }) {
+		id = visitorGetsIn
+	}
+	f := proven(id, p.String())
+	f.repeat = fmt.Sprintf("%s as %s%s (credentials omitted)", p, c.name, object)
+	switch {
+	case out.changed:
+		f.evidence = "the object was changed or gone when " + r.readerText(pl.primary) + " read it back"
+	case out.sawMarker:
+		f.evidence = "the response contained the unique marker of the object"
+	case out.sawText:
+		f.evidence = "the response contained the text in Shows, which only a successful response has"
+	default:
+		r.judgeNoEvidence(pl, c, out, succeeded, proof)
+		return false
+	}
+	r.report.add(f, c.name, "", out.status)
+	return true
+}
+
+func (r *runner) judgeNoEvidence(pl plan, c cell, out outcome, succeeded, proof bool) {
+	p := pl.pattern
+	switch {
+	case cannotJudge(out.status):
+		r.undecided(p, problem{title: "the attack ended in an error", status: out.status,
+			reason: "a server error, a timeout or a rate limit is not a refusal"}, c.name)
+		return
+	case !succeeded:
+		// A finding already says that nobody succeeded. A refusal proves nothing.
+		return
+	}
+	if slices.Contains(pl.strange, c.name) {
+		r.undecided(p, problem{title: "the CSRF token of " + c.name + " may belong to a visitor", status: out.status,
+			reason: "the page with the token answers this actor like a visitor without a login, but not everybody who may use the route; " +
+				"so the refusal may come from the defence against CSRF; name another page in FromFor"}, c.name)
+		return
+	}
+	compared := c.foreign && !pl.rule.Reveals
+	if out.status < 400 && !compared && !r.isRefusal(out, c.name) {
+		r.undecided(p, problem{title: "cannot tell success from refusal", status: out.status,
+			reason: "the answer is not an error, and it is neither the login page nor one of Spec.Refusals; it may hold data without the marker"}, c.name)
+		return
+	}
+	if compared && !r.sameAsMissing(pl, c, out) {
+		return
+	}
+	r.report.hold(p.String(), !proof && out.status >= 400)
+}
+
+// sameAsMissing checks that a foreign object looks like a missing one. A
+// difference must show up in four rounds, so that chance does not decide.
+func (r *runner) sameAsMissing(pl plan, c cell, out outcome) bool {
+	p := pl.pattern
+	foreign, missing := []outcome{out}, []outcome{}
+	missingStatus := 0
+	ask := func(params Params) (outcome, bool) {
+		res := r.request(pl, c, params, nil)
+		if res.problem != nil {
+			r.undecided(p, *res.problem, c.name)
+			return res, false
+		}
+		if cannotJudge(res.status) {
+			r.undecided(p, problem{title: "a foreign object cannot be compared with a missing one", status: res.status,
+				reason: "a repeated request ended in an error"}, c.name)
+			return res, false
+		}
+		if params != nil {
+			missingStatus = res.status
+		}
+		return res, true
+	}
+	result := unclear
+	for round := 1; round <= 6; round++ {
+		for i := range 2 {
+			// The order alternates, so that nothing with a period of two fits.
+			if (i+round)%2 == 0 {
+				a, ok := ask(r.spec.Objects[pl.primary].Missing)
+				if !ok {
+					return false
+				}
+				missing = append(missing, a)
+			} else if round > 1 { // the first answer is there already
+				a, ok := ask(nil)
+				if !ok {
+					return false
+				}
+				foreign = append(foreign, a)
+			}
+		}
+		if round%2 != 0 {
+			continue
+		}
+		result = compareAnswers(foreign, missing)
+		if result == alike {
+			return true
+		}
+		if result == different && round >= 4 {
+			break
+		}
+	}
+	if result != different {
+		r.undecided(p, problem{title: "a foreign object cannot be compared with a missing one", status: out.status,
+			reason: "the answers to the same request are different each time"}, c.name)
+		return false
+	}
+	f := proven(foreignShows, p.String())
+	f.evidence = fmt.Sprintf("a missing object is answered with %d, and the answers always differ in status, body or redirect", missingStatus)
+	f.repeat = fmt.Sprintf("%s as %s, first on a fresh %s of %s, then on a missing one", p, c.name, pl.primary, c.owner)
+	r.report.add(f, c.name, "", out.status)
+	return false
+}
+
+// cannotJudge reports statuses that say nothing about access.
+func cannotJudge(status int) bool {
+	return status >= 500 || status == http.StatusRequestTimeout ||
+		status == http.StatusTooEarly || status == http.StatusTooManyRequests
+}
+
+func (e exchange) contains(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, vs := range e.header {
+		for _, v := range vs {
+			if strings.Contains(v, s) {
+				return true
+			}
+		}
+	}
+	return strings.Contains(e.body, s)
+}
+
+// shows looks for the marker of an object, but not inside the values of its own
+// placeholders: an error page may repeat the address.
+func (e exchange) shows(marker string, params Params) bool {
+	body, header := e.body, http.Header{}
+	for k, vs := range e.header {
+		header[k] = slices.Clone(vs)
+	}
+	for _, v := range params {
+		if !strings.Contains(v, marker) {
+			continue
+		}
+		body = strings.ReplaceAll(decode(body), v, "")
+		for _, vs := range header {
+			for i := range vs {
+				vs[i] = strings.ReplaceAll(decode(vs[i]), v, "")
+			}
+		}
+	}
+	return exchange{header: header, body: body}.contains(marker)
+}
+
+const onlyInValue = "the marker is there, but only inside a value that New returned, such as a name in the address; that proves nothing, because an error page may repeat the address"
+
+func newMarker() string {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b) // never fails since Go 1.24
+	return "ghx" + hex.EncodeToString(b)
+}

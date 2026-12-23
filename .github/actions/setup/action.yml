@@ -1,0 +1,17 @@
+# Go at an exact version, for every job. Third-party actions are pinned by commit.
+name: Setup
+description: Go for the jobs of gohardenx
+
+inputs:
+  go:
+    description: Version of Go
+    required: false
+    default: "1.27.5" # the newest one; keep it the same as in ci.yml
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version: ${{ inputs.go }}
+        cache: false # a release must not depend on what another run left there
