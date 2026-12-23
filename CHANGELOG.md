@@ -6,7 +6,9 @@ API. Then this file says what to change. The ID of an attack never gets another 
 
 Each adapter has a version of its own. Its changes are listed here too, under its name.
 
-## [0.1.0] - unreleased
+## [Unreleased]
+
+## [0.1.0] - 2026-12-23
 
 The first version.
 

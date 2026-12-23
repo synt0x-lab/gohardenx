@@ -1,0 +1,55 @@
+# Task runner (https://taskfile.dev). Run `task` to list all tasks. They call the scripts in
+# tools/, which the workflows use too.
+version: "3"
+
+vars:
+  RELEASE_DIR: bin/release
+
+tasks:
+  default:
+    desc: List the tasks
+    silent: true
+    cmds:
+      - task --list
+
+  lint:
+    desc: Check the form and the dependencies of every module, or of one (MODULE=adapters/chiroute)
+    cmds:
+      - tools/lint.sh {{.MODULE}}
+
+  test:
+    desc: Test every module with the race detector, or one (MODULE=adapters/chiroute)
+    cmds:
+      - tools/test.sh {{.MODULE}}
+
+  try:
+    desc: Use the published modules as somebody who downloads them (VERSION=vX.Y.Z is optional)
+    cmds:
+      - tools/try-modules.sh {{.VERSION}}
+
+  measure:
+    desc: Measure with gobreakx and compare with the stored result; needs Docker
+    cmds:
+      - go test -tags measure -count=1 -v ./measure/gobreakx
+
+  release:prepare:
+    desc: Rename the Unreleased section of CHANGELOG.md to the release, dated today; commits nothing (VERSION=vX.Y.Z)
+    requires: { vars: [VERSION] }
+    cmds:
+      - tools/release-prepare.sh {{.VERSION}}
+
+  release:notes:
+    desc: Check a release tag and write its notes from CHANGELOG.md to bin/release/notes.md (VERSION=vX.Y.Z[-rc.N])
+    requires: { vars: [VERSION] }
+    cmds:
+      - mkdir -p {{.RELEASE_DIR}}
+      # No empty notes.md stays behind after a failed check.
+      - tools/release-notes.sh {{.VERSION}} > {{.RELEASE_DIR}}/notes.md || { rm -f {{.RELEASE_DIR}}/notes.md; exit 1; }
+      - cat {{.RELEASE_DIR}}/notes.md
+
+  release:assets:
+    desc: Collect the files of a release and their checksums in bin/release/assets, from the last commit; signs nothing (VERSION=vX.Y.Z[-rc.N])
+    requires: { vars: [VERSION] }
+    cmds:
+      - task: release:notes
+      - tools/release-assets.sh {{.VERSION}} {{.RELEASE_DIR}}/assets
