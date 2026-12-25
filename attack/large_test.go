@@ -277,7 +277,12 @@ func TestLargeBodyNotTried(t *testing.T) {
 	}), inconclusive, "a request with a very large body ended in an error")
 }
 
+// A slow computer may need more than five seconds for 64 MiB. Only tests with shorter are about
+// the time.
+func init() { largeTime = time.Minute }
+
 func shorter(t *testing.T, d time.Duration) {
+	t.Helper()
 	old := largeTime
 	largeTime = d
 	t.Cleanup(func() { largeTime = old })
@@ -285,7 +290,7 @@ func shorter(t *testing.T, d time.Duration) {
 
 // After the first route that takes too long, no other one is tried, also not by Prove.
 func TestLargeBodyTooSlow(t *testing.T) {
-	shorter(t, 30*time.Millisecond)
+	shorter(t, 300*time.Millisecond) // enough to read 1 MiB, but not in small pieces with pauses
 	slowly := func(w http.ResponseWriter, r *http.Request) {
 		b := make([]byte, 1000)
 		for {
@@ -302,7 +307,7 @@ func TestLargeBodyTooSlow(t *testing.T) {
 	}
 	afterwards := func(w http.ResponseWriter, r *http.Request) {
 		if readJSON(mib)(w, r); r.ContentLength < 0 {
-			time.Sleep(50 * time.Millisecond)
+			time.Sleep(2 * largeTime)
 		}
 	}
 	for name, h := range map[string]http.HandlerFunc{"while it reads": slowly, "after it read": afterwards} {
@@ -330,7 +335,7 @@ func TestLargeBodyTooSlow(t *testing.T) {
 	}
 }
 
-// Only one is sent at a time in the whole process, and the time begins when it is its turn.
+// Only one is sent at a time in the whole process.
 func TestLargeBodiesTakeTurns(t *testing.T) {
 	var now, most atomic.Int32
 	h := func(w http.ResponseWriter, r *http.Request) {
@@ -341,7 +346,6 @@ func TestLargeBodiesTakeTurns(t *testing.T) {
 		}
 		readJSON(mib)(w, r)
 	}
-	shorter(t, 60*time.Millisecond) // less than all of them together
 	var all sync.WaitGroup
 	for range 12 {
 		all.Go(func() {
@@ -355,26 +359,40 @@ func TestLargeBodiesTakeTurns(t *testing.T) {
 	}
 }
 
+// The time begins when it is the turn of a body, and not while it waits for others.
+func TestLargeBodyTimeBeginsWithItsTurn(t *testing.T) {
+	oneLargeBody.Lock()
+	b, began := &largeBody{}, make(chan func())
+	go func() { began <- b.alone() }()
+	time.Sleep(50 * time.Millisecond) // it waits by now; if not, this test cannot fail
+	turn := time.Now()
+	oneLargeBody.Unlock()
+	done := <-began
+	defer done()
+	if early := turn.Add(largeTime).Sub(b.until); early > 0 {
+		t.Errorf("the time began %v before the turn", early)
+	}
+}
+
 // An application that answers first and reads on gets nothing more.
 func TestLargeBodyAfterTheAnswer(t *testing.T) {
 	var late atomic.Int64
 	var all sync.WaitGroup
+	over := make(chan struct{})
 	s := taking(JSON(record{"a": 1}), func(w http.ResponseWriter, r *http.Request) {
 		if r.ContentLength >= 0 && r.ContentLength < mib {
 			return
 		}
 		body := r.Body
-		answered := make(chan struct{})
 		all.Go(func() {
-			<-answered
-			time.Sleep(5 * time.Millisecond)
+			<-over
 			n, _ := io.Copy(io.Discard, body)
 			late.Add(n)
 		})
-		close(answered)
 		w.WriteHeader(http.StatusAccepted)
 	})
 	r := check(s)
+	close(over)
 	if all.Wait(); late.Load() > 0 || !r.green() || !slices.Equal(r.bodyEarly, []string{putBig}) {
 		t.Errorf("%d bytes, listed %v:\n%s", late.Load(), r.bodyEarly, r)
 	}

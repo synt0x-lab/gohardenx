@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/synt0x-lab/gohardenx/access"
 )
@@ -480,23 +479,15 @@ func TestTrace(t *testing.T) {
 		t.Errorf("got %v", tr.names())
 	}
 	// Work in the background counts while a request is under way. The doc comment says so.
-	stop, ran := make(chan struct{}), make(chan struct{})
+	begin, ran := make(chan struct{}), make(chan struct{})
 	go func() {
-		defer close(ran)
-		for {
-			select {
-			case <-stop:
-				return
-			case <-time.After(time.Millisecond):
-				tr.Ran("job")
-			}
-		}
+		<-begin
+		tr.Ran("job")
+		close(ran)
 	}()
-	if got := tr.during(func() { time.Sleep(50 * time.Millisecond) }); !got["job"] {
+	if got := tr.during(func() { close(begin); <-ran }); !got["job"] {
 		t.Error("the job did not count")
 	}
-	close(stop)
-	<-ran
 }
 
 func TestProveRoutesOnlyInTests(t *testing.T) {

@@ -272,23 +272,19 @@ func TestLoopbackFollowsNothing(t *testing.T) {
 
 func TestLoopbackLimits(t *testing.T) {
 	oldTime, oldSize := answerTime, answerSize
-	answerTime, answerSize = 300*time.Millisecond, 1000
+	answerSize = 1000
 	defer func() { answerTime, answerSize = oldTime, oldSize }()
+	never := func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
 	for name, tt := range map[string]struct {
 		answer http.HandlerFunc
 		want   string
 	}{
 		"large": {func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(make([]byte, 1001)) }, "the answer is too large"},
-		"slow": {func(_ http.ResponseWriter, r *http.Request) {
-			select {
-			case <-r.Context().Done():
-			case <-time.After(time.Second):
-			}
-		}, "the target did not answer in time"},
+		"slow":  {never, "the target did not answer in time"},
 		"endless": {func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			_ = http.NewResponseController(w).Flush()
-			<-r.Context().Done()
+			never(w, r)
 		}, "the target did not answer in time"},
 		"crash":   {func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, "the target gave no complete answer"},
 		"largest": {func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(make([]byte, 1000)) }, ""},
@@ -301,6 +297,14 @@ func TestLoopbackLimits(t *testing.T) {
 			s.Routes = a.Routes()
 			s.Rules["GET /odd"] = access.SignedIn
 			s.Target = Loopback("http://127.0.0.1:" + port)
+			send := s.Target.do
+			s.Target.do = func(r *http.Request) exchange {
+				answerTime = time.Minute // a slow computer is no slow target
+				if r.URL.Path == "/odd" && strings.Contains(tt.want, "in time") {
+					answerTime = 100 * time.Millisecond // whatever it is, no answer comes
+				}
+				return send(r)
+			}
 			if tt.want == "" {
 				wantGreen(t, s)
 				return

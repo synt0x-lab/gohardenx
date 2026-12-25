@@ -191,14 +191,14 @@ func TestLimitsPrintNoValues(t *testing.T) {
 // If the complete application was slow, which an exception accepts, the runs of Prove without
 // a defence send no large body either.
 func TestSlowBodyAndProve(t *testing.T) {
-	shorter(t, 10*time.Millisecond)
+	shorter(t, 50*time.Millisecond)
 	large := map[string]int{}
 	Prove(t, func(_ *testing.T, off string) Spec {
 		a := newTiny()
 		a.HandleFunc(putBig, a.in(func(w http.ResponseWriter, r *http.Request) {
 			if r.ContentLength < 0 {
 				large[off]++
-				time.Sleep(15 * time.Millisecond)
+				time.Sleep(4 * largeTime)
 			}
 		}))
 		a.HandleFunc("GET /zoo", func(w http.ResponseWriter, r *http.Request) {
