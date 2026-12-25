@@ -14,6 +14,12 @@ import (
 // Answers are compared piece by piece. A piece may differ only if it is proven
 // to be random: it must also change between answers to the same request.
 
+// surely is how often two requests are repeated, in turn, before a difference between them is
+// believed. Text that changes by chance, such as a list in random order, can look like a constant
+// difference: with two texts, one time in four for each round. A page has many such places. With
+// twelve rounds, it is less than one in eight million for each place.
+const surely = 12
+
 type comparison int
 
 const (

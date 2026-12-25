@@ -561,6 +561,29 @@ func TestTokenOfAVisitor(t *testing.T) {
 	}
 }
 
+// Random tokens of an actor and of a visitor may begin with another character each, and keep it
+// over two rounds. That is chance, and not a token that belongs to the login.
+func TestTokensBeginAlikeByChance(t *testing.T) {
+	seen := map[string]int{}
+	_, s := adminForm(func(w http.ResponseWriter, r *http.Request) {
+		n, first := seen[who(r)], "abcd"
+		if who(r) == "" {
+			first = "efgh"
+		}
+		seen[who(r)]++
+		_, _ = fmt.Fprintf(w, "<h1>Sign in</h1><input name=csrf value=%c%dx>", first[n/2%len(first)], n)
+	})
+	r := check(s)
+	for _, name := range []string{"anna", "ben"} {
+		if !strings.Contains(r.String(), "the CSRF token of "+name+" may belong to a visitor") {
+			t.Errorf("%s is missing in:\n%s", name, r)
+		}
+		if seen[name] < 4 {
+			t.Errorf("%s: only %d rounds", name, seen[name])
+		}
+	}
+}
+
 // The page ends the login on the server and sets no cookie. LoginCheck
 // then answers with an error, a page for everybody, or a redirect.
 func TestTokenPageEndsLogin(t *testing.T) {

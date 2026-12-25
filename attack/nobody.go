@@ -32,9 +32,11 @@ func (r *runner) attackNobody(pl plan) {
 			f.evidence = "the response contained the text in Shows, which only a successful response has"
 			f.repeat = p.String() + " as " + c.name + " (credentials omitted)"
 			r.report.add(f, c.name, "", out.status)
+			r.measured(pl, c, breaksIn)
 		case slices.Contains([]int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusGone}, out.status),
 			r.isRefusal(out, c.name):
 			r.report.hold(p.String(), false)
+			r.measured(pl, c, refused)
 		default:
 			r.undecided(p, problem{title: "cannot tell whether somebody got in where nobody may", status: out.status,
 				reason: "only 401, 403, 404, 405, 410, the login page and Spec.Refusals are refusals; another error may come from a bad request, and Shows would prove a success"}, c.name)

@@ -28,7 +28,9 @@ type finding struct {
 	repeat   string
 	list     []string // more lines, meant to be copied
 	cwe      string
+	noRule   []string // the routes in list
 
+	by        attackKind // the requests that led to it, if the ID does not tell
 	exception *Exception // it fits, but may have expired
 	perRoute  bool       // the same on many routes, and shown as one
 
@@ -49,24 +51,61 @@ type report struct {
 	accepted    []*finding
 	good        map[string][]seenAnswer // by the ID of a finding: where the answers were right
 
-	preflight      []string // writes that a page of another site cannot send
-	notAmbient     []string // writes whose login a browser does not send by itself
-	publicWrite    []string
-	noForeignToken []string
-	getUnchecked   []string // GET without an object to look at
-	countsViews    []string
-	countsNothing  []string
-	listUnchecked  []string
-	listNoRule     []string // kinds
-	missingUnknown []string // keys
-	missingUnsure  []string // kinds
-	nobody         []string
-	skipped        []string
-	skippedGood    []string
-	notSecure      []string
-	cookieUnseen   []string // actors
-	cookieUnknown  []string // actors
-	exceptions     []Exception
+	preflight       []string // writes that a browser does not send from another site
+	notAmbient      []string // writes whose login a browser does not send by itself
+	publicWrite     []string
+	noForeignToken  []string
+	corsNotAmbient  []string // actors
+	corsNotAsked    []string
+	corsOpen        []string // read by any origin, but nothing personal was seen
+	redirectUnknown []string
+	redirectNamed   []string
+	redirectRefused []string
+	redirectMore    []string
+	methodUnseen    []string
+	methodUntried   []string
+	methodPlain     []string
+	headAnswered    []string
+	extraNone       []string
+	extraDoubt      []string
+	bodyNoLimit     []string
+	bodyNetwork     []string
+	bodyNone        []string
+	bodyTooLarge    []string
+	bodySlow        []string
+	bodyEarly       []string
+	getUnchecked    []string // GET without an object to look at
+	countsViews     []string
+	countsNothing   []string
+	listUnchecked   []string
+	listNoRule      []string // kinds
+	missingUnknown  []string // keys
+	missingUnsure   []string // kinds
+	nobody          []string
+	skipped         []string
+	skippedGood     []string
+	notSecure       []string
+	cookieUnseen    []string // actors
+	cookieUnknown   []string // actors
+	exceptions      []Exception
+
+	attacked  []string       // routes
+	heldOn    map[string]int // by route
+	slowBody  bool           // a very large body took too long
+	routes    int            // registered ones
+	leftOut   []LeftOut      // with the routes as reports write them
+	leftCount int
+	fallbacks []string // tried at one address
+
+	access       map[string][]userAccess // by route, for Spec.Snapshot
+	baseline     baseline
+	baselineFile string
+	inBaseline   []*finding // accepted by it
+	notCompared  []string   // files
+
+	// Code in place of a defence that a request reached: one of an attack, or any.
+	ran    map[attackKind]ranOn
+	ranAny ranOn
 }
 
 // add merges a finding into an equal one, so that a problem appears once.
@@ -94,6 +133,7 @@ func (r *report) add(f finding, actor, onRoute string, status int) {
 
 func (r *report) hold(route string, statusOnly bool) {
 	r.held++
+	r.heldOn[route]++
 	if statusOnly {
 		note(&r.statusOnly, route)
 	}
@@ -123,12 +163,13 @@ func (r *report) shown(v verdict) []*finding {
 			out = append(out, f)
 			continue
 		}
-		g := groups[f.id]
+		key := f.id + f.evidence
+		g := groups[key]
 		if g == nil {
 			one := *f
 			one.route, one.statuses = "", nil
 			g = &one
-			groups[f.id] = g
+			groups[key] = g
 			out = append(out, g)
 		}
 		g.list = append(g.list, f.route)
@@ -147,26 +188,35 @@ func (r *report) shown(v verdict) []*finding {
 
 func (r *report) green() bool { return len(r.findings) == 0 && r.held > 0 }
 
-// proofs lists the findings which show that a defence was missing. The complete
+// proofs returns proving as text, each line once.
+func (r *report) proofs(complete *report) []string {
+	var out []string
+	for _, f := range r.proving(complete) {
+		note(&out, f.short())
+	}
+	return out
+}
+
+// proving lists the findings which show that a defence was missing. The complete
 // application had none of them.
 //
 // A finding about an answer is one only if a successful answer lost what it had in
 // the complete application, and no answer of the same kind still has it. Without a
 // check of permissions, those who may use a route get the same answer as before, so
 // this tells the loss of a header from an error page that never had one.
-func (r *report) proofs(complete *report) []string {
-	var out []string
+func (r *report) proving(complete *report) []*finding {
+	var out []*finding
 	for _, f := range r.findings {
 		if f.verdict != broken || f.coverage || r.known(f) {
 			continue
 		}
-		if f.perRoute && !slices.ContainsFunc(f.statuses, func(status int) bool {
+		if f.lacks() && !slices.ContainsFunc(f.statuses, func(status int) bool {
 			at := seenAnswer{f.route, status}
 			return status < 400 && slices.Contains(complete.good[f.id], at) && !slices.Contains(r.good[f.id], at)
 		}) {
 			continue
 		}
-		note(&out, f.id+"  "+f.route+": "+f.title)
+		out = append(out, f)
 	}
 	return out
 }
@@ -178,6 +228,12 @@ func (r *report) String() string {
 	if n := len(r.accepted); n > 0 {
 		fmt.Fprintf(&b, ", %d accepted by an exception", n)
 	}
+	if n := len(r.inBaseline); n > 0 {
+		fmt.Fprintf(&b, ", %d accepted by the baseline", n)
+	}
+	if r.leftCount > 0 {
+		fmt.Fprintf(&b, ", %d of %d routes left out", r.leftCount, r.routes)
+	}
 	b.WriteString("\n")
 	for _, v := range []verdict{broken, inconclusive} {
 		for _, f := range r.shown(v) {
@@ -187,6 +243,18 @@ func (r *report) String() string {
 	for _, f := range r.accepted {
 		b.WriteString("\nACCEPTED for now")
 		f.write(&b)
+	}
+	if len(r.inBaseline) > 0 {
+		fmt.Fprintf(&b, "\nStill broken, and accepted by %s until %s:\n", r.baselineFile, r.baseline.Until)
+		for _, f := range r.inBaseline {
+			fmt.Fprintf(&b, "  %s\n", f.short())
+		}
+	}
+	if r.leftCount > 0 {
+		b.WriteString("\nLeft out, as LeftOut says. These attacks say nothing about them:\n")
+		for _, l := range r.leftOut {
+			fmt.Fprintf(&b, "  %s\n    %s\n", oneLine(l.Reason), strings.Join(l.Routes, "\n    "))
+		}
 	}
 	list := func(title string, routes []string) {
 		if len(routes) > 0 {
@@ -199,16 +267,36 @@ func (r *report) String() string {
 	list("An own ID together with one of another user was not tried.\nNew returned the same value for both users", r.mixSame)
 	list("An own ID together with one of another user was refused with 409, 412 or 428.\nThat may be about a version or a state, and not about whose object it is", r.mixConflict)
 	list("Attacked without a CSRF token, as Token.FromFor says", r.noToken)
-	list("Not attacked from another site: a browser asks the application first (CORS),\nand gohardenx does not check that answer", r.preflight)
+	list("Not attacked from another site: a browser asks the application first (CORS),\nand the answer allows no foreign origin that was tried", r.preflight)
 	list("Not attacked from another site: a browser does not send the login by itself", r.notAmbient)
 	list("Not attacked from another site: public", r.publicWrite)
 	list("Attacked from another site without the CSRF token of an attacker, because\nno other actor gets one", r.noForeignToken)
+	list("Another origin may read these with the login of a user (CORS), but no personal\ndata was recognized. Allow only origins that you know", r.corsOpen)
+	list("CORS was not checked here, because OPTIONS may reach a route that is left out or\nhas no rule. Give that route a rule", r.corsNotAsked)
+	list("CORS was not checked for reading, because a browser does not send the login by\nitself. This is about the logins of", r.corsNotAmbient)
+	list("These redirect, and none of the usual parameters changed where to. If another\none does, name it in Request.RedirectIn", r.redirectUnknown)
+	list("RedirectIn had no effect: the answer did not lead to a page of the application.\nCheck the names. They are tried in the query, in a form and at the top of a\nJSON object, not inside another field, and only the Location header counts", r.redirectNamed)
+	list("These answered with an error when the usual parameters were added that say where\nto go. So none was tried. If one does, name it in Request.RedirectIn", r.redirectRefused)
+	list(fmt.Sprintf("More than %d usual parameters change where these lead, and the others were not\ntried. Name them in Request.RedirectIn", maxRedirects), r.redirectMore)
+	list("Not tried with another method that names this one, such as POST with\nX-HTTP-Method-Override: no allowed write shows a change through Object.Read", r.methodUnseen)
+	list("Not tried with every method that could name this one, because the other method\nmay reach a route that is left out or has no rule. Give that route a rule", r.methodUntried)
+	list("These changed the object with another method, and without naming the one of the\nroute. So naming it proved nothing, but this may be a hole of its own: whoever is\nnamed here was refused by the route, or is a form on another website. If Routes\ndoes not have a route with this method, add it with a rule", r.methodPlain)
+	list("GET is refused, and HEAD is answered without an error. The answer to HEAD has\nno content, so that proves nothing: look at it once yourself", r.headAnswered)
+	list("Not tried whether these store a field that the user must not set, such as a\nrole. Name one in Request.Extra", r.extraNone)
+	list("A field in Extra had no effect, but that proves little", r.extraDoubt)
+	list("Not tried with a very large body. Set Request.MaxBody", r.bodyNoLimit)
+	list("Not tried with a very large body, because only attack.Handler shows how much\nthe application reads", r.bodyNetwork)
+	list("Not tried with a very large body, because Requests has no Body for them", r.bodyNone)
+	list(fmt.Sprintf("Not tried with a very large body, because MaxBody is more than %d MiB", mostBody>>20), r.bodyTooLarge)
+	list("Not tried with a very large body, because one took too long before", r.bodySlow)
+	list("These stopped reading a very large body long before MaxBody. Either their limit\nis lower, and so should MaxBody be, or they refused it for another reason", r.bodyEarly)
 	list("Not checked whether this GET changes something: no object with a Read", r.getUnchecked)
 	list("This GET changes numbers or times, as CountsViews says", r.countsViews)
 	list("CountsViews is set, but no change was seen", r.countsNothing)
 	list("Not checked for objects of other users, because no object of the actor's own\nis visible there", r.listUnchecked)
 	list("Lists were not checked for these objects: Rules has no entry for their Read", r.listNoRule)
 	list("Nobody may use these, as the rules say. Only one address of each was tried.\nIf such a route works for somebody, its rule is wrong", r.nobody)
+	list("What no other route serves. Only one address was tried", r.fallbacks)
 	list("Read answers for Object.Missing without an error. Check that no such object exists", r.missingUnsure)
 	list("Object.Missing has keys that New does not return. They may be misspelled", r.missingUnknown)
 	list("Skipped, as SkipChecks says", r.skipped)
@@ -216,11 +304,19 @@ func (r *report) String() string {
 	list("The session cookie has no Secure here. That is right only without HTTPS:\nsee Target.WithHTTPS", r.notSecure)
 	list("The flags of the session cookie were not checked, because no answer set it.\nAttack the route of the login form too. This is about the logins of", r.cookieUnseen)
 	list("The session cookie was not recognized, so its flags were not checked: no\ncookie is enough alone, and none is needed. This is about the logins of", r.cookieUnknown)
+	list("Not compared, because of the findings above", r.notCompared)
+	list("Nothing is left in this baseline. Remove Spec.Baseline and the file", r.emptyBaseline())
 	if r.green() {
 		b.WriteString("\nThese attacks did not succeed. That is not proof that the application is secure.\n")
 	}
 	return b.String()
 }
+
+// lacks reports whether the finding is about something that an answer should have had.
+func (f *finding) lacks() bool { return f.perRoute && f.id != foreignRead }
+
+// short is a finding in one line.
+func (f *finding) short() string { return f.id + "  " + f.route + ": " + f.title }
 
 func (f *finding) write(b *strings.Builder) {
 	fmt.Fprintf(b, "\n%s  ", f.verdict)
@@ -260,6 +356,11 @@ func (f *finding) write(b *strings.Builder) {
 		}
 		line(name, f.exception.Until)
 		line("because", oneLine(f.exception.Reason))
+	}
+	if f.verdict == broken && f.exception == nil {
+		if e := attackByID(f.id); e.Since != firstRelease {
+			line("new", "this attack is new in "+e.Since+", so a test that was green before can fail now")
+		}
 	}
 	if f.perRoute && len(f.list) > 0 {
 		line("accept", "one Exception for each route: Route is a line below, Finding is "+f.id+", without Actors")

@@ -174,7 +174,8 @@ func TestCrossSiteOnlyWhatAFormSends(t *testing.T) {
 		kinds := map[string]bool{}
 		s.Requests[editDoc] = Request{Body: JSON(Marker), Header: map[string]string{"X-Key": "1", "Accept-Language": "en"}}
 		r := check(withLogin(s, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("Origin") == crossSite {
+			newer := r.Method == http.MethodGet || r.Method == http.MethodOptions // those of GHX-CORS-01 and GHX-CORS-02
+			if r.Header.Get("Origin") == crossSite && !newer {
 				kinds[r.Header.Get("Content-Type")+r.Header.Get("X-Key")+r.Header.Get("Accept-Language")] = true
 			}
 			refuse(tt.refuse, a).ServeHTTP(w, r)

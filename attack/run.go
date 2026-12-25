@@ -17,6 +17,7 @@ func Run(t testing.TB, spec Spec) {
 	t.Helper()
 	onlyInTests()
 	r := check(spec)
+	r.files(spec, t.Name())
 	if r.green() {
 		t.Log("\n" + r.String())
 		return
@@ -40,6 +41,17 @@ type runner struct {
 	listed  map[string]bool // lists that were checked
 
 	compared map[string]pattern // kinds that are compared with a missing one, and a route
+
+	only    map[string]bool    // the patterns of the rules to test; nil means all
+	kind    attackKind         // of the request that is being sent
+	asked   string             // the route that an OPTIONS request is about
+	last    map[string]session // the last login of each actor
+	reuse   bool               // that one will do
+	wrote   []string           // the routes that were asked to write, in order
+	aliveAt map[string]int     // how many there were when an actor was last seen to be signed in
+	ended   map[string]string  // what sinceAlive said about an actor
+	nowhere string             // a segment of a path that no route has
+	later   []func()           // attacks after which a user may keep more rights
 }
 
 // problem says why an attack could not be judged.
@@ -50,20 +62,35 @@ type problem struct {
 	status int
 }
 
-func check(spec Spec) *report {
-	r := &runner{spec: spec, report: &report{good: map[string][]seenAnswer{}}, alive: map[loginUse]session{},
+func check(spec Spec) *report { return checkOnly(spec, nil, false) }
+
+// checkOnly attacks only the routes with these rules, or all if only is nil. The rules stay
+// whole, because an attack may need those of other routes. Whether every route has a rule is
+// then no question. With slow, a very large body took too long before, and none is sent.
+func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
+	r := &runner{alive: map[loginUse]session{}, only: only, nowhere: "none-" + newMarker()[3:15], last: map[string]session{}, aliveAt: map[string]int{}, ended: map[string]string{},
+		report:  &report{good: map[string][]seenAnswer{}, heldOn: map[string]int{}, ran: map[attackKind]ranOn{}, ranAny: ranOn{}, access: map[string][]userAccess{}, slowBody: slow},
 		answers: answers{checks: map[string]*tally{}}, listed: map[string]bool{}, compared: map[string]pattern{}}
+	r.spec = spec.caught(func(err error) {
+		r.report.add(finding{verdict: inconclusive, title: "Refusals did not return", evidence: explain("Refusals returned an error", err)}, "", "", 0)
+	})
 	if !r.validate() || !r.checkAnonymous() {
 		return r.report
 	}
 	r.coverage()
-	for _, kind := range sortedKeys(r.compared) { // last, because it is no attack and creates an object
-		clear(r.alive)
-		r.checkMissing(r.compared[kind], kind)
+	if only == nil {
+		for _, kind := range sortedKeys(r.compared) { // last, because it is no attack and creates an object
+			clear(r.alive)
+			r.checkMissing(r.compared[kind], kind)
+		}
 	}
 	r.findSessionCookies()
+	for _, attack := range r.later {
+		attack()
+	}
 	r.judgeAnswers()
-	r.report.accept(spec.Exceptions)
+	r.sayWhoSends()
+	r.report.accept(slices.DeleteFunc(slices.Clone(spec.Exceptions), func(e Exception) bool { return only != nil && !only[e.route()] }))
 	return r.report
 }
 
@@ -139,6 +166,11 @@ func (r *runner) validate() bool {
 	for i, e := range s.Exceptions {
 		if why := e.invalid(); why != "" {
 			bad(fmt.Sprintf("bad exception number %d", i+1), why)
+		}
+	}
+	for i, l := range s.LeftOut {
+		if why := l.invalid(); why != "" {
+			bad(fmt.Sprintf("bad LeftOut number %d", i+1), why)
 		}
 	}
 	return len(r.report.findings) == 0
@@ -225,6 +257,19 @@ func (r *runner) coverage() {
 		}
 		rules[p.String()] = r.spec.Rules[key]
 	}
+	if r.only != nil {
+		for _, key := range sortedKeys(rules) {
+			if p, _ := parsePattern(key); r.only[key] && (registered[key] || registered[p.withMethod("").String()]) {
+				r.attackRoute(p, rules[key])
+			}
+		}
+		return
+	}
+	left := r.leaveOut(registered, rules)
+	r.report.routes = len(registered)
+	if len(left) > 0 && len(left) == len(registered) {
+		r.misconfigured("every route is left out", "nothing was attacked")
+	}
 	r.unusedObjects(rules)
 	asked := map[string]bool{}
 	for _, key := range sortedKeys(r.spec.Requests) {
@@ -235,16 +280,19 @@ func (r *runner) coverage() {
 			asked[p.String()] = true
 		}
 	}
-	var uncovered []string // lines to copy into Rules
+	var routes, uncovered []string // lines to copy into Rules
 	noRule := func(p pattern) {
 		line := fmt.Sprintf("%q: access.Rule{},", p)
 		if p.method == "" {
 			line = fmt.Sprintf("// %q serves every method: write one entry for each, such as %q", p, p.withMethod(http.MethodGet))
 		}
-		uncovered = append(uncovered, line)
+		routes, uncovered = append(routes, p.String()), append(uncovered, line)
 	}
 	for _, name := range sortedKeys(registered) {
 		p, _ := parsePattern(name)
+		if left[name] {
+			continue
+		}
 		if p.method != "" {
 			rule, ok := rules[name]
 			used[name] = ok
@@ -260,7 +308,7 @@ func (r *runner) coverage() {
 		var covered []pattern
 		for _, key := range sortedKeys(rules) {
 			q, _ := parsePattern(key)
-			if q.host+q.path == name && !registered[key] {
+			if q.withMethod("").String() == name && !registered[key] {
 				used[key] = true
 				covered = append(covered, q)
 			}
@@ -290,15 +338,8 @@ func (r *runner) coverage() {
 			}
 		}
 	}
-	if n := len(uncovered); n > 0 {
-		f := proven(routeNoRule, "")
-		f.title = fmt.Sprintf("%d routes have no rule that says who may use them", n)
-		if n == 1 {
-			f.title = "1 route has no rule that says who may use it"
-		}
-		f.coverage, f.list = true, uncovered
-		f.evidence = "Rules has no entry for them, or one that grants nothing; copy the lines and replace access.Rule{}"
-		r.report.add(f, "", "", 0)
+	if len(uncovered) > 0 {
+		r.report.add(noRules(routes, uncovered), "", "", 0)
 	}
 	for _, key := range sortedKeys(rules) {
 		if !used[key] {
@@ -306,11 +347,21 @@ func (r *runner) coverage() {
 				evidence: "Routes does not list it, so the rule was never tested"}, "", "", 0)
 		}
 	}
+	pages := r.pages()
 	for _, key := range sortedKeys(r.spec.Requests) {
-		if p, err := parsePattern(key); err != nil || !used[p.String()] {
-			r.report.add(finding{verdict: inconclusive, coverage: true, route: key, title: "the entry in Requests was not used",
-				evidence: "no route with a rule has this pattern"}, "", "", 0)
+		p, err := parsePattern(key)
+		if err == nil && used[p.String()] {
+			continue
 		}
+		reason := "no route with a rule has this pattern"
+		if err == nil && (left[p.String()] || left[p.withMethod("").String()]) {
+			if pages[p.String()] {
+				continue // still opened for the attacks on other routes
+			}
+			reason = "LeftOut leaves this route out, and nothing else opens it; remove the entry"
+		}
+		r.report.add(finding{verdict: inconclusive, coverage: true, route: key, title: "the entry in Requests was not used",
+			evidence: reason}, "", "", 0)
 	}
 	for _, s := range r.spec.Routes {
 		if _, err := parsePattern(s); err != nil {
@@ -318,6 +369,18 @@ func (r *runner) coverage() {
 				evidence: "a pattern needs a path that starts with a slash"}, "", "", 0)
 		}
 	}
+}
+
+// noRules is one finding for all routes without a rule, with a line to copy for each.
+func noRules(routes, list []string) finding {
+	f := proven(routeNoRule, "")
+	f.title = fmt.Sprintf("%d routes have no rule that says who may use them", len(routes))
+	if len(routes) == 1 {
+		f.title = "1 route has no rule that says who may use it"
+	}
+	f.coverage, f.noRule, f.list = true, routes, list
+	f.evidence = "Rules has no entry for them, or one that grants nothing; copy the lines and replace access.Rule{}"
+	return f
 }
 
 // twice reports two keys that differ only in the space after the method.
@@ -368,6 +431,9 @@ func (r *runner) attackMethod(p, like pattern, rule access.Rule) {
 			f := proven(methodNoRule, p.String())
 			f.coverage = true
 			f.evidence = "the pattern is registered without a method, and the handler accepts this one; register it with a method"
+			if p.fallback {
+				f.evidence = "what no other route serves accepts this method too; refuse it there, or write a rule for it"
+			}
 			f.repeat = fmt.Sprintf("%s as %s", p, c.name)
 			r.report.add(f, c.name, "", res.status)
 		case slices.Contains([]int{401, 403, 404, 405}, res.status):
@@ -436,4 +502,7 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-func pathOf(s string) string { return s[strings.LastIndexAny(s, " \t")+1:] }
+func pathOf(s string) string {
+	s = strings.TrimSuffix(s, fallbackMark)
+	return s[strings.LastIndexAny(s, " \t")+1:]
+}

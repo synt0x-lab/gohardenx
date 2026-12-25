@@ -1,6 +1,7 @@
 package attack
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -18,11 +19,65 @@ type cell struct {
 	name    string // of the actor
 	owner   string // the user the object belongs to, if the route has one
 	allowed bool
-	owns    bool    // allowed as the owner
-	foreign bool    // refused because the object belongs to somebody else
-	own     bool    // refused although the object is the user's own
-	mix     *mix    // the actor puts an own ID next to one of the owner
-	forged  *forged // the request comes from another site
+	owns    bool       // allowed as the owner
+	foreign bool       // refused because the object belongs to somebody else
+	own     bool       // refused although the object is the user's own
+	mix     *mix       // the actor puts an own ID next to one of the owner
+	forged  *forged    // the request comes from another site
+	link    bool       // a GET that a link on any page can send
+	named   *naming    // sent with another method
+	large   *largeBody // in place of the body
+	as      attackKind // of a request that does not ask who may use the route
+}
+
+// attackKind tells the requests of attacks from each other. Those of actors who may use the
+// route have none.
+type attackKind string
+
+const (
+	onAccess   attackKind = "access"
+	withMix    attackKind = "mixed"
+	fromForged attackKind = "forged"
+	fromLink   attackKind = "link"
+	onList     attackKind = "list"
+
+	// These are new in v0.2. An actor who may use the route sends them, except for onMethod.
+	onCORS           attackKind = "cors"
+	onRedirect       attackKind = "redirect"
+	signedInOnPublic attackKind = "signed in"
+	onMethod         attackKind = "method"
+	onMethodForged   attackKind = "method, forged"
+	onExtra          attackKind = "extra"
+	onLargeBody      attackKind = "large body"
+	forComparison    attackKind = "comparison" // it proves nothing by itself
+)
+
+// isNew reports whether the kind is new in v0.2. The answers to such requests are no ordinary
+// ones, so the older checks do not look at them.
+func (k attackKind) isNew() bool { return k == onMethod || k.byAllowed() }
+
+// byAllowed reports whether an actor who may use the route sends such requests, or whether
+// they are no attack. They say nothing about who is refused.
+func (k attackKind) byAllowed() bool {
+	return slices.Contains([]attackKind{onCORS, onRedirect, signedInOnPublic, onMethodForged, onExtra, onLargeBody, forComparison}, k)
+}
+
+func (c cell) kind() attackKind {
+	switch {
+	case c.as != "":
+		return c.as
+	case c.forged != nil && c.forged.cors:
+		return onCORS
+	case c.forged != nil:
+		return fromForged
+	case c.mix != nil:
+		return withMix
+	case c.link:
+		return fromLink
+	case !c.allowed:
+		return onAccess
+	}
+	return ""
 }
 
 // mix takes the first values of the request from one user and the rest from the
@@ -62,6 +117,9 @@ func (r *runner) plan(p pattern, rule access.Rule) (plan, *problem) {
 		return pl, prob
 	}
 	if prob := r.invalidToken(pl.request); prob != nil {
+		return pl, prob
+	}
+	if prob := pl.invalidLimits(); prob != nil {
 		return pl, prob
 	}
 
@@ -212,6 +270,7 @@ type outcome struct {
 	query   string
 	marker  string // sent in the body
 	same    bool   // not sent: the own and the foreign values are equal
+	untried bool   // not sent: it may reach a route that is left out or has no rule
 
 	sawMarker   bool   // the response holds the marker of the object
 	onlyInValue bool   // it holds the marker, but only inside a value that New returned
@@ -267,6 +326,9 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 		if slices.Contains(pl.request.Body.keys(), name) {
 			reason += "; if the body needs the braces themselves, set Params: {\"" + name + "\": \"{" + name + "}\"}"
 		}
+		if len(pl.rule.Objects) == 0 && slices.Contains(pl.pattern.placeholders(), name) {
+			reason = "the rule names no object; if {" + name + "} is one, such as an account, add .On(\"account\") to the rule and an entry in Objects whose New returns it, or else set Request.Params"
+		}
 		return stop(problem{title: "nothing fills {" + name + "}", reason: reason})
 	}
 	if c.mix != nil {
@@ -282,6 +344,13 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 	}
 	out.params = params
 	out.path = decode(pl.pattern.fill(params))
+	at := pl.pattern
+	if c.named != nil {
+		at = at.withMethod(c.named.method)
+		if out.untried = r.mayReachOther(at, params); out.untried {
+			return out
+		}
+	}
 
 	// In an application with one session per user, the login of the actor must
 	// come last if the actor is also the reader.
@@ -321,8 +390,17 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 	if w != nil && w.idle {
 		out.exchange, prob = r.idle(s)
 	} else {
+		ready.large = c.large
+		if c.named != nil {
+			r.asked = pl.pattern.String()
+			ready, request = c.named.in(ready, request, pl.pattern.method)
+		}
 		out.query = request.query(params, out.marker)
-		out.exchange, prob = r.send(ready, pl.pattern, params, request, out.marker)
+		if missing == nil {
+			r.kind = c.kind()
+		}
+		out.exchange, prob = r.send(ready, at, params, request, out.marker)
+		r.kind, r.asked = "", ""
 	}
 	if prob != nil {
 		return stop(*prob)
@@ -488,15 +566,28 @@ func (r *runner) read(s session, kind string, params Params) (exchange, *problem
 
 // requestFor returns the entry of a route in Requests.
 func (r *runner) requestFor(p pattern) Request {
+	var out Request
 	for key, req := range r.spec.Requests {
 		if q, err := parsePattern(key); err == nil && q == p {
-			return req
+			out = req
+			break
 		}
 	}
-	return Request{}
+	if p.fallback && out.Params[Tail] == "" {
+		out.Params = maps.Clone(out.Params)
+		if out.Params == nil {
+			out.Params = Params{}
+		}
+		_, host := r.spec.Target.origin(p)
+		out.Params[Tail] = r.unserved(host)
+	}
+	return out
 }
 
-func (q Request) withoutBody() Request { q.Body, q.Token = Body{}, Token{}; return q }
+func (q Request) withoutBody() Request {
+	q.Body, q.Token, q.Extra, q.MaxBody = Body{}, Token{}, nil, 0
+	return q
+}
 
 func (q Request) query(values Params, marker string) string {
 	v := url.Values{}
@@ -508,6 +599,9 @@ func (q Request) query(values Params, marker string) string {
 
 // invalid checks the names of the headers. Their values are never reported.
 func (q Request) invalid() *problem {
+	if slices.Contains(q.RedirectIn, "") {
+		return &problem{title: "RedirectIn has an empty name", reason: "it needs the name of a parameter, such as \"next\""}
+	}
 	seen := map[string]bool{}
 	for _, name := range sortedKeys(q.Header) {
 		usual := http.CanonicalHeaderKey(name)
@@ -533,6 +627,8 @@ type session struct {
 	cookies            []*http.Cookie
 	tokenHeader, token string
 	forged             *forged
+	formInQuery        bool // the form is sent with GET: by a browser only in the address
+	large              *largeBody
 }
 
 // loginUse keeps the login of a reader apart from the one that attacks, also if
@@ -552,30 +648,64 @@ func (r *runner) signIn(name string, reader bool) (session, *problem) {
 		return session{}, nil // anonymous
 	}
 	use := loginUse{actor: name, reader: reader}
-	if s, ok := r.alive[use]; ok {
+	s, ok := r.alive[use]
+	if !ok && !reader && r.reuse {
+		s, ok = r.last[name]
+	}
+	if ok {
 		if res, prob := r.idle(s); prob == nil && res.status < 400 && res.contains(a.Sees) {
+			r.aliveAt[name] = len(r.wrote)
 			return s, nil
 		}
 		delete(r.alive, use)
 	}
 	auth, err := a.Login()
 	if err != nil {
-		return session{}, &problem{title: name + " could not sign in", global: true, reason: explain("Login returned an error", err)}
+		return session{}, &problem{title: name + " could not sign in", global: true, reason: explain("Login returned an error", err) + r.sinceAlive(name)}
 	}
 	if auth == nil {
-		return session{}, &problem{title: name + " could not sign in", global: true, reason: "Login returned neither credentials nor an error"}
+		return session{}, &problem{title: name + " could not sign in", global: true, reason: "Login returned neither credentials nor an error" + r.sinceAlive(name)}
 	}
-	s := session{actor: a, auth: auth}
+	s = session{actor: a, auth: auth}
 	res, prob := r.idle(s)
 	if prob != nil {
 		return session{}, prob
 	}
 	if res.status >= 400 || !res.contains(a.Sees) {
 		return session{}, &problem{title: "the login of " + name + " is not alive", global: true, status: res.status,
-			reason: "LoginCheck does not show the text in Sees, so a refusal would prove nothing"}
+			reason: "LoginCheck does not show the text in Sees, so a refusal would prove nothing" + r.sinceAlive(name)}
 	}
-	r.alive[use] = s
+	r.alive[use], r.last[name], r.aliveAt[name] = s, s, len(r.wrote)
 	return s, nil
+}
+
+// sinceAlive says that a login worked before, and which routes wrote something since then: one
+// of them may have ended the account. The answer stays the same for the rest of the run, so
+// that one problem is one entry in the report.
+func (r *runner) sinceAlive(name string) string {
+	at, before := r.aliveAt[name]
+	if !before {
+		return ""
+	}
+	if r.ended[name] == "" {
+		var routes []string
+		for _, s := range slices.Backward(r.wrote[at:]) {
+			if !slices.Contains(routes, s) {
+				routes = append(routes, s)
+			}
+		}
+		text := "; it worked before in this run, so an earlier request may have ended it or changed the account"
+		if n := len(routes); n > 0 {
+			text += ". Since then, the last to write was " + strings.Join(routes[:min(n, 3)], ", before it ")
+		}
+		r.ended[name] = text
+	}
+	return r.ended[name]
+}
+
+// sendsMarker reports whether the ordinary request stores the marker somewhere, as far as known.
+func (q Request) sendsMarker() bool {
+	return strings.Contains(q.Body.Data, Marker) || slices.ContainsFunc(slices.Collect(maps.Values(q.Query)), func(v string) bool { return strings.Contains(v, Marker) })
 }
 
 func (r *runner) send(s session, p pattern, params Params, request Request, marker string) (exchange, *problem) {
@@ -589,8 +719,17 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 	}
 	body := request.Body
 	scheme, host := r.spec.Target.origin(p)
+	if prob := r.reachesFallback(p, host, p.fill(params)); prob != nil {
+		return exchange{}, prob
+	}
 	data := body.withMarker(marker)
 	query := request.query(params, marker)
+	if s.formInQuery {
+		query = strings.Trim(query+"&"+data, "&")
+		if s.forged != nil {
+			data, body.ContentType = "", ""
+		}
+	}
 	if query != "" {
 		query = "?" + query
 	}
@@ -604,15 +743,24 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 	if body.ContentType != "" {
 		req.Header.Set("Content-Type", body.ContentType)
 	}
-	if p.writes() { // like a browser on the application's own page
+	if s.large != nil {
+		s.large.replace(req, body, data)
+	}
+	if p.writes() || r.asked != "" { // like a browser on the application's own page
 		req.Header.Set("Origin", scheme+"://"+host)
 		req.Header.Set("Sec-Fetch-Site", "same-origin")
 	}
 	if s.forged != nil {
 		req.Header.Set("Origin", s.forged.originFor(scheme, host))
+		if s.forged.origin == "" {
+			req.Header.Del("Origin")
+		}
 		req.Header.Del("Sec-Fetch-Site")
 		if s.forged.fetch != "" {
 			req.Header.Set("Sec-Fetch-Site", s.forged.fetch)
+		}
+		if s.forged.cors {
+			req.Header.Set("Sec-Fetch-Mode", "cors")
 		}
 	}
 	for name, text := range request.Header {
@@ -634,10 +782,26 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 	addPageCookies(req, s.cookies)
 	if p.writes() {
 		clear(r.alive)
+		r.wrote = append(r.wrote, p.String())
 	}
-	out := r.spec.Target.do(req)
+	var out exchange
+	ran := r.spec.Trace.during(func() {
+		if s.large != nil {
+			defer s.large.alone()()
+		}
+		out = r.spec.Target.do(req)
+	})
+	if !r.kind.isNew() {
+		r.report.ranAny.add(p.String(), ran)
+	}
+	if r.kind != "" {
+		if r.report.ran[r.kind] == nil {
+			r.report.ran[r.kind] = ranOn{}
+		}
+		r.report.ran[r.kind].add(cmp.Or(r.asked, p.String()), ran)
+	}
 	out.host = host
-	if out.failed == nil {
+	if out.failed == nil && !r.kind.isNew() {
 		r.observe(s, p, params, out)
 	}
 	return out, out.failed
@@ -645,6 +809,7 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 
 // attackRoute first lets everybody in who should get in, then attacks.
 func (r *runner) attackRoute(p pattern, rule access.Rule) {
+	note(&r.report.attacked, p.String())
 	pl, prob := r.plan(p, rule)
 	if prob != nil {
 		r.undecided(p, *prob, "")
@@ -658,6 +823,9 @@ func (r *runner) attackRoute(p pattern, rule access.Rule) {
 		r.attackNobody(pl)
 		return
 	}
+	if p.fallback {
+		note(&r.report.fallbacks, p.String())
+	}
 	if _, known := r.compared[pl.primary]; pl.owned && !rule.Reveals && !known {
 		r.compared[pl.primary] = p
 	}
@@ -669,6 +837,7 @@ func (r *runner) attackRoute(p pattern, rule access.Rule) {
 	var got []success
 	var maybe []success // answered, but turned away or without a proof
 	known := false      // an own object is recognized by its marker or a change
+	var turnedAway []success
 	for _, c := range pl.cells {
 		if gotIn[c.name] {
 			continue // the own object is nothing special then
@@ -694,14 +863,27 @@ func (r *runner) attackRoute(p pattern, rule access.Rule) {
 				known = known || out.changed || out.sawMarker && !p.writes()
 			}
 			r.report.hold(p.String(), false)
+			r.measured(pl, c, getsIn)
 			continue
 		}
 		before := r.report.held
 		gotIn[c.name] = r.judgeRefused(pl, c, out, succeeded, proof) || gotIn[c.name]
+		if out.problem == nil {
+			turnedAway = append(turnedAway, success{c, out})
+		}
+		switch {
+		case gotIn[c.name]:
+			r.measured(pl, c, breaksIn)
+		case r.report.held > before:
+			r.measured(pl, c, refused)
+		default:
+			r.measured(pl, c, undecidable)
+		}
 		if p.writes() && !effect && r.report.held > before {
 			note(&r.report.unchecked, p.String())
 		}
 	}
+	turnedAway = slices.DeleteFunc(turnedAway, func(s success) bool { return gotIn[s.cell.name] })
 	for _, c := range owners {
 		r.attackMixed(pl, c, proof, known)
 	}
@@ -713,18 +895,32 @@ func (r *runner) attackRoute(p pattern, rule access.Rule) {
 		}
 		if len(got) > 0 {
 			r.attackCrossSite(pl, got)
+			r.attackOverride(pl, got, turnedAway)
 		}
+		r.attackLarge(pl, got)
+		r.planExtra(pl, got)
 	}
 	if byLink(p) {
 		r.attackByLink(pl, got, maybe)
 		clear(r.alive)
 		r.attackList(pl, got, maybe)
 	}
+	if len(got) > 0 {
+		clear(r.alive)
+		r.attackCORS(pl, got)
+		r.reuse = !p.writes() // a write can weaken a login
+		r.attackRedirect(pl, got[0], r.openSignedIn(pl, got))
+		r.reuse = false
+		clear(r.alive)
+	}
 	if !succeeded {
 		return
 	}
 	if pl.request.CountsViews && !byLink(p) {
 		note(&r.report.countsNothing, p.String())
+	}
+	if byLink(p) {
+		r.tryHead(pl, turnedAway)
 	}
 }
 
@@ -793,6 +989,10 @@ func (r *runner) judgeAllowed(pl plan, c cell, out outcome) *problem {
 	case r.spec.Objects[pl.primary].Read != "":
 		p.title, p.reason = "the change by an allowed actor cannot be read back",
 			"send attack.Marker in the body, or set Request.Shows to a text that only a successful response has"
+		if pl.request.sendsMarker() {
+			p.reason = "the request sends attack.Marker, but Read of " + pl.primary + " (" + r.spec.Objects[pl.primary].Read + ") does not show it; " +
+				"if this route writes something else, name an object of its own in the rule, with its own Read, or set Request.Shows to a text that only a successful response has"
+		}
 	default:
 		p.title, p.reason = "nothing proves that the write by an allowed actor worked", "set Read for the object, or Request.Shows"
 	}
@@ -868,7 +1068,7 @@ func (r *runner) judgeNoEvidence(pl plan, c cell, out outcome, succeeded, proof 
 }
 
 // sameAsMissing checks that a foreign object looks like a missing one. A
-// difference must show up in four rounds, so that chance does not decide.
+// difference must show up in every round, so that chance does not decide. See surely.
 func (r *runner) sameAsMissing(pl plan, c cell, out outcome) bool {
 	p := pl.pattern
 	foreign, missing := []outcome{out}, []outcome{}
@@ -890,7 +1090,7 @@ func (r *runner) sameAsMissing(pl plan, c cell, out outcome) bool {
 		return res, true
 	}
 	result := unclear
-	for round := 1; round <= 6; round++ {
+	for round := 1; round <= surely; round++ {
 		for i := range 2 {
 			// The order alternates, so that nothing with a period of two fits.
 			if (i+round)%2 == 0 {
@@ -914,13 +1114,10 @@ func (r *runner) sameAsMissing(pl plan, c cell, out outcome) bool {
 		if result == alike {
 			return true
 		}
-		if result == different && round >= 4 {
-			break
-		}
 	}
 	if result != different {
 		r.undecided(p, problem{title: "a foreign object cannot be compared with a missing one", status: out.status,
-			reason: "the answers to the same request are different each time"}, c.name)
+			reason: "the answers to the same request are different each time; leave out what changes, such as a text that is chosen by chance, or give a list a fixed order"}, c.name)
 		return false
 	}
 	f := proven(foreignShows, p.String())

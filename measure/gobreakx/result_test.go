@@ -50,11 +50,11 @@ Held by a 4xx alone:
 
 func TestReadReport(t *testing.T) {
 	want := []finding{
-		{"broken", "GHX-ACCESS-04", "GET /api/v1/tickets/{ticketId}", "somebody gets at an object of another user", []string{"anna", "ben"}},
-		{"broken", "GHX-RULE-01", "/debug/", "1 route has no rule that says who may use it", nil},
-		{"broken", "GHX-CACHE-01", "GET /a", "an answer with personal data may be stored", nil},
-		{"broken", "GHX-CACHE-01", "GET /b", "an answer with personal data may be stored", nil},
-		{"inconclusive", "", "POST /api/v1/payments/notify", "cannot tell success from refusal", []string{"ben"}},
+		{"broken", "GHX-ACCESS-04", "GET /api/v1/tickets/{ticketId}", "somebody gets at an object of another user", "CWE-639", []string{"anna", "ben"}},
+		{"broken", "GHX-RULE-01", "/debug/", "1 route has no rule that says who may use it", "CWE-862", nil},
+		{"broken", "GHX-CACHE-01", "GET /a", "an answer with personal data may be stored", "CWE-525", nil},
+		{"broken", "GHX-CACHE-01", "GET /b", "an answer with personal data may be stored", "CWE-525", nil},
+		{"inconclusive", "", "POST /api/v1/payments/notify", "cannot tell success from refusal", "", []string{"ben"}},
 	}
 	got := readReport(sample)
 	if !reflect.DeepEqual(got, want) {
@@ -63,10 +63,10 @@ func TestReadReport(t *testing.T) {
 
 	count := func(vulnerable, secure []finding) map[string]string {
 		out := map[string]string{}
-		for _, o := range judge(expectations(t), vulnerable, secure) {
+		for _, o := range judge(expectations(t), trapsOf(t), nil, vulnerable, secure) {
 			if o.Expected == "found" || o.Expected == "missed" {
 				out[o.ID] = o.Outcome + "/" + o.Signal
-			} else if o.Outcome != o.Expected {
+			} else if o.Outcome != o.Expected && !o.Trap {
 				t.Errorf("%s: %s", o.ID, o.Outcome)
 			}
 		}

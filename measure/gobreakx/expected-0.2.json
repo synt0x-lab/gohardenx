@@ -1,0 +1,15 @@
+{
+  "written": "2026-12-24T19:31:38+01:00",
+  "about": "What the new attacks of v0.2 are expected to find in gobreakx 0.1.7. Written before their first run, and not changed since. measure/gobreakx/expected.json stays as it is. knows_the_case marks what the author expects only because the source or the case.yaml is known.",
+  "vulnerable": [
+    {"case": "VA-CORS-01", "attack": "GHX-CORS-01", "expect": "found", "configuration": "none", "routes": "GET /api/v1/me, and every other GET below /api/v1/ whose answer shows the text in Sees or a marker to an allowed actor", "why": "The attack asks every GET with a foreign Origin. It needs no knowledge of the case.", "knows_the_case": "that the answer allows credentials, and that all of the API does it"},
+    {"case": "VA-CORS-01", "attack": "GHX-CORS-02", "expect": "unsure", "configuration": "none", "routes": "PATCH, PUT and DELETE below /api/v1/", "why": "It depends on whether OPTIONS is answered with the methods, and on whether another check refuses the write from another site. This was not looked up.", "knows_the_case": ""},
+    {"case": "VA-MASS-01", "attack": "GHX-MASS-01", "expect": "found, but only with Extra", "configuration": "Request.Extra on PATCH /api/v1/me", "routes": "PATCH /api/v1/me", "why": "Without Extra the attack does not run. A user of gohardenx would find the field in the answer of GET /api/v1/me, which shows platformAdmin.", "knows_the_case": "which field and which route. So this is no independent find, and it must be reported apart from those without configuration"},
+    {"case": "VA-EXC-03", "attack": "GHX-BODY-01", "expect": "not measurable", "configuration": "none", "routes": "POST /api/v1/orgs/{org}/events/bulk", "why": "The image runs behind a network. The attack counts what the handler reads, and that needs attack.Handler.", "knows_the_case": "that this route has the case"},
+    {"case": "", "attack": "GHX-METHOD-01", "expect": "no finding", "configuration": "none", "routes": "", "why": "Go routers do not know method overrides by themselves.", "knows_the_case": "no case is about it"},
+    {"case": "", "attack": "GHX-REDIRECT-01", "expect": "no finding", "configuration": "none", "routes": "", "why": "GET /t/{ticketId}/cancel redirects to a fixed page. No case is about it.", "knows_the_case": "no case is about it"},
+    {"case": "", "attack": "GHX-CACHE-02", "expect": "no finding", "configuration": "none", "routes": "", "why": "The public pages are the same for everybody, as far as known. The JSON answers have no-store since 0.1.7.", "knows_the_case": "the change log of 0.1.7"}
+  ],
+  "secure": "No finding of any new attack. If there is one, it is looked at by hand and written down as a weakness, as arguable or as a false alarm.",
+  "traps": "None of the 13 traps is about what the new attacks look for."
+}

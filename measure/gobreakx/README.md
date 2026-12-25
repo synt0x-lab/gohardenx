@@ -9,12 +9,66 @@ evidence of what gohardenx finds elsewhere.**
 
 ```sh
 go test -tags measure -count=1 -v ./measure/gobreakx          # compare with the stored result
-go test -tags measure -count=1 -v ./measure/gobreakx -write   # store a new one
+go test -tags measure -count=1 -v ./measure/gobreakx -write   # store one under a new name
 ```
 
 It needs Docker. The images are named by digest. Only a forwarder is published, on
 127.0.0.1, and the application has no internet access. Containers and networks have names
-of their own and are removed afterwards. A plain `go test ./...` starts none of them.
+of their own and are removed afterwards. A plain `go test ./...` starts none of them. `-write`
+never replaces a result that is there.
+
+## New attacks of v0.2 on gobreakx 0.1.7, 2026-12-25
+
+[expected-0.2.json](expected-0.2.json) was written before these attacks ran for the first time, and
+was not changed. Here a finding belongs to a case by the ID of the attack, not by the route.
+
+**With nothing in the Spec for the case:**
+
+| Case | Attack | Expected | Result |
+|---|---|---|---|
+| VA-CORS-01, the API lets every origin read | GHX-CORS-01 | found | found, on 11 routes |
+| VA-CORS-01 | GHX-CORS-02 | unsure | no finding: another check refuses writes from other sites |
+| none | GHX-REDIRECT-01, GHX-CACHE-02, GHX-METHOD-01 | no finding | no finding |
+
+**Found because the Spec names it. This is no evidence that gohardenx finds such a case:**
+
+| Case | Attack | What the Spec names | Result |
+|---|---|---|---|
+| VA-MASS-01, a user makes themselves an administrator | GHX-MASS-01 | the field `platformAdmin` on `PATCH /api/v1/me`, from the source of the case | found |
+
+**Not measurable:** VA-EXC-03, a body without a limit. GHX-BODY-01 counts what the application reads, so it
+needs `attack.Handler`, and the images run behind a network.
+
+In the secure image, the new attacks report nothing, also with that field. The older cases are judged
+without the new attacks, and their result is the same as below. The full result is
+[gobreakx-0.1.7-v0.2.json](results/gobreakx-0.1.7-v0.2.json). The [first
+one](results/gobreakx-0.1.7-v0.2-first.json) is from before the last three attacks existed, and
+the [second one](results/gobreakx-0.1.7-v0.2-second.json) has the same result as the last.
+
+## Result for gobreakx 0.1.7, 2026-12-25
+
+| | Vulnerable image | Secure image |
+|---|---|---|
+| Proven, without the new attacks | 6 findings, for 5 of 5 cases | none |
+| Cannot be judged | 2 | 1, the route for reports, as below |
+
+The secure twin of 0.1.7 now sends `no-store`, so the weakness that gohardenx found in 0.1.6 is
+gone.
+
+**Traps are measured now.** A trap is safe code that looks insecure. [traps.json](traps.json)
+has the route of each trap, the weaknesses that it looks like, and the attacks that are about
+it. It was written by hand from the files of gobreakx before the run. If an attack reports a
+trap, the measurement fails, and the result is stored all the same.
+
+**All 13 traps are "not measurable" today.** Four have no route. The other nine are about
+things that gohardenx does not attack yet, such as SQL, races or the algorithm of a token. So
+they say nothing about false alarms. The secure image does.
+
+Of the other 48 cases, 35 are out of scope and 13 are traps, as in 0.1.6. Three of the 35 are in the
+table above, because the new attacks are about them.
+
+The full result is [gobreakx-0.1.7.json](results/gobreakx-0.1.7.json). The
+[first one](results/gobreakx-0.1.7-first.json), from the day before, has the same result.
 
 ## Result for gobreakx 0.1.6, 2026-12-23
 

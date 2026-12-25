@@ -64,7 +64,9 @@ func (r *runner) attackList(pl plan, got, maybe []success) {
 			r.undecided(p, *prob, c.name)
 			return
 		}
+		r.kind = onList
 		res, prob := r.send(s, p, values, pl.request.withoutBody(), "")
+		r.kind = ""
 		if prob != nil {
 			r.undecided(p, *prob, c.name)
 			return

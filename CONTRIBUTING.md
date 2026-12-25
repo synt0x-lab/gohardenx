@@ -22,9 +22,13 @@ Write simple English: short sentences and common words.
 2. Write the attack. A result needs evidence: a changed object, or a text that only a
    successful answer shows. A status code alone is not enough.
 3. Give it the next free ID in `attack/catalog.go`: its title, CWE, OWASP Top 10 and ASVS
-   numbers, what it proves and what it does not prove. Then run
+   numbers, the version that it is new in, what it proves and what it does not prove. Then run
    `go test ./attack -run TestAttacksJSON -update`.
-4. Take the check out of the correct application with `attack.Prove`. It must be GUARDED.
+4. An attack on a route that has no rule, or that `LeftOut` names, must not send anything. If the
+   attack asks for something in the `Spec`, the report lists the routes where that is missing.
+5. Take the check out of the correct application with `attack.Prove`. It must be GUARDED.
+6. Before it runs against gobreakx for the first time, write down what you expect. See
+   [the measurement](measure/gobreakx/README.md). An expectation is never changed afterwards.
 
 An ID that was released keeps its meaning forever. `attack/testdata/released.txt` has them.
 

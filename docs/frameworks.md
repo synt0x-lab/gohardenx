@@ -22,9 +22,7 @@ Each adapter and each sample is a Go module of its own. An adapter needs only it
 
 **All of them.** Middleware is not a route. If it answers by itself, such as one that serves
 files, add its pattern to `Spec.Routes` by hand. The same goes for the handler of "no such
-page": `NotFound` of chi, `NoRoute` of Gin, `NotFoundHandler` of gorilla/mux and
-`RouteNotFound` of Echo. If it serves an application, such as the pages of a front end, it is
-not in the list. The inside of a handler that is mounted under
+page", see [below](#the-handler-of-no-such-page). The inside of a handler that is mounted under
 a prefix is not visible, unless the table below says otherwise.
 
 | Framework | Limit |
@@ -37,6 +35,35 @@ a prefix is not visible, unless the table below says otherwise.
 | go-restful | `Container.Handle` and other containers are not listed. Two routes that differ only in `Consumes`, `Produces` or `If` are an error. |
 | Fiber v3 | Of the handlers for `Use`, `static` and those for `net/http` and `fasthttp` are listed. Middleware of Fiber that answers by itself (`envvar`, `expvar`, `healthcheck`, `pprof`, `proxy`, `sse`) or hides a handler (`skip`, `timeout`) is an error. **A handler of your own for `Use` that answers by itself is missing without an error.** Routes of `app.Domain` are an error. |
 | Huma | The OpenAPI document does not have hidden operations. The list of the router does. The default settings also add `/docs`, `/openapi.json` and similar routes, and each needs a rule. |
+
+## The handler of "no such page"
+
+`NotFound` of chi, `NoRoute` of Gin, `NotFoundHandler` of gorilla/mux and `RouteNotFound` of
+Echo are not in the list of routes. If yours only answers 404, nothing is missing. If it serves
+something, such as the pages of a front end, add it by hand. `route.Fallback` is the name for it:
+
+- Add `route.Fallback` to `Spec.Routes`.
+- Give it a rule: `"GET " + route.Fallback: access.Public`, and in `Requests` a text in `Shows`
+  that is on the page. Use `access.Nobody` if it only answers 404. Or put it into
+  `Spec.LeftOut`, with a reason.
+
+gohardenx asks for one random address that no route serves. If a route would answer there too,
+such as `/`, the result is INCONCLUSIVE, because its answer says nothing about this handler.
+The handler serves every method, so gohardenx also tries POST, PUT, PATCH and DELETE.
+
+With `net/http`, there is no such handler. The pattern `/` does the same, and `route.Mux` lists it.
+
+The [chi sample](../examples/chi/fallback_test.go) has a test for this.
+
+## Large bodies
+
+`Request.MaxBody` needs `attack.Handler`. Set it a little above the limit in your code, and count what
+your framework limits by itself:
+
+- `adaptor.FiberApp` refuses a body over the `BodyLimit` of Fiber, which is 4 MiB by default. A lower
+  `MaxBody` is BROKEN if nothing else limits the body, because Fiber reads up to its own limit.
+- `ParseForm` of `net/http` stops at 10 MiB if you set no limit. That counts for forms, and not for
+  JSON or files.
 
 ## Fiber: in memory or over the network
 

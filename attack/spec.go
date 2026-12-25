@@ -55,6 +55,24 @@ type Spec struct {
 	SkipChecks map[string]string
 	// Exceptions accept single findings for a limited time.
 	Exceptions []Exception
+	// LeftOut names routes that are not attacked on purpose, and why. Each must be in
+	// Routes and must not have a rule. The report always lists them, also when it is green.
+	LeftOut []LeftOut
+	// Snapshot is a file with what each user can do on each route, such as
+	// "testdata/permissions.json". If a run differs from it, the test fails and shows the
+	// difference. So a rule and the code that become wrong together do not go unnoticed.
+	// Only a run with GOHARDENX_UPDATE=snapshot writes it, and only if nothing else is wrong.
+	// Read it line by line the first time: what is wrong in it stays unnoticed.
+	Snapshot string
+	// Baseline is a file with findings that an application has already, such as
+	// "testdata/baseline.json". The report still counts them, and the test only fails for
+	// others. GOHARDENX_UPDATE=baseline creates it, for a year at most. After that, the same
+	// removes what was fixed, and never adds a finding, except for attacks that are new in a
+	// version of gohardenx. A finding that is not found any more fails the test until then.
+	Baseline string
+	// Trace records whether code that took the place of a defence was reached. Only Prove
+	// and ProveRoutes use it. In the complete application, it must stay empty.
+	Trace *Trace
 }
 
 // Page is a complete answer.
@@ -154,6 +172,40 @@ type Request struct {
 	Token Token
 	// Shows is a text that appears in the body or the headers of a successful
 	// response and in no other. It is the proof where no marker is visible.
+	Shows string
+	// RedirectIn names parameters that say where to go after the request, if they have
+	// other names than the usual ones, such as next, url or return_to. They are tried in
+	// the query, in a form, and as fields at the top of a JSON object, but not inside another
+	// field. If the Body has such a field, its value is replaced.
+	RedirectIn []string
+	// Extra lists fields that this request must not be able to set, such as the role of the
+	// user or the owner of a new object. Each is added to the Body, and Read shows whether it
+	// was stored. gohardenx does not guess such fields, so without Extra this is not tried.
+	Extra []Extra
+	// MaxBody is the largest body in bytes that this route may take. The attack sends more
+	// and counts how much the application reads. It needs attack.Handler and a Body, and is
+	// not tried without MaxBody. Set it a little above the limit in your code.
+	MaxBody int64
+}
+
+// Extra is a field that a request must not be able to set. If the attack succeeds, the user
+// keeps what it set until the test ends, so these are tried last.
+//
+//	attack.Extra{Field: "admin", Value: true, Read: "GET /me", Shows: `"admin":true`}
+//
+// A field can also say whose the object is, such as its owner. Then use the name or the ID of
+// one of Actors as the Value, put Marker into the Body, and let Read be a page where each user
+// sees their own objects. All other Actors open Read too: if one of them has the object only
+// with the field, the attack succeeded.
+type Extra struct {
+	// Field is the name in the JSON object or in the form.
+	Field string
+	// Value is what the attack sends: a text, a number, or true.
+	Value any
+	// Read is a GET route that shows the field to the same user afterwards, or the object to
+	// its new owner.
+	Read string
+	// Shows is a text that Read contains only if the field was set.
 	Shows string
 }
 

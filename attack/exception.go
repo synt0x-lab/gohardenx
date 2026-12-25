@@ -109,9 +109,12 @@ func (r *report) accept(exceptions []Exception) {
 	r.findings = slices.DeleteFunc(r.findings, func(f *finding) bool { return slices.Contains(r.accepted, f) })
 }
 
-// known reports whether an exception already tells of this finding, with all of
-// its actors. It then says nothing about a defence that was removed.
+// known reports whether an exception or the baseline already tells of this finding, with
+// all of its actors. It then says nothing about a defence that was removed.
 func (r *report) known(f *finding) bool {
+	if slices.ContainsFunc(r.baseline.Accepted, func(e baselineEntry) bool { return e.covers(f) }) {
+		return true
+	}
 	return slices.ContainsFunc(r.exceptions, func(e Exception) bool {
 		return e.about(f) && !slices.ContainsFunc(f.actors, func(a string) bool { return !slices.Contains(e.Actors, a) })
 	})

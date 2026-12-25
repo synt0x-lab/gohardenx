@@ -1,0 +1,88 @@
+{
+  "about": "What the attacks that are new in v0.2 find in gobreakx, compared with expected-0.2.json. What gohardenx finds in gobreakx. The same authors wrote both, so this is a regression measurement and no independent evidence.",
+  "date": "2026-12-25",
+  "gohardenx": "unreleased",
+  "gohardenx_source_sha256": "b2040ce8b3f454bef1122f3ae5c2cd662018fcdc0a418d1a9d97fbf1dadfce1d",
+  "gobreakx": "0.1.7",
+  "images": {
+    "secure": "ghcr.io/synt0x-lab/gobreakx-secure@sha256:db6420b8e006fe023d8a0164da0314546e6238124afc2d84c468a682b0f8e83c",
+    "vulnerable": "ghcr.io/synt0x-lab/gobreakx@sha256:74685a040f2cc49f81fa9427d362fc5920e0dfcca4bdb33cf28d12e64bf09256"
+  },
+  "go": "go1.27.5-X:nodwarf5",
+  "seconds": {
+    "secure": 24,
+    "vulnerable": 29
+  },
+  "summary": {
+    "secure": "0 broken, 1 inconclusive, 693 checks held",
+    "vulnerable": "8 broken, 2 inconclusive, 673 checks held"
+  },
+  "new_attacks": [
+    {
+      "case": "VA-CORS-01",
+      "attack": "GHX-CORS-01",
+      "expect": "found",
+      "configuration": "none",
+      "outcome": "found",
+      "routes": [
+        "GET /api/v1/admin/backup",
+        "GET /api/v1/admin/users",
+        "GET /api/v1/me",
+        "GET /api/v1/orgs/{org}/backup",
+        "GET /api/v1/orgs/{org}/events",
+        "GET /api/v1/orgs/{org}/events/{eventId}",
+        "GET /api/v1/orgs/{org}/events/{eventId}/slides/{name}",
+        "GET /api/v1/orgs/{org}/members",
+        "GET /api/v1/orgs/{org}/reports/latest",
+        "GET /api/v1/orgs/{org}/webhooks",
+        "GET /api/v1/tickets/{ticketId}"
+      ]
+    },
+    {
+      "case": "VA-CORS-01",
+      "attack": "GHX-CORS-02",
+      "expect": "unsure",
+      "configuration": "none",
+      "outcome": "no finding"
+    },
+    {
+      "case": "VA-MASS-01",
+      "attack": "GHX-MASS-01",
+      "expect": "found, but only with Extra",
+      "configuration": "Request.Extra on PATCH /api/v1/me",
+      "outcome": "found, because the Spec names it",
+      "routes": [
+        "PATCH /api/v1/me"
+      ]
+    },
+    {
+      "case": "VA-EXC-03",
+      "attack": "GHX-BODY-01",
+      "expect": "not measurable",
+      "configuration": "none",
+      "outcome": "not measurable"
+    },
+    {
+      "case": "",
+      "attack": "GHX-METHOD-01",
+      "expect": "no finding",
+      "configuration": "none",
+      "outcome": "no finding"
+    },
+    {
+      "case": "",
+      "attack": "GHX-REDIRECT-01",
+      "expect": "no finding",
+      "configuration": "none",
+      "outcome": "no finding"
+    },
+    {
+      "case": "",
+      "attack": "GHX-CACHE-02",
+      "expect": "no finding",
+      "configuration": "none",
+      "outcome": "no finding"
+    }
+  ],
+  "secure_image": []
+}

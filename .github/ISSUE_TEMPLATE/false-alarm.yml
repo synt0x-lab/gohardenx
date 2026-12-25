@@ -11,7 +11,7 @@ body:
     attributes:
       label: Versions
       description: Of gohardenx, Go and the framework
-      placeholder: gohardenx v0.1.0, Go 1.27.5, chi v5.5.0
+      placeholder: gohardenx v0.2.0, Go 1.27.5, chi v5.5.0
     validations:
       required: true
   - type: input

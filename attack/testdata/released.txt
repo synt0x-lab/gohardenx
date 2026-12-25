@@ -25,3 +25,12 @@ GHX-COOKIE-02 the session cookie has no SameSite
 GHX-COOKIE-03 the session cookie has no Secure
 GHX-RULE-01 a route has no rule that says who may use it
 GHX-RULE-02 no rule says who may use this method
+
+# v0.2.0
+GHX-CORS-01 CORS lets a foreign origin read an answer with personal data
+GHX-CORS-02 CORS lets a foreign origin send a request that takes effect
+GHX-REDIRECT-01 an address in the request leads to a foreign host
+GHX-CACHE-02 a public page with personal data may be stored
+GHX-METHOD-01 a request that names another method gets past a check
+GHX-MASS-01 a request stores a field that the user must not set
+GHX-BODY-01 the application reads more of a body than it should

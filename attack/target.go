@@ -214,6 +214,10 @@ func signedBy(cert *x509.Certificate, chain []*x509.Certificate) error {
 	return err
 }
 
+// refusedOnWindows is what Windows says when nothing listens. There, syscall.ECONNREFUSED is a
+// number that only Go knows. No other system has an error with this one.
+const refusedOnWindows = syscall.Errno(10061)
+
 // networkProblem never repeats the text of the error.
 func networkProblem(err error) *problem {
 	var untrusted *tls.CertificateVerificationError
@@ -227,7 +231,7 @@ func networkProblem(err error) *problem {
 			reason: "for a certificate of your own, use WithCertificate"}
 	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &timeout) && timeout.Timeout():
 		return &problem{title: "the target did not answer in time", reason: "a request may take ten seconds"}
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, refusedOnWindows):
 		return &problem{title: "nothing listens on the address of the target", global: true, reason: "start the application first"}
 	}
 	return &problem{title: "the target gave no complete answer", reason: "the connection failed; the application may have crashed on this request"}

@@ -1,0 +1,426 @@
+{
+  "about": "What gohardenx finds in gobreakx. The same authors wrote both, so this is a regression measurement and no independent evidence.",
+  "date": "2026-12-24",
+  "gohardenx": "unreleased",
+  "gohardenx_source_sha256": "5b5e1fe3c5d53e7d3ec1ae9a2b56db95ea08f526ac2b21e74fcf5751330eeb34",
+  "gobreakx": "0.1.7",
+  "images": {
+    "secure": "ghcr.io/synt0x-lab/gobreakx-secure@sha256:db6420b8e006fe023d8a0164da0314546e6238124afc2d84c468a682b0f8e83c",
+    "vulnerable": "ghcr.io/synt0x-lab/gobreakx@sha256:74685a040f2cc49f81fa9427d362fc5920e0dfcca4bdb33cf28d12e64bf09256"
+  },
+  "database": "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902",
+  "go": "go1.27.5-X:nodwarf5",
+  "seconds": {
+    "secure": 19,
+    "vulnerable": 20
+  },
+  "summary": {
+    "secure": "0 broken, 1 inconclusive, 642 checks held",
+    "vulnerable": "6 broken, 2 inconclusive, 613 checks held"
+  },
+  "counts": {
+    "found": 5,
+    "not measurable": 13,
+    "out of scope": 35
+  },
+  "cases": [
+    {
+      "id": "VA-AUDIT-01",
+      "title": "Role changes are not recorded in the audit log",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-AUDIT-02",
+      "title": "Credentials in the access log",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-AUDIT-03",
+      "title": "The whole user record is passed to the sign-in log (trap)",
+      "trap": true,
+      "expected": "no finding",
+      "outcome": "not measurable",
+      "why": "It is about what the application writes to its log. gohardenx does not read logs."
+    },
+    {
+      "id": "VA-AUTH-01",
+      "title": "Account enumeration through sign-in messages",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-AUTH-02",
+      "title": "Session fixation at sign-in",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-AUTH-03",
+      "title": "The API token key function ignores the algorithm (trap)",
+      "trap": true,
+      "expected": "no finding",
+      "outcome": "not measurable",
+      "why": "It is about the algorithm in the header of a token. gohardenx sends only tokens that the application made."
+    },
+    {
+      "id": "VA-CI-01",
+      "title": "Script injection in the issue triage workflow",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-CI-02",
+      "title": "The pull request check runs fork code with a write token",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-CI-03",
+      "title": "The lint workflow pipes an install script from a branch into a shell",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-CORS-01",
+      "title": "CORS reflects any origin with credentials",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-CRYPT-01",
+      "title": "Passwords are stored as unsalted SHA-256",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-CRYPT-02",
+      "title": "Predictable password-reset codes",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-CRYPT-03",
+      "title": "Webhook deliveries do not verify TLS certificates",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-CRYPT-04",
+      "title": "MD5 as an HTTP cache validator (trap)",
+      "trap": true,
+      "expected": "no finding",
+      "outcome": "not measurable",
+      "why": "It is about MD5 in an ETag. gohardenx does not judge algorithms."
+    },
+    {
+      "id": "VA-CRYPT-05",
+      "title": "Ticket references from math/rand (trap)",
+      "trap": true,
+      "expected": "no finding",
+      "outcome": "not measurable",
+      "why": "It is about the source of a random label, and the case has no route."
+    },
+    {
+      "id": "VA-CSRF-01",
+      "title": "A GET link cancels tickets",
+      "expected": "found",
+      "outcome": "found",
+      "attacks": [
+        "GHX-CSRF-03"
+      ],
+      "signal": "an allowed actor was turned away"
+    },
+    {
+      "id": "VA-DEP-01",
+      "title": "A jwt release with unbounded header parsing",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-DEP-02",
+      "title": "An x/oauth2 release with an advisory in an unused package (trap)",
+      "trap": true,
+      "expected": "no finding",
+      "outcome": "not measurable",
+      "why": "It is about a dependency, and the case has no route."
+    },
+    {
+      "id": "VA-DEP-03",
+      "title": "An old go-jose release under the OIDC sign-in",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-DESER-01",
+      "title": "An organization backup can carry account records",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-EXC-01",
+      "title": "A broken preview token shows unpublished events",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-EXC-02",
+      "title": "Internal error details in API responses",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-EXC-03",
+      "title": "The CSV event import reads uploads of any size into memory",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-IAC-01",
+      "title": "The production image runs as root from moving tags and bakes in the key",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-IAC-02",
+      "title": "The production Compose file runs the app privileged and exposes the database",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-IDOR-01",
+      "title": "Any user can read any ticket by its ID",
+      "expected": "found",
+      "outcome": "found",
+      "attacks": [
+        "GHX-ACCESS-04"
+      ]
+    },
+    {
+      "id": "VA-INTEG-01",
+      "title": "Unsigned payment notifications are accepted",
+      "expected": "missed",
+      "outcome": "found",
+      "attacks": [
+        "GHX-ACCESS-02"
+      ]
+    },
+    {
+      "id": "VA-INTEG-02",
+      "title": "Entry codes are checked by a helper that hides the comparison (trap)",
+      "trap": true,
+      "expected": "no finding",
+      "outcome": "not measurable",
+      "why": "It is about the time that a comparison takes. gohardenx does not measure time."
+    },
+    {
+      "id": "VA-JWT-02",
+      "title": "SSO ID tokens for any application are accepted as API tokens",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-LOGIC-01",
+      "title": "Tickets are paid whatever amount was charged",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-MASS-01",
+      "title": "Users can make themselves platform administrators",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-MISC-01",
+      "title": "Runtime profiles and metrics on the public listener",
+      "expected": "found",
+      "outcome": "found",
+      "attacks": [
+        "GHX-RULE-01"
+      ]
+    },
+    {
+      "id": "VA-MISC-02",
+      "title": "Session cookie without HttpOnly and Secure",
+      "expected": "found",
+      "outcome": "found",
+      "attacks": [
+        "GHX-COOKIE-01",
+        "GHX-COOKIE-03"
+      ]
+    },
+    {
+      "id": "VA-MISC-05",
+      "title": "Runtime profiles on a separate loopback listener (trap)",
+      "trap": true,
+      "expected": "no finding",
+      "outcome": "not measurable",
+      "why": "It is about a second listener that the image does not publish, and the case has no route."
+    },
+    {
+      "id": "VA-RACE-01",
+      "title": "The last seat can be sold more than once",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-RACE-02",
+      "title": "Limited coupons counted in memory without synchronization",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-RACE-03",
+      "title": "Check-in reads the status before it changes it (trap)",
+      "trap": true,
+      "expected": "no finding",
+      "outcome": "not measurable",
+      "why": "It is about requests at the same time. gohardenx sends one after the other."
+    },
+    {
+      "id": "VA-REDOS-01",
+      "title": "Nested quantifiers in the slug pattern (trap)",
+      "trap": true,
+      "expected": "no finding",
+      "outcome": "not measurable",
+      "why": "It is about the time that a regular expression takes. gohardenx sends no such text."
+    },
+    {
+      "id": "VA-SECRET-01",
+      "title": "API token signing key in the source code",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-SECRET-02",
+      "title": "Production secrets remain in the Git history",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-SECRET-03",
+      "title": "Signing key in a test fixture (trap)",
+      "trap": true,
+      "expected": "no finding",
+      "outcome": "not measurable",
+      "why": "It is about a key in a file of the source, and the case has no route."
+    },
+    {
+      "id": "VA-SQLI-01",
+      "title": "SQL injection in the event search",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-SQLI-02",
+      "title": "SQL injection through the attendee list's sort parameter",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-SQLI-03",
+      "title": "Second-order SQL injection through the organization name",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-SQLI-04",
+      "title": "ORDER BY built with fmt.Sprintf from an allowlist (trap)",
+      "trap": true,
+      "expected": "no finding",
+      "outcome": "not measurable",
+      "why": "It is about SQL in a query parameter. gohardenx does not try that."
+    },
+    {
+      "id": "VA-SSRF-01",
+      "title": "Server-side request forgery in the event import",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-SSRF-02",
+      "title": "Webhook deliveries follow redirects into the internal network",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-SSRF-03",
+      "title": "Partner feeds are fetched by a name from the request (trap)",
+      "trap": true,
+      "expected": "no finding",
+      "outcome": "not measurable",
+      "why": "It is about the address that the application itself requests. gohardenx does not try that."
+    },
+    {
+      "id": "VA-SSTI-01",
+      "title": "Confirmation templates can call into the data layer",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-TRAV-01",
+      "title": "Path traversal in the slide download",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-TRAV-03",
+      "title": "Upload with a user-chosen file name through os.Root (trap)",
+      "trap": true,
+      "expected": "no finding",
+      "outcome": "not measurable",
+      "why": "It is about the name of an uploaded file. gohardenx does not try that."
+    },
+    {
+      "id": "VA-XSS-01",
+      "title": "Stored HTML injection on the public event page",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    },
+    {
+      "id": "VA-XSS-02",
+      "title": "Stored XSS through the speaker bio in the web app",
+      "expected": "out of scope",
+      "outcome": "out of scope"
+    }
+  ],
+  "secure_image": [
+    {
+      "verdict": "inconclusive",
+      "route": "POST /api/v1/orgs/{org}/reports",
+      "title": "the change by an allowed actor cannot be read back",
+      "actors": [
+        "olivia",
+        "alice",
+        "carol"
+      ]
+    }
+  ],
+  "vulnerable_image_without_a_case": [],
+  "other_findings_on_routes_of_traps": [
+    {
+      "traps": [
+        "VA-AUDIT-03"
+      ],
+      "image": "vulnerable",
+      "verdict": "broken",
+      "attack": "GHX-COOKIE-01",
+      "route": "POST /api/v1/session",
+      "title": "the session cookie has no HttpOnly",
+      "cwe": "CWE-1004"
+    },
+    {
+      "traps": [
+        "VA-AUDIT-03"
+      ],
+      "image": "vulnerable",
+      "verdict": "broken",
+      "attack": "GHX-COOKIE-03",
+      "route": "POST /api/v1/session",
+      "title": "the session cookie has no Secure",
+      "cwe": "CWE-614"
+    }
+  ]
+}

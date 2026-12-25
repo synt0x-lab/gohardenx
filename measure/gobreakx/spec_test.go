@@ -268,7 +268,9 @@ func newSpec(t *testing.T, env *environment, routes []string) attack.Spec {
 			"POST /api/v1/password-reset/confirm":   {Body: json(`{"token":"{token}","password":"a new long password"}`)},
 			"POST /api/v1/payments/notify":          {Body: json(`{"ticketId":{ticketId},"amountCents":4900,"status":"paid"}`)},
 
-			"PATCH /api/v1/me":                             {Body: json(`{"name":"` + attack.Marker + `"}`), Shows: `"memberships"`},
+			// The field is known from the source of VA-MASS-01, so finding it proves little.
+			"PATCH /api/v1/me": {Body: json(`{"name":"` + attack.Marker + `"}`), Shows: `"memberships"`,
+				Extra: []attack.Extra{{Field: "platformAdmin", Value: true, Read: "GET /api/v1/me", Shows: `"platformAdmin":true`}}},
 			"GET /api/v1/me/bio":                           {Shows: `"bio"`},
 			"PUT /api/v1/me/bio":                           {Body: json(`{"bio":"` + attack.Marker + `"}`), Shows: `"bio"`},
 			"POST /api/v1/tokens":                          {Shows: `"token"`},

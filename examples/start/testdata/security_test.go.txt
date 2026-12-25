@@ -1,0 +1,84 @@
+package start
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/synt0x-lab/gohardenx/access"
+	"github.com/synt0x-lab/gohardenx/attack"
+)
+
+// TestSecurity attacks the application. Do the TODOs from top to bottom, and run the test
+// after each one: go test -run TestSecurity -v .
+// It fails at least until every route has a rule. After that it can be green although
+// something is missing, so do the last TODO too.
+func TestSecurity(t *testing.T) { attack.Run(t, securitySpec(t)) }
+
+func securitySpec(t *testing.T) attack.Spec {
+	t.Helper()
+
+	t.Fatal("TODO 1: build your application here, set handler and routes, then delete this line")
+	var handler http.Handler // your application, with a test database and never the real one
+	var routes []string      // what you gave to WriteStarter: the call, not a copy of the list
+
+	actor := func(name, role string) attack.Actor {
+		t.Fatal("TODO 2: create this user in the test database, fill in Sees and Login, then delete this line")
+		return attack.Actor{
+			Name: name,
+			Role: role,
+			Sees: "", // a text that only this user gets on LoginCheck, such as the e-mail address
+			Login: func() (attack.Auth, error) {
+				session := "" // start a new session for this user, without the password
+				return func(r *http.Request) error {
+					// The name of your cookie. For a token: r.Header.Set("Authorization", "Bearer "+session)
+					r.AddCookie(&http.Cookie{Name: "session", Value: session})
+					return nil
+				}, nil
+			},
+		}
+	}
+
+	return attack.Spec{
+		Target:     attack.Handler(handler),
+		Routes:     routes,
+		LoginCheck: "", // TODO 3: a page that shows who is signed in, such as "GET /account"
+		Actors: []attack.Actor{ // TODO 4: your own roles; two users have the same one
+			actor("anna", "user"), actor("ben", "user"), actor("root", "admin"),
+		},
+		// TODO 5: who may use each route? Replace access.Rule{} by access.Public,
+		// access.SignedIn, access.Roles("admin"), access.Owner("note") or access.Nobody.
+		// Begin with the page of TODO 3: the first run with a rule also tries the logins.
+		// If another test covers a route, delete its line here and name it in LeftOut:
+		// LeftOut: []attack.LeftOut{{Routes: []string{"GET /healthz"}, Reason: "TestHealth covers it"}},
+		Rules: access.Rules{
+			"GET /account":     access.Rule{},
+			"GET /admin/users": access.Rule{},
+			"GET /notes/{id}":  access.Rule{},
+			"POST /notes/{id}": access.Rule{},
+		},
+		// TODO 6: one entry for each name in access.Owner, such as "note". A route with an ID can also
+		// be for a role: access.Roles("admin").On("account") needs the entry "account".
+		Objects: map[string]attack.Object{
+			// "note": {
+			// 	New: func(owner, marker string) (attack.Params, error) {
+			// 		id := "" // store a new note of the user owner, with marker as its text
+			// 		return attack.Params{"id": id}, nil // the name in braces in the route
+			// 	},
+			// 	Missing: attack.Params{"id": "999999"}, // an ID that no note has
+			// 	Read:    "GET /notes/{id}",             // the page that shows the text
+			// },
+		},
+		// TODO 7: what the attacks cannot know. Do it also if the test is green by now. Read the
+		// report (-v shows it) to its end, because its lists say what was not checked. A route under
+		// "Held by a 4xx alone" needs Shows: a text that only a successful answer has. A route that
+		// writes needs a Body. If users must not set some of its fields, name one in Extra: the
+		// attacks do not guess it. If it can be set, the user keeps it until the test ends.
+		Requests: map[string]attack.Request{
+			// "GET /admin/users": {Shows: "ben@example.test"},
+			// "POST /notes/{id}": {Body: attack.JSON(map[string]string{"text": attack.Marker})}, // or attack.Form
+			// "POST /account": {Body: attack.JSON(map[string]string{"name": attack.Marker}), Extra: []attack.Extra{
+			// 	{Field: "admin", Value: true, Read: "GET /account", Shows: `"admin":true`},
+			// }},
+		},
+	}
+}

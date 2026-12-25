@@ -9,12 +9,135 @@ other program, and its core uses only the standard library.
 **A green run is no proof that your application is secure.** It says that these attacks did
 not succeed, on the routes you listed, with the rules you wrote.
 
+## Start
+
+You need Go 1.26 or later and an `http.Handler`. The complete example is in
+[examples/start](examples/start).
+
+```sh
+go get github.com/synt0x-lab/gohardenx@latest
+```
+
+### 1. Let gohardenx write the first test
+
+Put this into a test file next to your application, `once_test.go` for example, and run it once:
+
+```go
+func TestStarter(t *testing.T) { attack.WriteStarter(t, "security_test.go", newApp().mux.Routes()) }
+```
+
+It writes `security_test.go`, with a line for each of your routes. The run fails on purpose, so
+that nobody forgets to remove the call. An existing file is never changed.
+
+`newApp().mux.Routes()` belongs to the example. Pass the routes of your own application there,
+because gohardenx has to know every one. With `net/http`, replace `http.ServeMux` by `route.Mux`.
+It works the same and remembers what was registered:
+
+```go
+	a.mux.HandleFunc("GET /account", a.signedIn(a.account))
+	a.mux.HandleFunc("GET /notes/{id}", a.signedIn(a.readNote))
+	a.mux.HandleFunc("POST /notes/{id}", a.signedIn(a.editNote))
+	a.mux.HandleFunc("GET /admin/users", a.signedIn(a.listUsers))
+```
+
+For other frameworks, there are [adapters](#frameworks).
+
+### 2. Fill it in
+
+The new file compiles, and says in seven steps what to write. Run it after each one:
+
+```sh
+go test -run TestSecurity -v .
+```
+
+It fails at least until every route has a rule, and each time it says what comes next.
+gohardenx does not suggest a rule: only you know who may use a route. [This is the finished
+test](examples/start/security_test.go) of the example.
+
+What the parts mean:
+
+- **Actors** are your test users. Take two with the same role, so that one can try to get at
+  the objects of the other. `Login` signs in anew each time, so let it create the session
+  directly, without the password. `Sees` is a text that only this user gets on `LoginCheck`.
+- **Rules** say who may use a route: `access.Public`, `SignedIn`, `Roles`, `Owner`, `Nobody`,
+  or several of them with `access.AnyOf`. A route without a rule fails the test. If a route has an
+  ID and is for a role, add the kind of object: `access.Roles("admin").On("account")`.
+- **Objects** say how to make a fresh note for a user. `owner` is the `Name` of an actor, and
+  `marker` is a random text to store in the note. If somebody else sees it, or it changes,
+  the attack succeeded. `New` returns the ID under the name that the route has in braces.
+  `Missing` is an ID that no note has. A file without routes that name an ID has no step for this.
+- **Requests** add what a route needs, such as a body. `Shows` is a text that only a
+  successful answer has.
+
+For an API with tokens and JSON, two things differ:
+
+- `Login` returns a function that sets the header:
+  `r.Header.Set("Authorization", "Bearer "+token)`.
+- The body is `attack.JSON(map[string]string{"text": attack.Marker})`.
+
+### 3. Read the report
+
+Read it to its end once, even if the test is green: it lists what was not checked. If the check
+of the owner is missing in `readNote`, the report says:
+
+```text
+BROKEN  GHX-ACCESS-04  GET /notes/{id}: somebody gets at an object of another user [CWE-639]
+  actors:   anna, ben, root
+  status:   200
+  evidence: the response contained the unique marker of the object
+  repeat:   GET /notes/{id} as anna on a fresh note of ben (credentials omitted)
+```
+
+BROKEN means that the attack succeeded. The [other results](#three-results) are held and
+INCONCLUSIVE. The first run is often not green for another reason:
+
+| The report says | What to do |
+|---|---|
+| `an allowed actor was turned away` | The rule is wrong, or the route needs a body in `Requests`. A login form needs the name and password of a test user. |
+| `the login of … is not alive` | `LoginCheck` does not show the text in `Sees`, or `Login` does not work. If it worked before in this run, a request may have ended the account. The report names the last route that wrote. |
+| `cannot tell whether the attack changed the object` | The page in `Read` changes by itself. Choose one that shows only this object, or give its list a fixed order. |
+| `an answer has no X-Content-Type-Options`, `… may be stored`, … | Set the header in the application, for all routes at once. `ServeHTTP` in [app.go](examples/start/app.go) shows how. |
+| `cannot tell success from refusal` | Give the route a text in `Shows` that only a successful answer has. |
+| `1 route has no rule` | Write one. Copy the name of the route from the report. If another test covers the route, put it into `Spec.LeftOut` with the reason. The report always lists it. |
+| `1 route has no rule` together with `the rule has no route` | The rule has another name than the route. Copy the line from the report. With chi, for example, `Get("/")` inside `Route("/notes/{id}")` is `GET /notes/{id}/{$}`. |
+
+## Fields and sizes that only you know
+
+Two attacks need a word from you. Without it, the report lists the routes where they were not
+tried.
+
+- `Extra` names a field that a request must not be able to set, such as a role or an owner.
+  gohardenx sends it and looks whether it was stored.
+- `MaxBody` is the largest body that a route may take. gohardenx sends more and counts how much
+  your application reads.
+
+```go
+	s.Requests["POST /profile"] = attack.Request{
+		Body: attack.Form(url.Values{"name": {attack.Marker}}),
+		// Users must not make themselves administrators.
+		Extra: []attack.Extra{{Field: "role", Value: "admin", Read: "GET /profile", Shows: "Role: admin"}},
+		// More than any form of this page has, in bytes.
+		MaxBody: 64 << 10,
+	}
+```
+
+`Read` is the page that shows the field afterwards, and `Shows` is a text that is there only if
+the field was set. Someone else must see that text too, such as a real administrator, so that
+gohardenx knows it is right. For the owner of a new object, use another test user as the `Value`,
+and a page in `Read` where users see only their own objects. If the object is then on the page of the
+other user, the report says so.
+
 ## What it attacks
 
 | Attacks | Question |
 |---|---|
 | `GHX-ACCESS` | Can somebody use a route or an object that is not theirs? |
 | `GHX-CSRF` | Can another website send a request in the name of a user? Does a GET link change something? |
+| `GHX-CORS` | Do the CORS headers let another origin read or change something as the user? |
+| `GHX-METHOD` | Can somebody get past a check by naming another method in a header or in a field? |
+| `GHX-MASS` | Can users store a field that they must not set, such as their role? Only for fields that you name. |
+| `GHX-BODY` | Does the application read more of a body than it should? Only with a limit that you set. |
+| `GHX-REDIRECT` | Can an address in the request lead the user to another website? |
 | `GHX-HEADER`, `GHX-CACHE` | Do the answers have the usual security headers? May pages with personal data be stored? |
 | `GHX-COOKIE` | Does the session cookie have `HttpOnly`, `Secure` and `SameSite`? |
 | `GHX-RULE` | Is there a route that nobody wrote a rule for? |
@@ -26,7 +149,6 @@ prove, and its CWE, OWASP Top 10 and ASVS numbers.
 
 - SQL injection, cross-site scripting, server-side requests, path traversal, uploads.
 - Passwords, rate limits, the login itself, race conditions, encryption, dependencies.
-- CORS answers. The report lists the routes where they matter.
 - Mistakes in your rules. If a rule lets everybody in, that is what gohardenx expects.
 - Routes that are missing from the list you give it.
 
@@ -42,126 +164,6 @@ Use other tools and reviews for these.
 
 Only `held` is green. BROKEN and INCONCLUSIVE both fail the test. The report also lists what
 was not checked, so read it once even when it is green.
-
-## The first test
-
-You need Go 1.26 or later and an `http.Handler`. The complete example is in
-[examples/start](examples/start).
-
-```sh
-go get github.com/synt0x-lab/gohardenx@latest
-```
-
-### 1. The list of routes
-
-gohardenx has to know every route. With `net/http`, replace `http.ServeMux` by `route.Mux`.
-It works the same and remembers what was registered:
-
-```go
-	a.mux.HandleFunc("GET /account", a.signedIn(a.account))
-	a.mux.HandleFunc("GET /notes/{id}", a.signedIn(a.readNote))
-	a.mux.HandleFunc("POST /notes/{id}", a.signedIn(a.editNote))
-	a.mux.HandleFunc("GET /admin/users", a.signedIn(a.listUsers))
-```
-
-For other frameworks, there are [adapters](#frameworks).
-
-### 2. The test
-
-Put this into `security_test.go`, next to your application. The names that belong to the
-example are `newApp`, `a.mux`, `addUser`, `addNote` and `startSession`; use your own.
-
-```go
-func TestSecurity(t *testing.T) { attack.Run(t, spec(newApp())) }
-
-func spec(a *app) attack.Spec {
-	return attack.Spec{
-		Target:     attack.Handler(a),
-		Routes:     a.mux.Routes(),
-		LoginCheck: "GET /account",
-		Actors:     []attack.Actor{actor(a, "anna", "user"), actor(a, "ben", "user"), actor(a, "root", "admin")},
-		Rules: access.Rules{
-			"GET /account":     access.SignedIn,
-			"GET /notes/{id}":  access.Owner("note"),
-			"POST /notes/{id}": access.Owner("note"),
-			"GET /admin/users": access.Roles("admin"),
-		},
-		Requests: map[string]attack.Request{
-			"POST /notes/{id}": {Body: attack.Form(url.Values{"text": {attack.Marker}})},
-			"GET /admin/users": {Shows: "ben@example.test"},
-		},
-		Objects: map[string]attack.Object{
-			"note": {
-				New: func(owner, marker string) (attack.Params, error) {
-					return attack.Params{"id": strconv.Itoa(a.addNote(owner, marker))}, nil
-				},
-				Missing: attack.Params{"id": "999999"},
-				Read:    "GET /notes/{id}",
-			},
-		},
-	}
-}
-
-func actor(a *app, name, role string) attack.Actor {
-	a.addUser(name, role)
-	return attack.Actor{
-		Name: name,
-		Role: role,
-		Sees: name + "@example.test",
-		Login: func() (attack.Auth, error) {
-			session := a.startSession(name)
-			return func(r *http.Request) error { r.AddCookie(session); return nil }, nil
-		},
-	}
-}
-```
-
-What the parts mean:
-
-- **Actors** are your test users. Take two with the same role, so that one can try to get at
-  the objects of the other. `Login` signs in anew each time, so let it create the session
-  directly, without the password. `Sees` is a text that only this user gets on `LoginCheck`.
-- **Rules** say who may use a route: `access.Public`, `SignedIn`, `Roles`, `Owner`, `Nobody`,
-  or several of them with `access.AnyOf`. A route without a rule fails the test.
-- **Objects** say how to make a fresh note for a user. `owner` is the `Name` of an actor, and
-  `marker` is a random text to store in the note. If somebody else sees it, or it changes,
-  the attack succeeded. `New` returns the ID under the name that the route has in braces.
-  `Missing` is an ID that no note has.
-- **Requests** add what a route needs, such as a body. `Shows` is a text that only a
-  successful answer has.
-
-For an API with tokens and JSON, two things differ:
-
-- `Login` returns a function that sets the header:
-  `r.Header.Set("Authorization", "Bearer "+token)`.
-- The body is `attack.JSON(map[string]string{"text": attack.Marker})`.
-
-### 3. Run it
-
-```sh
-go test -run TestSecurity -v .
-```
-
-If the check of the owner is missing in `readNote`, the report says:
-
-```text
-BROKEN  GHX-ACCESS-04  GET /notes/{id}: somebody gets at an object of another user [CWE-639]
-  actors:   anna, ben, root
-  status:   200
-  evidence: the response contained the unique marker of the object
-  repeat:   GET /notes/{id} as anna on a fresh note of ben (credentials omitted)
-```
-
-The first run is often not green for another reason:
-
-| The report says | What to do |
-|---|---|
-| `an allowed actor was turned away` | The rule is wrong, or the route needs a body in `Requests`. A login form needs the name and password of a test user. |
-| `the login of … is not alive` | `LoginCheck` does not show the text in `Sees`, or `Login` does not work. |
-| `an answer has no X-Content-Type-Options`, `… may be stored`, … | Set the header in the application, for all routes at once. `ServeHTTP` in [app.go](examples/start/app.go) shows how. |
-| `cannot tell success from refusal` | Give the route a text in `Shows` that only a successful answer has. |
-| `1 route has no rule` | Write one. Copy the name of the route from the report. |
-| `1 route has no rule` together with `the rule has no route` | The rule has another name than the route. Copy the line from the report. With chi, for example, `Get("/")` inside `Route("/notes/{id}")` is `GET /notes/{id}/{$}`. |
 
 ## Would the test notice?
 
@@ -194,6 +196,15 @@ GUARDED  owner-check: without it, these are broken
   GHX-ACCESS-04  GET /notes/{id}: somebody gets at an object of another user
   GHX-ACCESS-04  POST /notes/{id}: somebody gets at an object of another user
 ```
+
+`Prove` is content if one route shows the loss. `attack.ProveRoutes` asks for each route that
+you name. With `attack.Trace`, it also checks that an attack reached the code in place of the
+defence.
+
+If the attacks do not succeed without the defence either, the result is `UNGUARDED`, and the
+test fails. Then this test would not notice the loss. No attack may try what the defence
+prevents, a second check may refuse the same request, or the application does not use what
+you took out.
 
 Keep the code that removes a defence in a `_test.go` file. Then it is not a part of your real
 program, and no setting can switch the defence off there.
@@ -243,15 +254,36 @@ An application that already runs on your own computer can be attacked with
 Put it into `Spec.Exceptions`. The report still shows the finding. The test fails again after
 the date, when one more actor gets in, and when the exception is no longer needed.
 
+## Keep the permissions, and begin with an old application
+
+Two files can stand next to the test. Both are optional.
+
+- `Spec.Snapshot` is a file with what each user can do. If a rule and the code become wrong
+  together, the test is still green. With this file it fails, and the commit shows the change.
+- `Spec.Baseline` is a file with what is broken already. The test is green with these findings and
+  fails for new ones. The file can only get shorter, and is valid for a year at most.
+
+A normal run never writes them. The report shows the line that does, such as:
+
+```sh
+GOHARDENX_UPDATE=snapshot go test -run '^TestSecurity$' .
+```
+
+[docs/files.md](docs/files.md) says how to use them, and what they do not protect against.
+
 ## Measured
 
 We ran gohardenx against [gobreakx](https://github.com/synt0x-lab/gobreakx-vulnerable-go-web-app)
-0.1.6, an application that is insecure on purpose, and its secure twin.
+0.1.7, an application that is insecure on purpose, and its secure twin.
 
-- By itself, gohardenx found **3 of the 5** cases that are in its scope.
-- After we changed gohardenx because of the two it missed, it finds **5 of 5**.
-- The other 48 cases are out of scope (35) or traps (13). No trap was reported.
-- In the secure twin, it reported one real weakness and one route that it cannot judge.
+- In the first measurement, gohardenx found **3 of the 5** cases that it was made for. After we
+  changed it because of the two it missed, it finds **5 of 5**.
+- One of the attacks that are new in v0.2 finds one more case, an API that every website may read.
+- One case was only found because we named the field in the test. **We do not count it.**
+- The other 46 cases are out of scope (33) or traps (13). A trap is safe code that looks insecure.
+  gohardenx does not test what these 13 are about yet, so they say nothing about false alarms.
+  The secure twin does: see the next line.
+- In the secure twin, nothing was broken. There is one route that gohardenx cannot judge.
 
 **The same authors wrote both programs and knew the cases.** So this shows whether gohardenx
 gets worse from one version to the next. It does not show what it finds in your application.
@@ -263,6 +295,7 @@ gets worse from one version to the next. It does not show what it finds in your 
 - An attack sends one request after another. It does not look for races.
 - It cannot see data that turns into other data later. The [Fiber page](docs/frameworks.md#fiber-in-memory-or-over-the-network)
   has an example that it did not notice.
+- Text that is chosen by chance, or that changes every millisecond, can make a result INCONCLUSIVE.
 - It creates and changes objects, and it signs users out. **Use a test database, never the
   real one.** gohardenx cannot tell which one your handler uses.
 - Until version 1.0, the API can change between versions. [CHANGELOG.md](CHANGELOG.md) says how.

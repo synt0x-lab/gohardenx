@@ -124,6 +124,47 @@ jobs:
       - run: tools/compare-released.sh
       - run: tools/try-modules.sh
 
+  # For information only. A failure does not stop a pull request, because of continue-on-error
+  # and because "complete" does not need this job. It cannot stop a release either: the job
+  # does not run for a tag. Once both systems are green in every run, make it required: delete
+  # "if", continue-on-error and the last step, take "for information" out of the name, and add
+  # the job to "complete".
+  systems:
+    name: For information, tests on ${{ matrix.system }}
+    if: github.ref_type != 'tag'
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    continue-on-error: true
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-2025, macos-26]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - id: test
+        run: tools/test.sh . # only the core; adapters, lint and measurement stay on Linux
+      - name: Say how it ended
+        if: always()
+        run: |
+          if [[ $OUTCOME == success ]]; then
+            line="$SYSTEM (for information only): the tests of the core passed."
+          else
+            line="$SYSTEM (for information only): FAILED, the tests of the core did not pass ($OUTCOME). This does not stop the run."
+            echo "::warning title=Tests on $SYSTEM failed::$line"
+          fi
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          SYSTEM: ${{ matrix.system }}
+          OUTCOME: ${{ steps.test.outcome }}
+
   # The one check that a rule for the branch needs to name.
   complete:
     name: CI complete

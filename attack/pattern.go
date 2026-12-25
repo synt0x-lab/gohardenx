@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/synt0x-lab/gohardenx/route"
 )
 
 // pattern is a parsed route pattern in the syntax of http.ServeMux.
@@ -14,9 +16,22 @@ type pattern struct {
 	method string // empty: every method
 	host   string
 	path   string
+	// fallback is what no other route serves. The path is then "/".
+	fallback bool
 }
 
+// fallbackMark is what route.Fallback has after the path.
+var fallbackMark = strings.TrimPrefix(route.Fallback, "/")
+
 func parsePattern(s string) (pattern, error) {
+	if rest, ok := strings.CutSuffix(s, fallbackMark); ok {
+		p, err := parsePattern(rest)
+		if err != nil || p.fallback || p.path != "/" {
+			return pattern{}, fmt.Errorf("%q is not a route pattern", s)
+		}
+		p.fallback = true
+		return p, nil
+	}
 	var p pattern
 	rest := s
 	if i := strings.IndexAny(s, " \t"); i >= 0 {
@@ -31,10 +46,14 @@ func parsePattern(s string) (pattern, error) {
 }
 
 func (p pattern) String() string {
-	if p.method == "" {
-		return p.host + p.path
+	s := p.host + p.path
+	if p.fallback {
+		s += fallbackMark
 	}
-	return p.method + " " + p.host + p.path
+	if p.method == "" {
+		return s
+	}
+	return p.method + " " + s
 }
 
 func (p pattern) withMethod(m string) pattern { p.method = m; return p }

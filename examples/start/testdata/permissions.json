@@ -1,0 +1,38 @@
+{
+  "about": "What each user can do, as gohardenx measured it. Read the difference before you commit it: each changed line is a change of permissions.",
+  "schema": 1,
+  "skipped_checks": [],
+  "left_out": [],
+  "routes": [
+    {"route": "GET /account", "rule": ["every signed-in user"], "access": [
+      {"actor": "anna", "role": "user", "result": "allowed"},
+      {"actor": "anonymous", "result": "refused"},
+      {"actor": "ben", "role": "user", "result": "allowed"},
+      {"actor": "root", "role": "admin", "result": "allowed"}
+    ]},
+    {"route": "GET /admin/users", "rule": ["role admin"], "access": [
+      {"actor": "anna", "role": "user", "result": "refused"},
+      {"actor": "anonymous", "result": "refused"},
+      {"actor": "ben", "role": "user", "result": "refused"},
+      {"actor": "root", "role": "admin", "result": "allowed"}
+    ]},
+    {"route": "GET /notes/{id}", "rule": ["owner of note"], "access": [
+      {"actor": "anna", "role": "user", "object": "of another user", "result": "refused"},
+      {"actor": "anna", "role": "user", "object": "own", "result": "allowed"},
+      {"actor": "anonymous", "object": "of another user", "result": "refused"},
+      {"actor": "ben", "role": "user", "object": "of another user", "result": "refused"},
+      {"actor": "ben", "role": "user", "object": "own", "result": "allowed"},
+      {"actor": "root", "role": "admin", "object": "of another user", "result": "refused"},
+      {"actor": "root", "role": "admin", "object": "own", "result": "allowed"}
+    ]},
+    {"route": "POST /notes/{id}", "rule": ["owner of note"], "access": [
+      {"actor": "anna", "role": "user", "object": "of another user", "result": "refused"},
+      {"actor": "anna", "role": "user", "object": "own", "result": "allowed"},
+      {"actor": "anonymous", "object": "of another user", "result": "refused"},
+      {"actor": "ben", "role": "user", "object": "of another user", "result": "refused"},
+      {"actor": "ben", "role": "user", "object": "own", "result": "allowed"},
+      {"actor": "root", "role": "admin", "object": "of another user", "result": "refused"},
+      {"actor": "root", "role": "admin", "object": "own", "result": "allowed"}
+    ]}
+  ]
+}

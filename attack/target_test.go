@@ -273,6 +273,11 @@ func TestLoopbackLimits(t *testing.T) {
 	s := a.spec()
 	s.Target = Loopback("http://" + l.Addr().String())
 	wantProblem(t, s, "nothing listens on the address of the target")
+	// The same from Windows, on every system.
+	windows := &net.OpError{Op: "dial", Err: os.NewSyscallError("connectex", refusedOnWindows)}
+	if got := networkProblem(windows); got.title != "nothing listens on the address of the target" || !got.global {
+		t.Errorf("on Windows: %+v", got)
+	}
 }
 
 // demanding answers only over HTTPS and only for one host.

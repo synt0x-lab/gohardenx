@@ -38,7 +38,7 @@ func TestReadme(t *testing.T) {
 			t.Errorf("no sample has this %q part of the README:\n%s", kind, text)
 		}
 	}
-	if seen["go"] != 5 || seen["text"] != 2 {
+	if seen["go"] != 6 || seen["text"] != 2 {
 		t.Errorf("the README has other parts than this test knows: %v", seen)
 	}
 }
@@ -84,7 +84,7 @@ func TestTables(t *testing.T) {
 		}
 	}
 	pages, _ := filepath.Glob("../../*.md")
-	for _, page := range append(pages, "../../docs/frameworks.md", "../../docs/threat-model.md", "../../measure/gobreakx/README.md") {
+	for _, page := range append(pages, "../../docs/frameworks.md", "../../docs/files.md", "../../docs/threat-model.md", "../../measure/gobreakx/README.md") {
 		for _, part := range strings.Split(read(t, page), "](")[1:] {
 			link, _, _ := strings.Cut(part, ")")
 			link, _, _ = strings.Cut(link, "#")
