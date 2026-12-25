@@ -9,6 +9,15 @@ import (
 	"sync"
 )
 
+// Fallback is the pattern for what no other route serves, for routers that keep that handler
+// apart from their routes, such as NotFound of chi. Add it to the list of routes by hand.
+// Mux never returns it: there, the pattern "/" does the same.
+//
+// It serves every method. So a rule names one, as for each pattern without a method:
+//
+//	"GET " + route.Fallback: access.Nobody,
+const Fallback = "/ (fallback)"
+
 // Mux is an http.ServeMux that remembers its patterns. The zero value is ready
 // to use. Matching is entirely that of http.ServeMux.
 //

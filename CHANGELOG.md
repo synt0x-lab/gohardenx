@@ -8,6 +8,96 @@ Each adapter has a version of its own. Its changes are listed here too, under it
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+**A test that was green can fail now, although your application did not change.** Your tests need
+no change to compile. These are the reasons:
+
+- Five new attacks run by themselves: `GHX-CORS-01`, `GHX-CORS-02`, `GHX-METHOD-01`,
+  `GHX-REDIRECT-01` and `GHX-CACHE-02`. The report marks each of their findings with a line that
+  begins with `new:`. If you cannot repair one now, use `Spec.Exceptions` or `Spec.Baseline`.
+- Mistakes of v0.1.0 are repaired. See "Fixed": because of two of them, a test could be green
+  although something was wrong. Another one made a correct application fail by chance.
+
+The attacks send more requests. The security test of a real application with 13 attacked routes and
+17 proofs took 34 seconds instead of 27. A test that reads the text after `UNGUARDED`, or the number of checks, needs a change.
+
+The adapters did not change and stay at v0.1.0.
+
+### Added
+
+Attacks that run by themselves:
+
+- `GHX-CORS-01` and `GHX-CORS-02`: a foreign origin may read an answer with personal data, or send
+  a request that takes effect, with the login of a user. They need a login that a browser sends by
+  itself, such as a cookie. The report says what `SameSite` of the session cookie means for that.
+- `GHX-METHOD-01`: somebody who was refused gets past the check with a POST or a GET that names
+  another method, such as in `X-HTTP-Method-Override` or `_method`. The report also lists who is refused with
+  GET and gets another answer with HEAD.
+- `GHX-REDIRECT-01`: an address in the request leads the user to a foreign host. gohardenx tries the
+  usual names in the query, in a form and at the top of a JSON object, on writes too, and on a public
+  page also as somebody who is signed in. It does not look for an address in the body of an answer.
+  `Request.RedirectIn` names others.
+- `GHX-CACHE-02`: a public page shows personal data to somebody who is signed in, and may be stored.
+
+Attacks that need a word from you. Without it, the report lists the routes:
+
+- `GHX-MASS-01`: a request stores a field that the user must not set, such as a role, or an owner that
+  gives the object to somebody else. Name the field in `Request.Extra`.
+- `GHX-BODY-01`: the application reads more of a body than it should. Set `Request.MaxBody`. It
+  needs `attack.Handler`.
+
+For your tests:
+
+- `attack.WriteStarter` writes a first security test, with a line for each route and steps that
+  say what to fill in. It suggests no rules.
+- `attack.ProveRoutes` checks for each route that you name that the test notices a missing
+  defence. `attack.Prove` is content with one route, and stays as it is.
+- `attack.Trace` shows whether an attack reached the code in place of a defence.
+- `Spec.LeftOut` names routes that are not attacked on purpose, with a reason. The report
+  always lists them, and its first line has the number.
+- `Spec.Snapshot` is a file with what each user can do. The test fails if that changes, also if
+  the rule changes together with the code.
+- `Spec.Baseline` is a file with findings that an application has already. The test fails only for
+  others. The file can only get shorter, and is valid for a year at most.
+- The environment variable `GOHARDENX_UPDATE` lets a run write one of the two files. Such a run
+  always fails, and it is not allowed in CI.
+- `route.Fallback` is the pattern for the handler of "no such page", which chi, Gin, Echo and
+  gorilla/mux keep apart from their routes.
+
+### Changed
+
+- A write that a foreign page can only send after asking (CORS) used to be listed as not checked.
+  Now gohardenx asks too, and the list only has the routes where no foreign origin was allowed.
+- The text after `UNGUARDED` no longer says that no test would notice the loss. gohardenx
+  knows only its own attacks. It now names the possible reasons.
+- If a page in `Read` shows a list in random order, such as one from a map of Go, only what is in the list
+  counts, and not the order. Before, this was often INCONCLUSIVE.
+- Some reasons say more about what to do: a login that worked earlier in the run, a `Read` that does not
+  show what the route writes, an ID in a route for a role, and a page that changes by itself.
+
+### Fixed
+
+- **A false alarm:** if a page in `Read` changed by chance, such as a list in random order, a correct
+  application could be BROKEN. With one application, that happened in about one run of ten. A
+  difference that nothing else proves is now only believed after twelve rounds instead of four.
+- A panic in `Login`, `Auth`, `New` or `Refusals` ended the whole test, and Go printed its value, which may
+  hold a password. Now the run is INCONCLUSIVE, and the report has only the type of the value.
+- The warning that a CSRF token may belong to a visitor was sometimes missing, if the page gives a
+  new random token each time. The defence against CSRF then hides a missing permission check. So in
+  rare cases, a test of v0.1.0 was green although an attack was not really tried.
+- v0.1.0 opened a public page only as a visitor. It did not notice a public page that shows personal
+  data to somebody who is signed in, and may be stored. That is `GHX-CACHE-02` now.
+- With `attack.Loopback` on Windows, the report did not say that nothing listens on the address. The
+  tests of the core now also run on Windows and macOS in CI, for information only. Those of the adapters
+  run on Linux only.
+
+### Measured
+
+gobreakx 0.1.7: 5 of the 5 cases that v0.1.0 was made for, as before, and one more with the new
+attacks (`GHX-CORS-01`). In the secure twin, nothing was broken. `GHX-MASS-01` also succeeded, but
+only because our test names the field, so we do not count it.
+
 ## [0.1.0] - 2026-12-23
 
 The first version.

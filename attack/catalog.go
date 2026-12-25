@@ -30,6 +30,13 @@ const (
 	cookieSecure   = "GHX-COOKIE-03"
 	routeNoRule    = "GHX-RULE-01"
 	methodNoRule   = "GHX-RULE-02"
+	foreignRead    = "GHX-CORS-01"
+	foreignWrite   = "GHX-CORS-02"
+	openRedirect   = "GHX-REDIRECT-01"
+	storedPublic   = "GHX-CACHE-02"
+	otherMethod    = "GHX-METHOD-01"
+	extraField     = "GHX-MASS-01"
+	unlimitedBody  = "GHX-BODY-01"
 )
 
 // An entry describes one attack. attacks.json is written from these.
@@ -70,6 +77,8 @@ const (
 	byRule       = "It does not prove that the rule itself is right, or that nobody else gets in."
 	seenOnly     = "It says nothing about answers that the test did not see, or about headers that a proxy adds or removes."
 	firstRelease = "v0.1.0"
+	nextRelease  = "v0.2.0"
+	sameSiteOnly = "It does not prove that a browser sends the login. With SameSite=Lax or Strict, it does so only from a page of the same site, such as another subdomain, and that page must be allowed too."
 )
 
 var catalog = []entry{
@@ -159,11 +168,42 @@ var catalog = []entry{
 		CWE: []string{"CWE-862"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.1.1", "4.1.4"),
 		Proves:       "A route accepts an HTTP method that no rule names.",
 		DoesNotProve: "It does not prove that somebody gets in who should not. Only a user who may use the route with another method was tried."},
+	{ID: foreignRead, Title: "CORS lets a foreign origin read an answer with personal data", Since: nextRelease,
+		CWE: []string{"CWE-942"}, OWASP: []string{"A02:2025"}, ASVS: asvs("3.4.2"),
+		Proves:       "The answer to a request of a signed-in user held personal data, named an origin that belongs to somebody else, and allowed it to read the answer.",
+		DoesNotProve: sameSiteOnly + " Personal data is found only by the texts that the test knows."},
+	{ID: foreignWrite, Title: "CORS lets a foreign origin send a request that takes effect", Since: nextRelease,
+		CWE: []string{"CWE-942"}, OWASP: []string{"A02:2025"}, ASVS: asvs("3.4.2"),
+		Proves:       "The application told a browser that an origin of somebody else may send this request with the login, and then carried it out.",
+		DoesNotProve: sameSiteOnly + " No CSRF token was sent."},
+	{ID: openRedirect, Title: "an address in the request leads to a foreign host", Since: nextRelease,
+		CWE: []string{"CWE-601"}, OWASP: []string{"A01:2025"}, ASVS: asvs("3.7.2"),
+		Proves:       "A parameter of the request held the address of a foreign host, and the answer redirects a browser there.",
+		DoesNotProve: "Only usual names of parameters and those in RedirectIn were tried, in the query, in a form and at the top of a JSON object but not inside another field. Only the Location header counts, and not an address in the body of the answer. A public route that writes was only tried by a visitor without a login. If a write failed with the usual names, the report lists it. A script or a meta element can redirect too."},
+	{ID: storedPublic, Title: "a public page with personal data may be stored", Since: nextRelease,
+		CWE: []string{"CWE-525"}, OWASP: []string{"A06:2025"}, ASVS: asvs("14.3.2"),
+		Proves:       "A public page showed data of a signed-in user that a visitor does not get, and went out without no-store. So the browser may keep it on the computer.",
+		DoesNotProve: "Personal data is found only by the texts that the test knows. Only the first actor opened the page.", Skip: []string{NoStore}},
+	{ID: otherMethod, Title: "a request that names another method gets past a check", Since: nextRelease,
+		CWE: []string{"CWE-650"}, OWASP: []string{"A01:2025"}, ASVS: asvs("4.1.4"),
+		Proves:       "Somebody who was refused, or a form on another website, sent the request with POST or GET and named the real method in a header or a parameter. The object changed, and it did not change without that name.",
+		DoesNotProve: "Only usual names were tried: X-HTTP-Method-Override, X-HTTP-Method, X-Method-Override and _method. Writes whose effect no Read shows were not tried."},
+	{ID: extraField, Title: "a request stores a field that the user must not set", Since: nextRelease,
+		CWE: []string{"CWE-915"}, OWASP: []string{"A08:2025"}, ASVS: asvs("15.3.3"),
+		Proves:       "After a request with the additional field in Extra, the page in its Read showed the text in Shows. Before it, and after the same request without the field, the page did not. Or the page showed to another actor what the request sent, each time with the field and never without it.",
+		DoesNotProve: "Only the fields in Extra were tried, each with one value, at the top of the body, and by one user. Whether another value works was not tried. If the object goes to somebody who is not one of the actors, nobody sees it, and the result is INCONCLUSIVE."},
+	{ID: unlimitedBody, Title: "the application reads more of a body than it should", Since: nextRelease,
+		CWE: []string{"CWE-770"}, OWASP: []string{"A10:2025"},
+		ASVS:         append(asvs("15.2.2"), asvsNote("5.2.1", "The requirement is about files. This attack counts bytes of any body.")...),
+		Proves:       "The application read more of one request than Request.MaxBody allows, and would have read on.",
+		DoesNotProve: "It does not prove that the application keeps what it reads in memory. Only the first actor who may use the route sent such a body. A compressed body that becomes large only when the application unpacks it was not tried. A proxy in front may have a limit of its own."},
 }
 
 func init() {
 	for i := range catalog {
-		catalog[i].Since = firstRelease
+		if catalog[i].Since == "" {
+			catalog[i].Since = firstRelease
+		}
 		if catalog[i].Skip == nil {
 			catalog[i].Skip = []string{}
 		}

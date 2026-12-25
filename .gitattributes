@@ -1,0 +1,3 @@
+# Tests compare whole files, and the measurement has a checksum of the source. So every text
+# file has the same line endings everywhere, also where Git would write others.
+* text=auto eol=lf

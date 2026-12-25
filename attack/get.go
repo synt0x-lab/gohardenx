@@ -30,7 +30,7 @@ func (r *runner) attackByLink(pl plan, got, maybe []success) {
 		if tried[owns] {
 			continue
 		}
-		c.allowed = false // a change that cannot be explained must be reported
+		c.allowed, c.link = false, true // a change that cannot be explained must be reported
 		out := r.attempt(pl, c)
 		// Who was turned away shows nothing, so the next one is tried.
 		tried[owns] = i < len(got) || out.problem != nil || out.changed || out.status < 400

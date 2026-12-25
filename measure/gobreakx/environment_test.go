@@ -25,10 +25,10 @@ const (
 	paymentSecret = "measurement-payment-0123456789abcdef"
 )
 
-// images are those of the release. Their digests are in its signed images_0.1.6.txt.
+// images are those of the release. Their digests are in its signed images_0.1.7.txt.
 var images = map[string]string{
-	"vulnerable": "ghcr.io/synt0x-lab/gobreakx@sha256:29342ac03abe8798fafab2a8dc7246274381b8504e6e9f81ec154ffe09fccadd",
-	"secure":     "ghcr.io/synt0x-lab/gobreakx-secure@sha256:251e7635867ac4f2a30af552a43a6ea9452aefa68a31ba2a80870dc4bc71c7f9",
+	"vulnerable": "ghcr.io/synt0x-lab/gobreakx@sha256:74685a040f2cc49f81fa9427d362fc5920e0dfcca4bdb33cf28d12e64bf09256",
+	"secure":     "ghcr.io/synt0x-lab/gobreakx-secure@sha256:db6420b8e006fe023d8a0164da0314546e6238124afc2d84c468a682b0f8e83c",
 }
 
 func docker(t *testing.T, args ...string) string {

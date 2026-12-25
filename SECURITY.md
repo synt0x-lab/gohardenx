@@ -8,6 +8,10 @@ Please report these privately:
   nor says so. The same goes for a route that an adapter loses without an error.
 - A cookie, a token, a password or the content of an answer in the output of gohardenx.
 - A way to make `attack.Loopback` send something to another computer.
+- A way to add a finding to a baseline without anybody noticing, to keep one longer than its date, or
+  to be green in CI with `GOHARDENX_UPDATE`.
+- A way to make `attack.WriteStarter`, a snapshot or a baseline replace another file, or write one
+  outside the folder of the test.
 - A way to run an attack, or to switch off a defence of an application, outside a test.
 - A weakness in the release: the published files, their checksums and signatures, or the
   workflows.
@@ -38,9 +42,9 @@ other computers. Please do not change that to attack a system that is not yours.
 ```sh
 sha256sum --check SHA256SUMS
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity="https://github.com/synt0x-lab/gohardenx/.github/workflows/release.yml@refs/tags/v0.1.0" \
+  --certificate-identity="https://github.com/synt0x-lab/gohardenx/.github/workflows/release.yml@refs/tags/v0.2.0" \
   --certificate-oidc-issuer=https://token.actions.githubusercontent.com SHA256SUMS
-gh attestation verify gohardenx-0.1.0-attacks.json --repo synt0x-lab/gohardenx
+gh attestation verify gohardenx-0.2.0-attacks.json --repo synt0x-lab/gohardenx
 ```
 
 The modules themselves are checked by `go`, with the public checksum database.

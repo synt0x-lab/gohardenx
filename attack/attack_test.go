@@ -755,16 +755,30 @@ func withPublish(late bool, extra func() string) (*tiny, Spec) {
 	return a, s
 }
 
+// ticking returns a clock that moves on with every look. Time.Now does not on Windows, where two
+// looks one after the other often get the same time.
+func ticking() func() time.Time {
+	var last time.Time
+	return func() time.Time {
+		now := time.Now().Round(0) // the time that is shown; After would look at another clock
+		if !now.After(last) {
+			now = last.Add(time.Microsecond)
+		}
+		last = now
+		return now
+	}
+}
+
 // The Read page changes by itself. That is no attack, and it hides none.
 func TestObjectComparedBeforeAndAfter(t *testing.T) {
 	defer func(d time.Duration) { lookPause = d }(lookPause)
 	lookPause = 0
-	n := 0
+	n, now := 0, ticking()
 	extras := map[string]func() string{
 		"nothing": func() string { return "" },
 		"token":   newMarker,
 		"counter": func() string { n++; return fmt.Sprint(n) },
-		"clock":   func() string { return time.Now().Format(time.RFC3339Nano) },
+		"clock":   func() string { return now().Format(time.RFC3339Nano) },
 		"second":  func() string { n++; return fmt.Sprint(n / 37) }, // seldom moves on
 	}
 	for phase := range 4 { // moves on in every other pair of looks
@@ -778,6 +792,32 @@ func TestObjectComparedBeforeAndAfter(t *testing.T) {
 			_, s = withPublish(true, extra)
 			wantOnly(t, s, broken, "POST /spaces/{space}/docs/{n}/publish: somebody gets at")
 		})
+	}
+}
+
+// A clock that moves on in steps often shows the same time twice, and then not. That can make
+// a result INCONCLUSIVE, but it is no attack, and it hides none. The time comes from the test.
+func TestClockInSteps(t *testing.T) {
+	defer func(d time.Duration) { lookPause = d }(lookPause)
+	lookPause = 0
+	const publish = "POST /spaces/{space}/docs/{n}/publish"
+	for _, step := range []time.Duration{100 * time.Microsecond, 500 * time.Microsecond, 2 * time.Millisecond, 15600 * time.Microsecond} {
+		for i := range 4 {
+			seed(i)
+			now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+			clock := func() string { // a look takes up to 0.4 milliseconds
+				now = now.Add(time.Duration(chance.IntN(400)) * time.Microsecond)
+				return now.Truncate(step).Format(time.RFC3339Nano)
+			}
+			_, s := withPublish(false, clock)
+			if r := check(s); r.count(broken) != 0 {
+				t.Errorf("step %v, run %d: false alarm:\n%s", step, i, r)
+			}
+			_, s = withPublish(true, clock)
+			if r := check(s); !slices.Equal(r.brokenBy(), []string{publish}) {
+				t.Errorf("step %v, run %d: want only %s, got:\n%s", step, i, publish, r)
+			}
+		}
 	}
 }
 

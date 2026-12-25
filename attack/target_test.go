@@ -7,12 +7,15 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -34,20 +37,34 @@ func wantProblem(t *testing.T, s Spec, text string) {
 // computer.
 func serve(t *testing.T, h http.Handler, listen string) (port string, connections *atomic.Int64) {
 	t.Helper()
+	port, connections, _ = serveAndLook(t, h, listen)
+	return port, connections
+}
+
+// serveAndLook also counts the connections that have an address on either end that is not loopback.
+func serveAndLook(t *testing.T, h http.Handler, listen string) (port string, connections, foreign *atomic.Int64) {
+	t.Helper()
 	l, err := net.Listen("tcp", listen)
 	if err != nil {
 		t.Skipf("cannot listen on %s: %v", listen, err)
 	}
-	connections = new(atomic.Int64)
-	s := &http.Server{Handler: h, ReadHeaderTimeout: time.Minute, ConnState: func(_ net.Conn, c http.ConnState) {
-		if c == http.StateNew {
-			connections.Add(1)
+	connections, foreign = new(atomic.Int64), new(atomic.Int64)
+	s := &http.Server{Handler: h, ReadHeaderTimeout: time.Minute, ConnState: func(c net.Conn, state http.ConnState) {
+		if state != http.StateNew {
+			return
 		}
+		for _, a := range []net.Addr{c.LocalAddr(), c.RemoteAddr()} {
+			if at, err := netip.ParseAddrPort(a.String()); err != nil || !at.Addr().Unmap().IsLoopback() {
+				foreign.Add(1)
+				break
+			}
+		}
+		connections.Add(1)
 	}}
 	go func() { _ = s.Serve(l) }()
 	t.Cleanup(func() { _ = s.Close() })
 	_, port, _ = net.SplitHostPort(l.Addr().String())
-	return port, connections
+	return port, connections, foreign
 }
 
 // outside returns an address of this computer that is not loopback.
@@ -120,28 +137,52 @@ func TestLoopbackWorks(t *testing.T) {
 func TestLoopbackRefusesOthers(t *testing.T) {
 	const reason = "the target is not on this computer"
 	a := newTiny()
-	port, n := serve(t, a, "0.0.0.0:0")
+	port, n, foreign := serveAndLook(t, a, "0.0.0.0:0")
 	s := a.spec()
 	try := func(host string) {
+		t.Helper()
+		n.Store(0)
 		s.Target = Loopback("http://" + host + ":" + port)
 		wantProblem(t, s, reason)
 		if n.Load() != 0 {
 			t.Errorf("%s: %d connections", host, n.Load())
 		}
 	}
+	stays := func(host string) {
+		t.Helper()
+		n.Store(0)
+		foreign.Store(0)
+		s.Target = Loopback("http://" + host + ":" + port)
+		if wantGreen(t, s); n.Load() == 0 || foreign.Load() != 0 {
+			t.Errorf("%s: %d connections, %d of them not from and to a loopback address", host, n.Load(), foreign.Load())
+		}
+	}
 	try(outside().String())
 	try("[::ffff:" + outside().String() + "]")
-	try("0.0.0.0") // Linux connects this to the computer itself, others may not
-	try("[::]")
+	stays("127.0.0.1")
+	for _, host := range []string{"0.0.0.0", "[::]"} { // any address
+		// On these systems, the net package of Go replaces it by 127.0.0.1 before it connects.
+		if slices.Contains([]string{"aix", "freebsd", "openbsd", "windows"}, runtime.GOOS) {
+			stays(host)
+		} else {
+			try(host) // Linux would connect it to the computer itself
+		}
+	}
 	try("[fe80::1]")
 	nameServer(t, outside())
 	try("notes.example.test")
 
 	// Of two addresses, only the loopback one is used.
 	nameServer(t, outside(), netip.MustParseAddr("127.0.0.1"))
-	s.Target = Loopback("http://notes.example.test:" + port)
-	if wantGreen(t, s); n.Load() == 0 {
-		t.Error("no connection to the loopback address")
+	stays("notes.example.test")
+
+	// The server does see a connection from elsewhere, so that the zero above means something.
+	if c, err := net.DialTimeout("tcp", net.JoinHostPort(outside().String(), port), time.Second); err == nil {
+		_, _ = c.Write([]byte("GET /me HTTP/1.0\r\n\r\n"))
+		_, _ = io.ReadAll(c) // the answer comes after the connection was counted
+		if _ = c.Close(); foreign.Load() == 0 {
+			t.Error("a connection to another address was not noticed")
+		}
 	}
 }
 
@@ -273,6 +314,11 @@ func TestLoopbackLimits(t *testing.T) {
 	s := a.spec()
 	s.Target = Loopback("http://" + l.Addr().String())
 	wantProblem(t, s, "nothing listens on the address of the target")
+	// The same from Windows, on every system.
+	windows := &net.OpError{Op: "dial", Err: os.NewSyscallError("connectex", refusedOnWindows)}
+	if got := networkProblem(windows); got.title != "nothing listens on the address of the target" || !got.global {
+		t.Errorf("on Windows: %+v", got)
+	}
 }
 
 // demanding answers only over HTTPS and only for one host.

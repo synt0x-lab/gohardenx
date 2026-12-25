@@ -156,3 +156,76 @@ func jsonText(s string) string {
 	b, _ := json.Marshal(s) // a string cannot fail
 	return string(b[1 : len(b)-1])
 }
+
+// jsonField is a field at the top of a JSON object, and where its value stands in Data.
+type jsonField struct {
+	name       string
+	start, end int
+}
+
+// fields returns the fields at the top of a JSON object, also before its keys are filled.
+func (b Body) fields() []jsonField {
+	if !b.isObject() {
+		return nil
+	}
+	data := b.withoutKeys()
+	d := json.NewDecoder(strings.NewReader(data))
+	_, _ = d.Token() // isObject has read all of it
+	var out []jsonField
+	for d.More() {
+		t, _ := d.Token()
+		name, _ := t.(string)
+		var value json.RawMessage
+		if d.Decode(&value) != nil {
+			return out
+		}
+		end := int(d.InputOffset())
+		out = append(out, jsonField{name, end - len(value), end})
+	}
+	return out
+}
+
+// isObject reports whether the body is a JSON object, once its keys are filled.
+func (b Body) isObject() bool {
+	if b.kind() != jsonBody {
+		return false
+	}
+	var object map[string]json.RawMessage
+	return json.Unmarshal([]byte(b.withoutKeys()), &object) == nil && object != nil
+}
+
+// withoutKeys puts a number of the same length in the place of each key, so that Data can be
+// read as JSON, and everything stays where it is.
+func (b Body) withoutKeys() string {
+	out, _ := b.replace(func(name string, _ bool) (string, *problem) { return strings.Repeat("1", len(name)+2), nil })
+	return out
+}
+
+// withTexts sets fields at the top of a JSON object. One that is there gets the new value.
+func (b Body) withTexts(names []string, value func(i int) string) Body {
+	there, added := b.fields(), ""
+	texts := map[int]string{}
+	for i, name := range names {
+		text, _ := json.Marshal(value(i))
+		found := false
+		for k, f := range there {
+			if strings.EqualFold(f.name, name) { // encoding/json does not look at the case either
+				texts[k], found = string(text), true
+			}
+		}
+		if !found {
+			field, _ := json.Marshal(name)
+			added += string(field) + ":" + string(text) + ","
+		}
+	}
+	for k, f := range slices.Backward(there) {
+		if text, ok := texts[k]; ok {
+			b.Data = b.Data[:f.start] + text + b.Data[f.end:]
+		}
+	}
+	if len(there) == 0 {
+		added = strings.TrimSuffix(added, ",")
+	}
+	b.Data = "{" + added + strings.TrimSpace(b.Data)[1:]
+	return b
+}

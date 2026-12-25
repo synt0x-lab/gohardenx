@@ -3,12 +3,11 @@
 package gobreakx
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
-	"os"
-	"reflect"
+	"maps"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +15,7 @@ import (
 	"github.com/synt0x-lab/gohardenx/attack"
 )
 
-var write = flag.Bool("write", false, "store the result instead of comparing with the stored one")
+var write = flag.Bool("write", false, "store the result if its file is not there yet; one that is there is never replaced")
 
 // recorder keeps the report of attack.Run. A finding is a result here, not a failure.
 type recorder struct {
@@ -27,25 +26,6 @@ type recorder struct {
 func (r *recorder) Helper()                      {}
 func (r *recorder) Log(args ...any)              { r.text += fmt.Sprint(args...) }
 func (r *recorder) Errorf(f string, args ...any) { r.text += fmt.Sprintf(f, args...) }
-
-type measurement struct {
-	About     string            `json:"about"`
-	Date      string            `json:"date"`
-	Gohardenx string            `json:"gohardenx"`
-	Source    string            `json:"gohardenx_source_sha256"`
-	Gobreakx  string            `json:"gobreakx"`
-	Images    map[string]string `json:"images"`
-	Database  string            `json:"database"`
-	Go        string            `json:"go"`
-	Seconds   map[string]int    `json:"seconds"`
-	Summary   map[string]string `json:"summary"`
-	Counts    map[string]int    `json:"counts"`
-	Cases     []outcome         `json:"cases"`
-	// Secure lists everything that the secure image was reported for. Whether that is a
-	// false alarm is for a person to say: see README.md.
-	Secure     []finding `json:"secure_image"`
-	Unexpected []finding `json:"vulnerable_image_without_a_case"`
-}
 
 func TestMeasure(t *testing.T) {
 	m := measurement{
@@ -61,6 +41,9 @@ func TestMeasure(t *testing.T) {
 			t.Run(variant, func(t *testing.T) {
 				t.Parallel()
 				spec := newSpec(t, start(t, images[variant]), routesOf(t, variant))
+				if err := nothingAccepted(spec); err != nil {
+					t.Fatal(err)
+				}
 				began, r := time.Now(), &recorder{TB: t}
 				attack.Run(r, spec)
 				texts[i], seconds[i] = strings.TrimSpace(r.text), int(time.Since(began).Seconds())
@@ -76,38 +59,26 @@ func TestMeasure(t *testing.T) {
 		m.Seconds[variant] = seconds[i]
 		m.Summary[variant], _, _ = strings.Cut(strings.TrimPrefix(texts[i], "gohardenx: "), "\n")
 	}
-	cases := expectations(t)
-	m.Cases = judge(cases, reports["vulnerable"], reports["secure"])
+	expected := expectedNewer(t)
+	fresh := map[string][]finding{}
+	for _, variant := range variants {
+		reports[variant], fresh[variant] = apart(expected, reports[variant])
+	}
+	cases, traps := expectations(t), trapsOf(t)
+	m.Cases = judge(cases, traps, slices.Collect(maps.Keys(rules())), reports["vulnerable"], reports["secure"])
 	m.Secure = reports["secure"]
 	m.Unexpected = unexpected(cases, reports["vulnerable"], reports["secure"])
-	for _, o := range m.Cases {
-		m.Counts[o.Outcome]++
-		if o.Outcome != "out of scope" && !o.Trap {
-			t.Logf("%-12s expected %-7s %-7s %v %s", o.ID, o.Expected+",", o.Outcome, o.Attacks, o.Signal)
-		}
+	for _, variant := range variants {
+		m.Beside = append(m.Beside, besideTraps(traps, variant, reports[variant])...)
 	}
-
-	if *write {
-		b, err := json.MarshalIndent(m, "", "  ")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(resultFile, append(b, '\n'), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
+	m.finish(t, resultFile, *write && absent(resultFile))
+	known, _ := knownAttacks(t)
+	n := newerMeasurement{
+		About: "What the attacks that are new in v0.2 find in gobreakx, compared with expected-0.2.json. " + m.About,
+		Date:  m.Date, Gohardenx: m.Gohardenx, Source: m.Source, Gobreakx: m.Gobreakx, Images: m.Images, Go: m.Go, Seconds: m.Seconds, Summary: m.Summary,
+		Attacks: judgeNewer(expected, known, fresh["vulnerable"], fresh["secure"]), Secure: fresh["secure"],
 	}
-	b, err := os.ReadFile(resultFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stored measurement
-	if err := json.Unmarshal(b, &stored); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(m.Cases, stored.Cases) || !reflect.DeepEqual(m.Secure, stored.Secure) || !reflect.DeepEqual(m.Unexpected, stored.Unexpected) {
-		t.Errorf("the result is not the one in %s; look at the difference, then store it with -write", resultFile)
-	}
+	n.finish(t, newerFile, *write && absent(newerFile), traps, fresh["vulnerable"])
 }
 
 // sourceHash names the state of gohardenx as long as it has no version.

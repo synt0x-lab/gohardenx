@@ -20,6 +20,8 @@ type watch struct {
 	gone    bool     // the marker is no longer there
 	idles   []*watch // the control rounds, if there were any
 	expired bool     // the login of the reader ended; after comes from a new one
+
+	deltaOnce, sortedOnce []string // the results of delta and sorted, which are asked for often
 }
 
 func (r *runner) readerOf(kind, owner string) string {
@@ -92,7 +94,7 @@ func (r *runner) lookAgain(w *watch, kind string, params Params, marker string) 
 		}
 		w.gone, w.expired = !res.shows(marker, params), true
 	}
-	w.after = res
+	w.after, w.deltaOnce, w.sortedOnce = res, nil, nil
 	if changed(w.delta()) {
 		clear(r.alive) // a GET can write too
 	}
@@ -101,6 +103,13 @@ func (r *runner) lookAgain(w *watch, kind string, params Params, marker string) 
 
 // delta says, piece by piece, what changed between the two looks.
 func (w *watch) delta() []string {
+	if w.deltaOnce == nil {
+		w.deltaOnce = w.findDelta()
+	}
+	return w.deltaOnce
+}
+
+func (w *watch) findDelta() []string {
 	a, b := rawPieces(outcome{exchange: w.before}), rawPieces(outcome{exchange: w.after})
 	if len(a) != len(b) {
 		return []string{"longer or shorter"}
@@ -111,6 +120,21 @@ func (w *watch) delta() []string {
 	}
 	return out
 }
+
+// sorted says whether the two looks have other pieces, in whatever order. A list that comes from a
+// map of Go has another order each time, and then a real change is never at the same place.
+func (w *watch) sorted() []string {
+	if w.sortedOnce == nil {
+		a, b := rawPieces(outcome{exchange: w.before}), rawPieces(outcome{exchange: w.after})
+		slices.Sort(a)
+		slices.Sort(b)
+		w.sortedOnce = []string{strconv.FormatBool(!slices.Equal(a, b))}
+	}
+	return w.sortedOnce
+}
+
+// onlyOrder reports whether the same pieces came in another order.
+func (w *watch) onlyOrder() bool { return changed(w.delta()) && !changed(w.sorted()) }
 
 func (w *watch) markerAt() int {
 	return slices.IndexFunc(rawPieces(outcome{exchange: w.before}), func(p string) bool { return strings.Contains(p, w.marker) })
@@ -139,7 +163,7 @@ func (r *runner) attempt(pl plan, c cell) outcome {
 	watched := pl.primary != "" && r.spec.Objects[pl.primary].Read != ""
 	if !watched || c.allowed && !pl.pattern.writes() {
 		out := r.request(pl, c, nil, nil)
-		if !watched || out.problem != nil || out.same || out.status >= 400 || out.proof(false) {
+		if !watched || out.problem != nil || out.same || out.untried || out.status >= 400 || out.proof(false) {
 			return out
 		}
 		// An allowed read without a proof. Perhaps it changes something.
@@ -147,7 +171,7 @@ func (r *runner) attempt(pl plan, c cell) outcome {
 	w := &watch{}
 	out := r.request(pl, c, nil, w)
 	out.seen = w
-	if out.problem != nil || out.same || c.allowed && out.status >= 400 {
+	if out.problem != nil || out.same || out.untried || c.allowed && out.status >= 400 {
 		return out
 	}
 	switch {
@@ -184,9 +208,9 @@ func (w *watch) changedForSure(out outcome) bool {
 // again. So before the change in first is put down to a clock, the same place
 // must have changed without an attack too.
 func (r *runner) confirmChange(pl plan, c cell, first *watch) (bool, *problem) {
-	var fine, coarse, near [2][][]string // attacked, idle
+	var fine, coarse, near, sorted [2][][]string // attacked, idle
 	var idle []*watch
-	for round := 1; round <= 6; round++ {
+	for round := 1; round <= surely; round++ {
 		for i := range 2 {
 			// The order alternates, so that nothing with a period of two fits.
 			side := (i + round + 1) % 2
@@ -211,33 +235,73 @@ func (r *runner) confirmChange(pl plan, c cell, first *watch) (bool, *problem) {
 			fine[side] = append(fine[side], d)
 			near[side] = append(near[side], w.near(d))
 			coarse[side] = append(coarse[side], []string{strconv.FormatBool(changed(d))})
+			sorted[side] = append(sorted[side], w.sorted())
 		}
 		if round%2 != 0 {
 			continue
 		}
-		all, parts := compare(coarse[0], coarse[1]), compare(fine[0], fine[1])
+		all, parts, bag := compare(coarse[0], coarse[1]), compare(fine[0], fine[1]), compare(sorted[0], sorted[1])
 		// The pieces of a growing list cannot be paired over the rounds. That
 		// does not matter if it never changes by itself.
 		still := all == alike && coarse[0][0][0] == "false" && !varies(coarse[0], 0)
-		if still || parts == alike {
+		// Nor does it matter in a list in random order, if nothing but its order ever changes. An
+		// attack that sorts a list changes it more often than it changes by itself, and a few
+		// rounds are not enough to tell.
+		moved := [2]int{}
+		for i, side := range coarse {
+			for _, d := range side {
+				if d[0] == "true" {
+					moved[i]++
+				}
+			}
+		}
+		shuffled := bag == alike && sorted[0][0][0] == "false" && !varies(sorted[0], 0) &&
+			round >= 8 && moved[1] > 0 && moved[0]-moved[1] <= 3
+		if still || shuffled || parts == alike && bag == alike {
 			if c.allowed || explains(idle, first) || r.changesByItself(pl, first) {
 				return false, nil
 			}
 			return false, &problem{title: "the object changed after the first attack, but not when it was repeated",
 				reason: "the attack may work once per account, such as sharing or following; check what the route does before it refuses"}
 		}
-		if round >= 4 && (all == different || parts == different || compare(near[0], near[1]) == different) {
-			return true, nil
-		}
+	}
+	if onlyAttacked(coarse[0], coarse[1]) || onlyAttacked(fine[0], fine[1]) || onlyAttacked(near[0], near[1]) || onlyAttacked(sorted[0], sorted[1]) {
+		return true, nil
 	}
 	return false, &problem{title: "cannot tell whether the attack changed the object",
-		reason: "what Read shows also changes without an attack"}
+		reason: "what Read shows also changes without an attack; choose a Read that shows only this object, or give a list a fixed order"}
+}
+
+// onlyAttacked reports whether something changed in every attacked round and in no idle one. The
+// opposite is no evidence: an attack does not stop a page from changing.
+func onlyAttacked(attacked, idle [][]string) bool {
+	n, ok := sameLen(attacked)
+	m, same := sameLen(idle)
+	if !ok || !same {
+		return false
+	}
+	if n != m {
+		return attacked[0][0] == "longer or shorter"
+	}
+	for i := range n {
+		if !varies(attacked, i) && !varies(idle, i) && attacked[0][i] != "false" && idle[0][i] == "false" {
+			return true
+		}
+	}
+	return false
 }
 
 // explains reports whether every piece that changed in first also changed in
 // one of the others. The others may show more objects, if Read is a list, so a
 // piece is found by its distance from the start, the end or the marker.
 func explains(others []*watch, first *watch) bool {
+	// The objects of the first look may have left a list that shows only the newest ones.
+	if first.onlyOrder() && slices.ContainsFunc(others, (*watch).onlyOrder) {
+		return true
+	}
+	if !first.onlyOrder() && !slices.ContainsFunc(others, func(w *watch) bool { return changed(w.sorted()) }) {
+		return false // something else is there, and the order alone does not explain it
+	}
 	delta := first.delta()
 	if len(delta) == 1 {
 		return slices.ContainsFunc(others, func(w *watch) bool { return len(w.delta()) == 1 && changed(w.delta()) })

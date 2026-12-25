@@ -194,6 +194,13 @@ func TestEveryAttackSucceeds(t *testing.T) {
 		cookieSecure:   without("Set-Cookie", "session=x; HttpOnly; SameSite=Lax"),
 		routeNoRule:    noRule,
 		methodNoRule:   methods,
+		foreignRead:    around("PUT", crossOrigin(anyOrigin, "GET", true)),
+		foreignWrite:   around("PUT", onlyAsked),
+		openRedirect:   pageFor(access.SignedIn, "PUT", going(func(string) bool { return true }), plain),
+		storedPublic:   pageFor(access.Public, "PUT", greeting, plain),
+		otherMethod:    overriding{names: inHeader("X-HTTP-Method-Override"), from: "POST"}.spec(),
+		extraField:     profile{take: everyField}.spec(),
+		unlimitedBody:  taking(JSON(map[string]string{"a": "b"}), readJSON(0)),
 	}
 	for _, e := range catalog {
 		spec, ok := faulty[e.ID]

@@ -81,6 +81,7 @@ type seenCookie struct {
 	seenAnswer
 	name                       string
 	httpOnly, secure, sameSite bool
+	none                       bool // SameSite=None
 }
 
 type answers struct {
@@ -144,8 +145,7 @@ func (r *runner) observe(s session, p pattern, params Params, out exchange) {
 			}
 		}
 		if strings.Contains(body, s.actor.Sees) || anyMarker.MatchString(body) && !r.isPublic(p) {
-			stored := !strings.Contains(strings.ToLower(strings.Join(out.header.Values("Cache-Control"), ",")), "no-store")
-			a.count(NoStore, !stored, route, out.status)
+			a.count(NoStore, noStore(out.header), route, out.status)
 		}
 	}
 	for _, c := range (&http.Response{Header: out.header}).Cookies() {
@@ -153,7 +153,7 @@ func (r *runner) observe(s session, p pattern, params Params, out exchange) {
 			continue // it takes the cookie away
 		}
 		a.cookies = append(a.cookies, seenCookie{seenAnswer{route, out.status}, c.Name, c.HttpOnly, c.Secure,
-			c.SameSite == http.SameSiteLaxMode || c.SameSite == http.SameSiteStrictMode})
+			c.SameSite == http.SameSiteLaxMode || c.SameSite == http.SameSiteStrictMode, c.SameSite == http.SameSiteNoneMode})
 	}
 }
 
@@ -231,7 +231,7 @@ func (r *runner) judgeAnswers() {
 		}
 		if why := r.spec.skipReason(name); why != "" {
 			note(&r.report.skipped, name+": "+why)
-			if len(t.good) > 0 && len(t.bad) == 0 {
+			if public := r.answers.checks[publicPages]; len(t.good) > 0 && len(t.bad) == 0 && (name != NoStore || public == nil || len(public.bad) == 0) {
 				note(&r.report.skippedGood, name)
 			}
 			return
@@ -248,6 +248,7 @@ func (r *runner) judgeAnswers() {
 	}
 	judge(NoStore, storedAnswer,
 		"it shows the text in Sees or the marker of an object, and Cache-Control has no no-store")
+	r.judgePublicPages()
 
 	why := r.spec.skipReason(Cookies)
 	if why != "" {

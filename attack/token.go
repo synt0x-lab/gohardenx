@@ -236,7 +236,9 @@ func (r *runner) likeVisitor(pl plan, page, name string) bool {
 		return false
 	}
 	var answers [2][]outcome // of the actor, of the visitor
-	for round := 1; round <= 6; round++ {
+	// A text of the page that is chosen by chance may stay the same on one side only. That
+	// counts as a difference here, so it takes more rounds to rule it out.
+	for round := 1; round <= 2*surely; round++ {
 		for i := range 2 {
 			side, as := (i+round)%2, s // in turn, as in sameAsMissing
 			if side == 1 {
@@ -248,10 +250,8 @@ func (r *runner) likeVisitor(pl plan, page, name string) bool {
 			}
 			answers[side] = append(answers[side], outcome{exchange: res, path: decode(p.fill(values)), params: values})
 		}
-		if round%2 == 0 {
-			if result := compareAnswers(answers[0], answers[1]); result != unclear {
-				return result == alike
-			}
+		if round%2 == 0 && compareAnswers(answers[0], answers[1]) == alike {
+			return true
 		}
 	}
 	return false

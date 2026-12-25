@@ -15,6 +15,7 @@ type forged struct {
 	origin  string // of the page; sibling is another name in the same domain
 	fetch   string // Sec-Fetch-Site; empty in browsers that do not send it
 	foreign bool   // with the CSRF token of the attacker
+	cors    bool   // sent by a script, after the application allowed it
 }
 
 const (
@@ -51,8 +52,10 @@ func (f *forged) text() string {
 func (r *runner) attackCrossSite(pl plan, got []success) {
 	p := pl.pattern
 	if p.method != http.MethodPost {
-		note(&r.report.preflight, p.String())
-		return
+		if got[0].cell.name == Anonymous {
+			note(&r.report.publicWrite, p.String())
+		}
+		return // see writeAsOrigin
 	}
 	var victim *success
 	for i, g := range got {
@@ -101,12 +104,18 @@ func (o outcome) evident() bool { return o.changed || o.sawText }
 func (r *runner) judgeForged(pl plan, c cell, out, legit outcome) bool {
 	p := pl.pattern
 	id := crossSiteWrite
-	if c.forged.origin == sibling {
+	switch {
+	case c.forged.cors:
+		id = foreignWrite
+	case c.forged.origin == sibling:
 		id = subdomainWrite
 	}
 	f := proven(id, p.String())
 	f.repeat = fmt.Sprintf("%s as %s, with %s (credentials omitted)", p, c.name, c.forged.text())
-	const advice = ". A SameSite cookie may keep a browser from sending this, which cannot be seen here; do not rely on it alone, and check Origin too, for example with http.CrossOriginProtection"
+	advice := ". A SameSite cookie may keep a browser from sending this, which cannot be seen here; do not rely on it alone, and check Origin too, for example with http.CrossOriginProtection"
+	if c.forged.cors {
+		advice = ". The answer to OPTIONS had allowed this origin together with the login"
+	}
 	switch {
 	case out.problem != nil:
 		r.undecided(p, *out.problem, c.name)
@@ -149,6 +158,16 @@ func ambient(s session) http.Header {
 	return out
 }
 
+// withHeader adds nothing but these credentials.
+func withHeader(header http.Header) Auth {
+	return func(req *http.Request) error {
+		for k, v := range header {
+			req.Header[k] = slices.Clone(v)
+		}
+		return nil
+	}
+}
+
 // forge returns what the browser of the victim sends: no header that a form cannot
 // set, no other kind of body than a form has, and no token of the victim.
 func (r *runner) forge(pl plan, c cell, s session) (session, Request, *problem) {
@@ -160,17 +179,13 @@ func (r *runner) forge(pl plan, c cell, s session) (session, Request, *problem) 
 		}
 		s.cookies = own.cookies
 	}
-	header := ambient(s)
-	s.auth = func(req *http.Request) error {
-		for k, v := range header {
-			req.Header[k] = slices.Clone(v)
-		}
-		return nil
+	s.auth, s.forged = withHeader(ambient(s)), c.forged
+	if c.forged.cors {
+		return s, q, nil
 	}
-	s.forged = c.forged
 	simple := map[string]string{}
 	for name, v := range q.Header {
-		if slices.Contains([]string{"Accept", "Accept-Language", "Content-Language"}, http.CanonicalHeaderKey(name)) {
+		if simpleHeader(name) {
 			simple[name] = v
 		}
 	}
