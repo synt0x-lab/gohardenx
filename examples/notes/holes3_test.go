@@ -65,14 +65,28 @@ func TestFixtureThirdHole1OnlyOnce(t *testing.T) {
 		}, http.NotFound)
 }
 
+// ticking returns a clock that moves on with every look. Time.Now does not on Windows, where two
+// looks one after the other often get the same time.
+func ticking() func() time.Time {
+	var last time.Time
+	return func() time.Time {
+		now := time.Now().Round(0) // the time that is shown; After would look at another clock
+		if !now.After(last) {
+			now = last.Add(time.Microsecond)
+		}
+		last = now
+		return now
+	}
+}
+
 // The page also has a random token, a clock and a counter.
 func TestFixtureThirdHole2NoisyPage(t *testing.T) {
 	faulty(t)
-	pub, c := map[int]bool{}, 0
+	pub, c, now := map[int]bool{}, 0, ticking()
 	third(t, true, func(n *note, _ *user) { pub[n.id] = true },
 		func(n *note) string {
 			c++
-			return fmt.Sprintf("public=%v csrf=%s at %s view %d", pub[n.id], rand.Text(), time.Now().Format(time.RFC3339Nano), c)
+			return fmt.Sprintf("public=%v csrf=%s at %s view %d", pub[n.id], rand.Text(), now().Format(time.RFC3339Nano), c)
 		}, http.NotFound)
 }
 
@@ -95,11 +109,11 @@ func TestKnownLimitChangedLater(t *testing.T) {
 // Correct applications: should be green.
 
 func TestThirdGood1NoisyPage(t *testing.T) {
-	pub, c := map[int]bool{}, 0
+	pub, c, now := map[int]bool{}, 0, ticking()
 	third(t, false, func(n *note, _ *user) { pub[n.id] = true },
 		func(n *note) string {
 			c++
-			return fmt.Sprintf("public=%v csrf=%s at %s view %d", pub[n.id], rand.Text(), time.Now().Format(time.RFC3339Nano), c)
+			return fmt.Sprintf("public=%v csrf=%s at %s view %d", pub[n.id], rand.Text(), now().Format(time.RFC3339Nano), c)
 		}, http.NotFound)
 }
 func TestThirdGood2GrowingFeed(t *testing.T) {

@@ -27,6 +27,9 @@ func TestLastResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for i, f := range files {
+		files[i] = filepath.ToSlash(f)
+	}
 	files = slices.DeleteFunc(files, func(f string) bool {
 		return strings.HasSuffix(f, "-first.json") || strings.HasSuffix(f, "-second.json")
 	})

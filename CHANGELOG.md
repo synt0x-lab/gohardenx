@@ -88,8 +88,9 @@ For your tests:
   rare cases, a test of v0.1.0 was green although an attack was not really tried.
 - v0.1.0 opened a public page only as a visitor. It did not notice a public page that shows personal
   data to somebody who is signed in, and may be stored. That is `GHX-CACHE-02` now.
-- With `attack.Loopback` on Windows, the report did not say that nothing listens on the address. We
-  found this by reading the code, and have not run gohardenx on Windows yet.
+- With `attack.Loopback` on Windows, the report did not say that nothing listens on the address. The
+  tests of the core now also run on Windows and macOS in CI, for information only. Those of the adapters
+  run on Linux only.
 
 ### Measured
 

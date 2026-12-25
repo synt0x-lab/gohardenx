@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the tests of one module, or of all, with the race detector and in random order.
+# Runs the tests of one module, or of all, with the race detector and in random order. A slow
+# computer needs more than the ten minutes that go test allows a package.
 #
 #   tools/test.sh [directory]
 set -euo pipefail
@@ -12,4 +13,4 @@ if [[ $# -eq 0 ]]; then
 fi
 echo "== $1"
 cd "$1"
-go test -race -shuffle=on -count=1 ./...
+go test -race -shuffle=on -count=1 -timeout=20m ./...

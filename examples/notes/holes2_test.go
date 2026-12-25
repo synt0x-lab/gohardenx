@@ -135,9 +135,10 @@ func okApp(t *testing.T, miss func(w http.ResponseWriter)) {
 
 // The following applications are correct: they should be green.
 func TestGood1RequestIDAndTime(t *testing.T) {
+	now := ticking()
 	okApp(t, func(w http.ResponseWriter) {
 		w.WriteHeader(http.StatusNotFound)
-		_, _ = fmt.Fprintf(w, `{"error":"not_found","request_id":"%s","time":"%s"}`, rand.Text(), time.Now().Format(time.RFC3339Nano))
+		_, _ = fmt.Fprintf(w, `{"error":"not_found","request_id":"%s","time":"%s"}`, rand.Text(), now().Format(time.RFC3339Nano))
 	})
 }
 func TestGood2Counter(t *testing.T) {

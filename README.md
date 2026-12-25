@@ -296,6 +296,8 @@ gets worse from one version to the next. It does not show what it finds in your 
 - It cannot see data that turns into other data later. The [Fiber page](docs/frameworks.md#fiber-in-memory-or-over-the-network)
   has an example that it did not notice.
 - Text that is chosen by chance, or that changes every millisecond, can make a result INCONCLUSIVE.
+  An example is a page that shows the exact time with fractions of a second. This can happen more often on
+  Windows.
 - It creates and changes objects, and it signs users out. **Use a test database, never the
   real one.** gohardenx cannot tell which one your handler uses.
 - Until version 1.0, the API can change between versions. [CHANGELOG.md](CHANGELOG.md) says how.
