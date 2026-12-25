@@ -101,9 +101,18 @@ func TestFixtureThirdHole3Votes(t *testing.T) {
 // The object is changed only a moment later, by a worker. This is a known limit:
 // the hole is there, and the run is green. See the documentation.
 func TestKnownLimitChangedLater(t *testing.T) {
-	q := map[int]time.Time{}
-	third(t, true, func(n *note, _ *user) { q[n.id] = time.Now().Add(20 * time.Millisecond) },
-		func(n *note) string { at, ok := q[n.id]; return fmt.Sprintf("public=%v", ok && time.Now().After(at)) }, http.NotFound)
+	pub, foreign := map[int]bool{}, []int{}
+	third(t, true, func(n *note, u *user) {
+		if n.owner != u.id {
+			foreign = append(foreign, n.id)
+		}
+	}, func(n *note) string { return fmt.Sprintf("public=%v", pub[n.id]) }, http.NotFound)
+	for _, id := range foreign { // the worker, which is so late here that the clock does not matter
+		pub[id] = true
+	}
+	if len(pub) == 0 {
+		t.Error("the hole is not there, so this shows no limit")
+	}
 }
 
 // Correct applications: should be green.
