@@ -242,6 +242,28 @@ known limits**.
 An application that already runs on your own computer can be attacked with
 `attack.Loopback("http://127.0.0.1:8080")`. Other computers are refused.
 
+## Two real applications
+
+The example in [examples/start](examples/start) is small on purpose. These two tests are for complete
+applications, and each run uses a real MySQL database:
+
+- **[TriageX](https://github.com/synt0x-lab/triagex)** collects the findings of security scanners.
+  [Its test](https://github.com/synt0x-lab/triagex/blob/main/internal/httpapi/attacks_integration_test.go)
+  gets the routes from chi with the adapter, and has users with different roles in two teams. It takes
+  a defence out with a handler around the router, a setting of the router, or a service that it replaces.
+- **[Pentmax](https://github.com/synt0x-lab/pentmax)** manages penetration tests.
+  [Its test](https://github.com/synt0x-lab/pentmax/blob/main/internal/server/hardenx_integration_test.go)
+  signs in with sessions, with API tokens, and with logins that still miss the second factor. It takes a
+  defence out by changing the policy of a route, or an SQL query on its way to the database. With
+  `attack.Trace`, it checks that an attack reached the changed query.
+
+Both take a defence out only in test code. Parts of each test are in other files of the same folder,
+such as the queries that Pentmax changes. Both attack only a part of the routes, and `Spec.LeftOut`
+gives the reason for each of the others.
+
+**The same authors wrote gohardenx and both applications.** So these tests show what a finished test
+can look like. They do not show how much gohardenx finds, or that the applications are secure.
+
 ## Accept a finding for some time
 
 ```go
