@@ -8,6 +8,8 @@ Each adapter has a version of its own. Its changes are listed here too, under it
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
 ### Read this before you update from v0.2.0
 
 **A test that was green can fail now, although your application did not change.** Your tests need no change to
