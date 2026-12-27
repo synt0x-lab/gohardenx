@@ -37,7 +37,7 @@ var headerChecks = []headerCheck{
 	{"Content-Security-Policy", scriptPolicy,
 		"it has neither script-src nor default-src, so nothing limits an injected script", true,
 		func(p policies) bool {
-			return p.scripts || directive(p.header, "script-src") != nil || directive(p.header, "default-src") != nil
+			return slices.ContainsFunc(p.each(), limitsScripts)
 		}},
 	{"Referrer-Policy", referrerPolicy,
 		"it is missing, unknown or unsafe-url, so addresses may reach other sites", true, policies.hidesAddresses},
@@ -121,7 +121,8 @@ func storable(status int, h http.Header) bool {
 
 var anyMarker = regexp.MustCompile(`ghx[0-9a-f]{24}`)
 
-// observe looks at every answer that the application gives.
+// observe looks at every answer that the application gives. If the request was coded, storedWithCode
+// looks for personal data: whoever knows the code may read the object.
 func (r *runner) observe(s session, p pattern, params Params, out exchange) {
 	route, a := p.String(), &r.answers
 	if out.body != "" {
@@ -136,8 +137,11 @@ func (r *runner) observe(s session, p pattern, params Params, out exchange) {
 				a.count(c.name, c.good(page), route, out.status)
 			}
 		}
+		if html && page.allowsInline() && r.spec.skipReason("Content-Security-Policy") == "" {
+			note(&r.report.inlineScripts, route)
+		}
 	}
-	if s.actor != nil && p.method == http.MethodGet && storable(out.status, out.header) {
+	if s.actor != nil && !s.coded && p.method == http.MethodGet && storable(out.status, out.header) {
 		body := out.body
 		for _, v := range params { // the page may repeat the address
 			if anyMarker.MatchString(v) || out.status >= 300 && strings.Contains(v, s.actor.Sees) {
@@ -148,13 +152,20 @@ func (r *runner) observe(s session, p pattern, params Params, out exchange) {
 			a.count(NoStore, noStore(out.header), route, out.status)
 		}
 	}
-	for _, c := range (&http.Response{Header: out.header}).Cookies() {
+	a.cookies = append(a.cookies, cookiesSetBy(route, out)...)
+}
+
+// cookiesSetBy returns the cookies that an answer gives, and not those that it takes away.
+func cookiesSetBy(route string, out exchange) []seenCookie {
+	var all []seenCookie
+	for _, c := range cookiesOf(out) {
 		if c.MaxAge < 0 || c.MaxAge == 0 && !c.Expires.IsZero() && c.Expires.Before(time.Now()) || c.Value == "" {
-			continue // it takes the cookie away
+			continue
 		}
-		a.cookies = append(a.cookies, seenCookie{seenAnswer{route, out.status}, c.Name, c.HttpOnly, c.Secure,
+		all = append(all, seenCookie{seenAnswer{route, out.status}, c.Name, c.HttpOnly, c.Secure,
 			c.SameSite == http.SameSiteLaxMode || c.SameSite == http.SameSiteStrictMode, c.SameSite == http.SameSiteNoneMode})
 	}
+	return all
 }
 
 // findSessionCookies sends LoginCheck without each cookie, and with nothing but
@@ -249,7 +260,11 @@ func (r *runner) judgeAnswers() {
 	judge(NoStore, storedAnswer,
 		"it shows the text in Sees or the marker of an object, and Cache-Control has no no-store")
 	r.judgePublicPages()
+}
 
+// judgeCookies reports what is wrong with the session cookies. It comes after the attacks on logins,
+// because the login form may be left out for all others.
+func (r *runner) judgeCookies() {
 	why := r.spec.skipReason(Cookies)
 	if why != "" {
 		note(&r.report.skipped, Cookies+": "+why)
@@ -260,7 +275,7 @@ func (r *runner) judgeAnswers() {
 			continue
 		}
 		seen[c.name] = true
-		check := func(ok bool, id, evidence string) {
+		check := func(ok bool, id, evidence string, how ...string) {
 			if ok {
 				r.report.good[id] = append(r.report.good[id], c.seenAnswer)
 				return
@@ -268,12 +283,17 @@ func (r *runner) judgeAnswers() {
 			flawless = false
 			if why == "" {
 				f := proven(id, c.route)
-				f.perRoute, f.evidence = true, evidence
+				f.perRoute, f.evidence = true, "this is the cookie "+c.name+"; "+evidence
+				f.what = append([]string{"the cookie " + c.name}, how...)
 				r.report.add(f, "", "", c.status)
 			}
 		}
 		check(c.httpOnly, cookieScript, "an injected script can read it")
-		check(c.sameSite, cookieSameSite, "it is missing or None, so a browser may send the cookie with requests from other sites")
+		if c.none {
+			check(false, cookieSameSite, "it is None, so a browser sends it with requests from any site, unless it blocks third-party cookies", fromAnyway)
+		} else {
+			check(c.sameSite, cookieSameSite, "it is missing or unknown, so some browsers send it with requests from other sites", noSameSite)
+		}
 		if scheme, _ := r.spec.Target.origin(pattern{}); c.secure || scheme == "https" {
 			check(c.secure, cookieSecure, "a browser also sends it without encryption")
 		} else if why == "" {

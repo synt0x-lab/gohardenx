@@ -118,6 +118,7 @@ func (r *runner) attackExtra(pl plan, got []success, e Extra) {
 		case with.after.contains(e.Shows):
 			f := proven(extraField, p.String())
 			f.evidence = "after the request with the field " + field + ", " + oneLine(e.Read) + " shows the text in Shows, and not after the same request without it"
+			f.what = []string{"the field " + field}
 			f.repeat = p.String() + " as " + c.name + ", with " + field + " in the body, and then " + oneLine(e.Read) + " (credentials omitted)"
 			r.report.add(f, c.name, "", with.answer.status)
 		case cannotJudge(with.answer.status):
@@ -215,6 +216,9 @@ func (r *runner) passedOn(pl plan, c cell, e Extra, plain, with extraRound, othe
 	if len(sees) > 0 {
 		f := proven(extraField, p.String())
 		f.evidence = "with the field " + field + ", " + read + " shows what the request sent to " + strings.Join(sees, ", ") + ", and never without it"
+		for _, name := range sees {
+			f.what = append(f.what, "the field "+field+", for "+name)
+		}
 		if always {
 			f.evidence += ". The sender no longer sees it"
 		}

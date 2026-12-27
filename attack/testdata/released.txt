@@ -34,3 +34,13 @@ GHX-CACHE-02 a public page with personal data may be stored
 GHX-METHOD-01 a request that names another method gets past a check
 GHX-MASS-01 a request stores a field that the user must not set
 GHX-BODY-01 the application reads more of a body than it should
+
+# v0.3.0
+GHX-SESSION-01 a login works after the logout
+GHX-SESSION-02 the login of a disabled account works
+GHX-SESSION-03 a role that was taken away still works
+GHX-SESSION-04 other logins work after a change that should end them
+GHX-LOGIN-01 the login keeps a session ID that was known before
+GHX-LOGIN-02 the answer tells whether an account exists
+GHX-LINK-01 opens without the right code
+GHX-LINK-02 the code of another object opens it

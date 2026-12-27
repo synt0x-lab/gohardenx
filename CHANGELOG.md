@@ -8,6 +8,120 @@ Each adapter has a version of its own. Its changes are listed here too, under it
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+### Read this before you update from v0.2.0
+
+**A test that was green can fail now, although your application did not change.** Your tests need no change to
+compile.
+
+| What is red | Why | What to do |
+|---|---|---|
+| `GHX-ACCESS-07` under a rule without an owner, such as `access.Roles("admin").On("ticket")` | It is tried there now too. A refused user gets another answer for an object that exists than for one that does not. This needs `Object.Missing`. | Give the same answer to both. If existence is no secret, say so with `RevealsExistence` in the rule. An update of the baseline cannot take this in, because the file knows the ID already. |
+| `ProveRoutes`, for a route without a `Proof` | Every route that is attacked needs one. | Copy the lines from the report. Give a `Proof`, or a reason in `Proof.Unproven`. |
+| `ProveRoutes`, because `Runs` is empty | Code in place of the defence called `Trace.Ran` for the attack that succeeded. | Copy the names from the report. |
+| "the baseline does not say what exactly it accepts" | A file of v0.2.0 has only the ID, the route and the users. That is too little for attacks that can succeed in several ways. | **Look at each line in the report first:** it shows what succeeds now, and that may be more than you accepted. Then update the file. The date stays. |
+| "an exception does not say what exactly it accepts" | For the same reason, such an exception needs `Evidence`. | Look at the finding, and copy the line from the report. |
+| "an exception is not needed", and the finding next to it | The text after `evidence:` changed for `GHX-ACCESS-05`, `GHX-COOKIE-01` to `03`, `GHX-CORS-02`, `GHX-CSRF-01` and `02`, `GHX-METHOD-01` and `GHX-REDIRECT-01`. For `GHX-CORS-01`, it changed if the address of the application is a name with a port, such as `localhost:8080`. | Copy the new line into `Evidence`. |
+| A GET that the baseline accepted, and that also changes the object | The file could not say so, and it is worse than a GET that only shows something. An update cannot take it in. | Repair it, use an Exception, or delete the file and create it again. |
+| A second finding of `GHX-REDIRECT-01` or `GHX-METHOD-01` on a route | v0.2.0 stopped at the first success. Now all parameters and all methods are tried. An update cannot take the second one in. | As above. |
+| A change that cannot be judged (INCONCLUSIVE) | The same place on the page also changes by itself, and gohardenx cannot tell the two apart. Some of these were BROKEN before. | Let `Read` be a page that shows only the object. |
+| An attack that changes something inside a word with a clock | v0.2.0 did not notice it. See "Fixed". | Repair it. |
+
+The attacks that need `Evidence` in an Exception are `GHX-ACCESS-05` and `06`, `GHX-BODY-01`, `GHX-COOKIE-01` to
+`03`, `GHX-CORS-01` and `02`, `GHX-CSRF-01` and `02`, `GHX-LINK-01`, `GHX-LOGIN-01` and `02`, `GHX-MASS-01`,
+`GHX-METHOD-01` and `GHX-REDIRECT-01`. `GHX-ACCESS-01` to `04` and `GHX-LINK-02` need it if the route is not a
+GET, or if a GET changes the object.
+
+**A test that failed can be green now.** v0.2.0 could report an attack that did not succeed. See "Fixed".
+
+A test that reads the text of an error of `Login`, `Auth` or `New` in the report needs a change.
+
+### Added
+
+- **Four attacks on logins that should have ended.** They run only for what you set in the new
+  `Spec.Sessions`; the report lists what is not set.
+  - `GHX-SESSION-01`: a login works after the logout.
+  - `GHX-SESSION-02`: a login works after the account was disabled.
+  - `GHX-SESSION-03`: a page for a role opens after the role was taken away.
+  - `GHX-SESSION-04`: other logins work after a change that should end them, such as a new password.
+
+  They run after all other attacks, and take up to five seconds for each entry. `ProveRoutes` needs a `Proof`
+  or a reason for the routes that they attack, also for `LoginCheck`. The report lists the routes for which it was not
+  tried whether they still open after the role was taken away. Because of these attacks, a baseline needs an
+  update only if you set `Sessions`.
+- **Two attacks on the login form.** Both run only if you ask for them; otherwise the report has a line.
+  - `GHX-LOGIN-01`: the login keeps a session ID that was known before. Set `Session.SignIn`. If no page gives a visitor
+    a session, the report says that this part was not tried. It also says so if the application signs nobody in who
+    sends an ID that was invented. The cookie that this login sets is checked for `HttpOnly`, `Secure` and
+    `SameSite` too.
+  - `GHX-LOGIN-02`: the answer tells whether an account exists. Set `Request.AccountIn`, and `Request.PasswordIn` if the
+    form has a password. It sends up to 12 wrong passwords for the account, and may lock it, so it is the last
+    attack of a run. If the login has a rate limit, raise it in the test. The time of the answers
+    and most headers are not compared. Because of these two attacks, a baseline needs an update only if you set
+    `SignIn` or `AccountIn`.
+- **Secret links.** The new rule `access.Link("draft", "code")` says that whoever sends the code of an object may
+  use the route, signed in or not. The code can be in the path, in `Query` or in `Header`. Nothing changes without such
+  a rule, and a baseline has to be updated only with one.
+  - `GHX-LINK-01`: the route opens without the right code: with none, an empty one, one with a wrong or an invalid character,
+    or one that was cut off.
+  - `GHX-LINK-02`: the route opens with the code of another object.
+  - `GHX-ACCESS-07` is found there too, if the answer to a wrong code tells that the object exists.
+
+  Every try gets a new object, so a code may work only once. No code gets into the report or a file, not even a wrong
+  one. The report lists the wrong codes that could not be tried, such as half of a code with one character, and the pages that open with
+  a code and may be stored by a cache. An object without a code is not tried: always refuse an empty stored code.
+- **Three tools that take a defence out from the outside,** for the build function of `Prove` and `ProveRoutes`. They
+  panic outside a test, and say at the end of the test if they found nothing to take out.
+  - `attack.DropHeaders` removes headers from every answer, also from streams and from answers such as 103.
+  - `attack.ChangeRequests` edits a copy of every request before the application gets it.
+  - `attack.ReplaceQueries` returns a `*sql.DB` that sends another text for each `attack.Query`, and calls
+    `Trace.Ran` with its `Name`. It uses the connections of your pool and gives them back.
+- `Proof.Unproven` says why no proof is needed for some attacked routes. The report always lists them
+  with the reason.
+- `Prove` lists the attacked routes on which the loss of no defence was noticed.
+- The report lists pages whose Content-Security-Policy allows inline scripts with `'unsafe-inline'`. It
+  is no finding. A nonce, a hash or `'strict-dynamic'` makes a browser ignore that word, so such a page is not
+  listed.
+- The report lists routes for which it did not check whether a refused user can tell that an object
+  exists, because `Missing` is not set or does not fit.
+
+### Changed
+
+- An entry of a baseline has a new field `what`, if the attack can succeed in several ways. It says what
+  exactly is accepted, such as `the field newsletter`. The report shows it after `only:`.
+- `GHX-REDIRECT-01` and `GHX-METHOD-01` go on after the first success, so one route can have several findings.
+- The evidence of a finding names the way in which the attack succeeded, and that of a cookie its name. A port in a
+  foreign origin is left out, because a test server has another one in each run.
+- If `Login`, `Auth` or `New` returns an error, the report shows its type and the types of the errors in
+  it. The text is still withheld, except that of `attack.Printable`.
+- For `GET /` without `attack.Tail`, the report says how to attack the start page.
+- The comment of `Spec.LeftOut` advises against a list that is computed.
+
+### Fixed
+
+- **An accepted finding could hide something worse.** In v0.2.0, a baseline knew only the ID of an attack, the route and the users,
+  and an Exception could do without `Evidence`. If a request could store the field `newsletter`, and you accepted
+  that, the test stayed green when it could later also store `admin`. The same happened if somebody
+  could only see an object at first, and could change it later. Now what goes beyond the accepted finding is a new finding,
+  and an update of the file does not take it in.
+- **A correct application could be BROKEN because of a clock.** This happened if a page shows a time
+  with parts of a second, and the clock of the computer moves in steps, as it can on Windows.
+  With some request times, the clock moved on in each round with the attack and in no round without it. The
+  findings were `GHX-CSRF-01`, `GHX-CSRF-02`, `GHX-METHOD-01`, `GHX-ACCESS-04` and `GHX-ACCESS-05`. Now
+  gohardenx watches such a page without an attack, and waits between the rounds. That takes a few seconds
+  at most for each such check.
+- **A test could be green although an attack changed something,** if that stands in one word with a time that
+  changes at every look, as in `10-1700000000123`. Now gohardenx looks at the letters and the digits of such a word
+  one by one. **One limit is left:** if an attack changes such a word only the first time, the test can stay green.
+
+### Measured
+
+gobreakx 0.1.7: `GHX-LOGIN-01`, `GHX-LOGIN-02` and `GHX-LINK-01` each found one case, in the first and in the last
+measurement. We knew these three cases when we designed the attacks, so this shows only that the attacks work. In the
+secure twin, the new attacks found nothing. The older attacks found the same cases as with v0.2.0. [The
+measurement](https://github.com/synt0x-lab/gohardenx/blob/main/measure/gobreakx/README.md) says what it cannot show.
+
 ## [0.2.0] - 2026-12-25
 
 **A test that was green can fail now, although your application did not change.** Your tests need

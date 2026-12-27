@@ -28,6 +28,17 @@ func foreignOrigins(scheme, host string) []string {
 	return out
 }
 
+// withoutPort leaves out the port of the application in an origin that was made from its name. In a test, it
+// is often another one in each run, and the text must stay the same.
+func (r *runner) withoutPort(p pattern, text string) string {
+	_, host := r.spec.Target.origin(p)
+	name := (&url.URL{Host: host}).Host
+	if at := strings.LastIndexByte(name, ':'); at > strings.LastIndexByte(name, ']') {
+		return strings.ReplaceAll(text, "attacker"+name, "attacker"+name[:at])
+	}
+	return text
+}
+
 // opensTo reports whether a browser gives a page of this origin an answer to a request that
 // was sent with the login. A header that is there twice counts as none.
 func opensTo(h http.Header, origin string) bool {
@@ -104,10 +115,11 @@ func (r *runner) readAsOrigin(pl plan, got []success) {
 	r.reuse = true // nobody is refused here, so an earlier login will do
 	defer func() { r.reuse = false }()
 	p := pl.pattern
+	public := pl.coded || r.isPublic(p) // whoever knows the code can read the page without a login
 	var c cell
 	if v := r.victim(got); v != nil {
 		c = v.cell
-	} else if r.isPublic(p) {
+	} else if public {
 		c = cell{name: r.spec.Actors[0].Name, owner: got[0].cell.owner}
 		for _, a := range r.spec.Actors {
 			if len(ambient(r.last[a.Name])) > 0 {
@@ -144,7 +156,14 @@ func (r *runner) readAsOrigin(pl plan, got []success) {
 	}
 	s.auth = withHeader(login)
 	q, open := pl.request.withoutBody(), false
-	for _, origin := range foreignOrigins(r.spec.Target.origin(p)) {
+	for i, origin := range foreignOrigins(r.spec.Target.origin(p)) {
+		if pl.coded && i > 0 { // the code may work only once
+			if created, prob = r.create(pl, c.owner, marker); prob != nil {
+				r.undecided(p, *prob, c.name)
+				return
+			}
+			params, _ = pl.resolve(created)
+		}
 		allowed, ok := r.preflight(pl, q, params, origin, c.name)
 		if !ok {
 			return
@@ -166,13 +185,14 @@ func (r *runner) readAsOrigin(pl plan, got []success) {
 		if !opensTo(out.header, origin) {
 			continue
 		}
-		if !r.personal(p, got, s.actor, params, out) && (r.isPublic(p) || pl.primary == "" || !out.shows(marker, created[pl.primary])) {
+		if !personal(public, got, s.actor, params, out) && (public || pl.primary == "" || !out.shows(marker, created[pl.primary])) {
 			open = true
 			continue
 		}
 		f := proven(foreignRead, p.String())
 		f.perRoute = true
-		f.evidence = "the answer allows Origin: " + origin + " together with the login, and it holds the text in Sees or the marker of an object"
+		f.what = []string{"Origin: " + r.withoutPort(p, origin)}
+		f.evidence = "the answer allows " + f.what[0] + " together with the login, and it holds the text in Sees or the marker of an object"
 		f.repeat = "one of these with Origin: " + origin + ", as somebody who may use it (credentials omitted)"
 		r.report.add(f, "", "", out.status)
 		return
@@ -186,14 +206,14 @@ func (r *runner) readAsOrigin(pl plan, got []success) {
 
 // personal reports whether an answer holds the text in Sees, other than as a part of its own
 // address, and a visitor without a login does not get it.
-func (r *runner) personal(p pattern, got []success, a *Actor, params Params, res exchange) bool {
+func personal(public bool, got []success, a *Actor, params Params, res exchange) bool {
 	body := res.body
 	for _, v := range params {
 		if res.status >= 300 && strings.Contains(v, a.Sees) {
 			body = strings.ReplaceAll(body, v, "")
 		}
 	}
-	return strings.Contains(body, a.Sees) && (!r.isPublic(p) || !got[0].out.contains(a.Sees))
+	return strings.Contains(body, a.Sees) && (!public || !got[0].out.contains(a.Sees))
 }
 
 func failedFor(what string, status int) *problem {

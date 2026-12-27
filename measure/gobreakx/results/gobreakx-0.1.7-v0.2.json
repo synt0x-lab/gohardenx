@@ -1,8 +1,8 @@
 {
   "about": "What the attacks that are new in v0.2 find in gobreakx, compared with expected-0.2.json. What gohardenx finds in gobreakx. The same authors wrote both, so this is a regression measurement and no independent evidence.",
-  "date": "2026-12-25",
+  "date": "2026-12-27",
   "gohardenx": "unreleased",
-  "gohardenx_source_sha256": "b2040ce8b3f454bef1122f3ae5c2cd662018fcdc0a418d1a9d97fbf1dadfce1d",
+  "gohardenx_source_sha256": "4783088305a7bfe5557f1aa1238a6d50327b11f69b31d434f8cf784e9e37fd41",
   "gobreakx": "0.1.7",
   "images": {
     "secure": "ghcr.io/synt0x-lab/gobreakx-secure@sha256:db6420b8e006fe023d8a0164da0314546e6238124afc2d84c468a682b0f8e83c",
@@ -10,12 +10,12 @@
   },
   "go": "go1.27.5-X:nodwarf5",
   "seconds": {
-    "secure": 24,
-    "vulnerable": 29
+    "secure": 28,
+    "vulnerable": 32
   },
   "summary": {
-    "secure": "0 broken, 1 inconclusive, 693 checks held",
-    "vulnerable": "8 broken, 2 inconclusive, 673 checks held"
+    "secure": "0 broken, 1 inconclusive, 699 checks held",
+    "vulnerable": "10 broken, 2 inconclusive, 677 checks held"
   },
   "new_attacks": [
     {

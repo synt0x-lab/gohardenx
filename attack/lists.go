@@ -77,6 +77,7 @@ func (r *runner) attackList(pl plan, got, maybe []success) {
 			case sees(foreign[kind]):
 				f := proven(leakingList, p.String())
 				f.evidence = "the response contained the unique marker of a fresh " + kind + " that the rule of " + r.spec.Objects[kind].Read + " keeps from this actor"
+				f.what = []string{"objects of the kind " + kind}
 				f.repeat = p.String() + " as " + c.name + ", after somebody else created a " + kind + " (credentials omitted)"
 				r.report.add(f, c.name, "", res.status)
 				r.listed[p.String()] = true

@@ -57,7 +57,13 @@ type Spec struct {
 	Exceptions []Exception
 	// LeftOut names routes that are not attacked on purpose, and why. Each must be in
 	// Routes and must not have a rule. The report always lists them, also when it is green.
+	//
+	// Write the list by hand. If it is computed, a new route may be left out and nobody notices.
+	// Then set Snapshot: it reports each new route, also one that is left out.
 	LeftOut []LeftOut
+	// Sessions says how logins end, one entry for each kind of login. Only what is set is
+	// attacked. The report lists the rest.
+	Sessions []Session
 	// Snapshot is a file with what each user can do on each route, such as
 	// "testdata/permissions.json". If a run differs from it, the test fails and shows the
 	// difference. So a rule and the code that become wrong together do not go unnoticed.
@@ -130,9 +136,14 @@ type Object struct {
 	// the placeholders, and other values for Request.Header and Request.Query,
 	// such as a version. If the kind has no owner, ignore the name.
 	New func(owner, marker string) (Params, error)
-	// Missing holds values that belong to no object, under the names that New uses. Rules
-	// with an owner need it, unless they reveal existence. If none of the names is used
-	// by a request, the result is inconclusive. A name that New does not return is listed.
+	// Missing holds values that belong to no object, under the names that New uses. Whoever is
+	// refused must get the same answer for them as for a real object, unless the rule reveals
+	// existence or the actor may use Read. Rules with an owner need it. If none of the names is
+	// used by a request, their result is inconclusive. Where another rule names the object, the
+	// report lists the routes for which it lacks. A name that New does not return is listed too.
+	//
+	// Give it the form of a real one, such as a valid UUID. Otherwise the application may refuse
+	// it for its form, and that looks like a sign that the other object exists.
 	Missing Params
 	// Read is the route that shows the marker. It is used after an attack to
 	// see whether the data changed.
@@ -182,6 +193,27 @@ type Request struct {
 	// user or the owner of a new object. Each is added to the Body, and Read shows whether it
 	// was stored. gohardenx does not guess such fields, so without Extra this is not tried.
 	Extra []Extra
+	// AccountIn is the field of Body that holds the name of an account, such as an e-mail
+	// address. The answer must then not tell whether the account exists. Body must be a form or a
+	// JSON object with this field at its top, and the account must exist.
+	//
+	//	"POST /login": {
+	//		Body:      attack.JSON(map[string]string{"email": "anna@example.test", "password": password}),
+	//		AccountIn: "email", PasswordIn: "password",
+	//	},
+	//
+	// The request is sent up to 12 times for the account, and as often for an invented one of the same
+	// form, without a login and after all other attacks. If the answer is a redirect, the page behind
+	// it is compared too. A registration or a password reset can have AccountIn as well: they then create
+	// an account, or send mails.
+	AccountIn string
+	// PasswordIn is the field that holds the password. A wrong one is sent in it, up to 12 times
+	// for the account, and the right one twice before that, to show that the account exists. Leave it
+	// empty on a form without a password, such as a password reset.
+	//
+	// The application may lock the account, and it stays locked after the test. If the answer is 429,
+	// raise the limit in the test.
+	PasswordIn string
 	// MaxBody is the largest body in bytes that this route may take. The attack sends more
 	// and counts how much the application reads. It needs attack.Handler and a Body, and is
 	// not tried without MaxBody. Set it a little above the limit in your code.

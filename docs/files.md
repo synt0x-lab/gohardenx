@@ -51,7 +51,8 @@ If it is wanted, the commit shows the same lines, and a reviewer sees them.
 - It has one line for each user on each route. The same application always gives the same file.
 - Routes in `LeftOut`, checks in `SkipChecks` and accepted findings are in it too. A finding that
   you accept shows as `BROKEN: gets in`.
-- It is about who gets in. Headers, cookies and requests from other sites are not in it.
+- It is about who gets in. Headers, cookies and requests from other sites are not in it, and neither are
+  the attacks on logins.
 
 ## The baseline: start with an old application
 
@@ -69,16 +70,42 @@ gohardenx: 0 broken, 0 inconclusive, 25 checks held, 2 accepted by the baseline
   could come back, and nobody would notice.
 - It has the ID of the attack, the route and the users. If one more user gets in, that is a new
   finding, and the report says whom the file has.
-- **A new version of gohardenx can have new attacks.** The test then fails once and asks for an
-  update. That update accepts what the new attacks find, and the date stays. It is also needed if
-  they find nothing, so that they cannot be used to accept something later.
+- **It also has what exactly succeeded,** in the field `what`, if the attack can succeed in several ways:
+
+  ```json
+  {"finding": "GHX-MASS-01", "route": "POST /profile", "actors": ["anna"], "what": ["the field newsletter"]}
+  ```
+
+  If the request can later also store `admin`, that is a new finding. If somebody could see an object
+  and can now change it, that is one too. If less succeeds than before, the test fails until you update the file.
+- **New attacks can begin to run,** with a new version of gohardenx, or because you set `Sessions`, `AccountIn` or
+  `access.Link`. The test then fails once and asks for an update. That update accepts what these attacks find,
+  and the date stays. It is also needed if they find nothing, so that they cannot be used to accept
+  something later.
+- **It does not accept more from an attack that the file knows already,** also if the attack looks at more than
+  before. Repair it, use an Exception, or delete the file and create it again.
 - For a single finding with a reason, use an [Exception](../README.md#accept-a-finding-for-some-time).
   It counts more than the baseline. The baseline does not accept the finding of an Exception that
   has expired.
 - For `Prove` and `ProveRoutes`, an accepted finding is no proof that a defence is guarded.
 
+### A file of v0.2.0
+
+It does not say what exactly succeeded. For attacks that can succeed in several ways, the test fails once
+with "the baseline does not say what exactly it accepts". **Look at each line before you update the
+file.** The lines show what succeeds now, and nobody can say whether that was the same when the file was made.
+The update adds `what`, and the date stays.
+
+`GHX-ACCESS-07` is now also tried under a rule without an owner. The file knows its ID, so an update does not
+accept what it finds there. If existence is no secret, add `RevealsExistence` to the rule.
+
 ## Limits
 
+- **If you remove a setting, its attack does not run any more.** Without `Disable`, `TakeRole` or `Extra`, for example,
+  the test can stay green, and neither file changes, unless the baseline has a finding of that attack. Only the
+  lists in the report show it.
+- For `GHX-LINK-01`, the baseline has the users and the wrong codes, but not which user got in with which code. If
+  another user in the entry later gets in with a code in the entry, nobody notices. An Exception has the same limit.
 - **If you rename a user in `Actors`, or add one, the baseline does not know that user.** The
   findings of that user are new, and an update cannot add them. Delete the file and create it
   again. It is then valid for another year. Nothing stops somebody from doing that to get more
@@ -86,7 +113,7 @@ gohardenx: 0 broken, 0 inconclusive, 25 checks held, 2 accepted by the baseline
 - Anybody who can commit can also edit the files by hand. The commit shows that as well.
 - `go test` can answer from its cache, and does not notice there that a date has passed. The same
   is true for an Exception. In CI, use `go test -count=1`.
-- The names of your users, roles, routes and reasons are in the files. Use no real e-mail address
+- The names of your users, roles, routes, fields and session cookies are in the files, and the reasons that you write. Use no real e-mail address
   as the `Name` of an actor. Credentials, IDs, answers and texts such as `Sees` are not in them.
 - If somebody stops a run while it writes, the old file stays as it was. A file `.gohardenx-…`
   can be left next to it. Delete it.

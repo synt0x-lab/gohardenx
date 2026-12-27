@@ -19,7 +19,12 @@ const (
 var current = flag.Bool("current", false, "the stored result must be from this source code, as a release needs")
 
 // lastResults are what a release publishes.
-var lastResults = []string{newerFile, resultFile}
+var lastResults = []string{newerFile, newestFile, resultFile}
+
+// earlier reports whether a file has a measurement that was not the last one.
+func earlier(file string) bool {
+	return strings.HasSuffix(file, "-first.json") || strings.HasSuffix(file, "-second.json")
+}
 
 // A result that is neither the first nor the second one is the last.
 func TestLastResults(t *testing.T) {
@@ -30,23 +35,26 @@ func TestLastResults(t *testing.T) {
 	for i, f := range files {
 		files[i] = filepath.ToSlash(f)
 	}
-	files = slices.DeleteFunc(files, func(f string) bool {
-		return strings.HasSuffix(f, "-first.json") || strings.HasSuffix(f, "-second.json")
-	})
-	if slices.Sort(files); !slices.Equal(files, lastResults) {
-		t.Errorf("the last results are %q, want %q", files, lastResults)
+	files = slices.DeleteFunc(files, earlier)
+	want := slices.DeleteFunc(slices.Clone(lastResults), earlier)
+	if slices.Sort(files); !slices.Equal(files, want) {
+		t.Errorf("the last results are %q, want %q", files, want)
 	}
 }
 
 // Between releases, the source may be newer than the measurement.
 func TestMeasuredSource(t *testing.T) {
 	for _, file := range lastResults {
+		if !*current && absent(file) {
+			t.Logf("%s: not measured yet", file)
+			continue
+		}
 		var stored struct {
 			Source string `json:"gohardenx_source_sha256"`
 		}
 		read(t, file, &stored)
 		switch now := sourceHash(t); {
-		case *current && (strings.HasSuffix(file, "-first.json") || strings.HasSuffix(file, "-second.json")):
+		case *current && earlier(file):
 			t.Errorf("%s is an earlier measurement; a release needs the last one, without -first or -second in its name", file)
 		case now == stored.Source:
 		case *current:

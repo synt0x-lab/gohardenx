@@ -143,7 +143,7 @@
         "A01:2025"
       ],
       "asvs": [],
-      "proves": "The answer for an object of another user always differs from the answer for an object that does not exist. So anybody can find out which IDs exist.",
+      "proves": "The answer for an object that somebody may not use always differs from the answer for an object that does not exist. So anybody can find out which IDs exist.",
       "does_not_prove": "It does not prove that the content of the object leaks. Differences in time are not measured.",
       "skip": [],
       "since": "v0.1.0",
@@ -650,6 +650,190 @@
       "does_not_prove": "It does not prove that the application keeps what it reads in memory. Only the first actor who may use the route sent such a body. A compressed body that becomes large only when the application unpacks it was not tried. A proxy in front may have a limit of its own.",
       "skip": [],
       "since": "v0.2.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-SESSION-01",
+      "title": "a login works after the logout",
+      "cwe": [
+        "CWE-613"
+      ],
+      "owasp_top10": [
+        "A07:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-7.4.1",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "After the request in Session.Logout, the same login still opened LoginCheck as this user. So a copy of the cookie or of the token stays valid.",
+      "does_not_prove": "Only LoginCheck was asked: another route that checks the login in its own way, such as an API, may still accept it. Refresh tokens and other logins of the same user were not tried. The login was more than one second old.",
+      "skip": [],
+      "since": "v0.3.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-SESSION-02",
+      "title": "the login of a disabled account works",
+      "cwe": [
+        "CWE-613"
+      ],
+      "owasp_top10": [
+        "A07:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-7.4.2",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "After Session.Disable, a login from before still opened LoginCheck as this user.",
+      "does_not_prove": "Only LoginCheck was asked: another route that checks the login in its own way, such as an API, may still accept it. It says nothing about other ways to disable or delete an account, or about a new login. The login was more than one second old.",
+      "skip": [],
+      "since": "v0.3.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-SESSION-03",
+      "title": "a role that was taken away still works",
+      "cwe": [
+        "CWE-613"
+      ],
+      "owasp_top10": [
+        "A07:2025",
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-8.3.2",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "After Session.TakeRole, a login from before still opened a page that the rule keeps for this role.",
+      "does_not_prove": "Only GET routes without an object that are for this role alone were tried. It says nothing about rights to single objects, or about a role that was given. The login was more than one second old.",
+      "skip": [],
+      "since": "v0.3.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-SESSION-04",
+      "title": "other logins work after a change that should end them",
+      "cwe": [
+        "CWE-613"
+      ],
+      "owasp_top10": [
+        "A07:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-7.4.3",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "After the request in Session.EndOthers, another login of the same user still opened LoginCheck.",
+      "does_not_prove": "Only LoginCheck was asked: another route that checks the login in its own way, such as an API, may still accept it. It does not prove that the application must end them: the requirement asks for the possibility, and the test says that this route does it. The login was more than one second old.",
+      "skip": [],
+      "since": "v0.3.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-LOGIN-01",
+      "title": "the login keeps a session ID that was known before",
+      "cwe": [
+        "CWE-384"
+      ],
+      "owasp_top10": [
+        "A07:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-7.2.4",
+          "covers": "part",
+          "note": "The requirement also asks that a new login ends the current session of the user. This attack does not look at that half."
+        }
+      ],
+      "proves": "After the login in Session.SignIn, a cookie with a value from before the login opened LoginCheck as this user. So somebody who put that cookie into the browser of the user is signed in too.",
+      "does_not_prove": "It does not prove that somebody else can put a cookie into the browser. It says nothing about whether the new login ends an older session of the user, about later steps of a login such as a second factor, or about a login with another provider. A login that is not in a cookie was not tried.",
+      "skip": [],
+      "since": "v0.3.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-LOGIN-02",
+      "title": "the answer tells whether an account exists",
+      "cwe": [
+        "CWE-204"
+      ],
+      "owasp_top10": [
+        "A07:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-6.3.8",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "The answers for the account in Request.AccountIn and for an invented one of the same form differed again and again, in the status, the redirect, the names of the cookies, the body or the page after the redirect.",
+      "does_not_prove": "The time of the answers was not compared, nor were other headers, nor what the application sends by mail. Only one account was tried, and only the forms with AccountIn: a registration or a password reset may tell it too.",
+      "skip": [],
+      "since": "v0.3.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-LINK-01",
+      "title": "opens without the right code",
+      "cwe": [
+        "CWE-863",
+        "CWE-636"
+      ],
+      "owasp_top10": [
+        "A01:2025",
+        "A10:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-8.2.2",
+          "covers": "part",
+          "note": ""
+        },
+        {
+          "id": "v5.0.0-16.5.3",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "Somebody whom only the code of a secret link lets in used the route with a wrong code, such as one that is one character short or that cannot be read. If the rule has nothing but Link, that may also be a request without a code.",
+      "does_not_prove": "It does not prove that somebody can guess the code. An object without a code was not tried, as New always returns one: if its stored code is empty, an empty code may open it, so the application must always refuse an empty stored code. Whether the code expires, whether it works only once, and whether it gets into a log or a Referer header was not tried. A code in the body of a request was not tried. Nobody was tried on an object of their own.",
+      "skip": [],
+      "since": "v0.3.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-LINK-02",
+      "title": "the code of another object opens it",
+      "cwe": [
+        "CWE-639"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-8.2.2",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "Somebody used the route for one object with the code of another one, while every other wrong code was refused. So whoever has one link can open other objects.",
+      "does_not_prove": "Both objects belonged to the same user, unless all objects of a user have one code: then the report says so, and the code of another user was tried. If a request names the object only by its code, this is not tried. Whether somebody can find out the names of other objects was not tried.",
+      "skip": [],
+      "since": "v0.3.0",
       "retired": ""
     }
   ],

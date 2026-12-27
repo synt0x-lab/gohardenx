@@ -19,19 +19,27 @@ var quiet = log.New(io.Discard, "", 0)
 
 // Errors: only the text that was meant for the report shows.
 
+// badLogin is like the error of a database driver.
+type badLogin struct{ password string }
+
+func (e *badLogin) Error() string { return "no access with " + e.password }
+
 func TestPrintableErrors(t *testing.T) {
 	secret := errors.New("secret-dsn")
 	for name, tt := range map[string]struct {
 		err  error
 		show string
 	}{
-		"plain":       {secret, "its text is withheld"},
+		"plain":       {secret, "of type *errors.errorString; its text is withheld"},
 		"cause":       {Printable("no table for\nsessions", secret), "error: no table for sessions\n"},
 		"%w outside":  {fmt.Errorf("secret-outer: %w", Printable("no table", secret)), "error: no table\n"},
 		"%w inside":   {Printable("no table", fmt.Errorf("secret-inner: %w", secret)), "error: no table\n"},
 		"joined":      {errors.Join(secret, Printable("no table", nil)), "error: no table\n"},
 		"two":         {Printable("no table", Printable("secret-second", secret)), "error: no table\n"},
-		"%w, no mark": {fmt.Errorf("secret-outer: %w", secret), "its text is withheld"},
+		"%w, no mark": {fmt.Errorf("secret-outer: %w", secret), "of type *fmt.wrapError, *errors.errorString; its text is withheld"},
+		"own type":    {fmt.Errorf("secret-outer: %w", fmt.Errorf("a: %w, b: %w", &badLogin{"secret-password"}, secret)), "of type *fmt.wrapError, *fmt.wrapErrors, *attack.badLogin, *errors.errorString; its text"},
+		"many": {errors.Join(secret, secret, secret, secret, secret, secret, secret, secret, secret, secret),
+			"of type *errors.joinError" + strings.Repeat(", *errors.errorString", 7) + "; its text"},
 	} {
 		for _, where := range []string{"Login", "New", "Auth"} {
 			a := newTiny()

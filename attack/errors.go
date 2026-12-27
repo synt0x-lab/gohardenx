@@ -10,8 +10,8 @@ import (
 )
 
 // Printable returns an error whose text the report may show, for errors from
-// Login, New and Auth. The text of every other error is withheld, because it may
-// hold a password or a token. That includes cause, which may be nil, and any
+// Login, New and Auth. Of every other error, the report shows only the type, because the
+// text may hold a password or a token. That includes cause, which may be nil, and any
 // error that wraps this one:
 //
 //	return nil, attack.Printable("the database has no table for sessions", err)
@@ -36,7 +36,31 @@ func explain(sentence string, err error) string {
 		what, _, _ := strings.Cut(sentence, " returned an error")
 		return what + " " + v.Error()
 	}
-	return sentence + "; its text is withheld, because it may hold secrets (see attack.Printable)"
+	return sentence + " of type " + strings.Join(typesOf(err), ", ") + "; its text is withheld, because it may hold secrets. " +
+		"Look at it with t.Log there, or return attack.Printable"
+}
+
+// typesOf names the types of an error and of those that it wraps, from the outside to the inside.
+func typesOf(err error) []string {
+	const most = 8
+	var out []string
+	var add func(error)
+	add = func(err error) {
+		if err == nil || len(out) == most {
+			return
+		}
+		out = append(out, fmt.Sprintf("%T", err))
+		switch e := err.(type) { //nolint:errorlint // each layer is looked at
+		case interface{ Unwrap() error }:
+			add(e.Unwrap())
+		case interface{ Unwrap() []error }:
+			for _, inner := range e.Unwrap() {
+				add(inner)
+			}
+		}
+	}
+	add(err)
+	return out
 }
 
 // panicked stands for a panic in a function of the Spec. Go would print the value and end the
@@ -62,18 +86,19 @@ func caught(f func() error) (err error) {
 func (s Spec) caught(stopped func(error)) Spec {
 	s.Actors = slices.Clone(s.Actors)
 	for i := range s.Actors {
-		login := s.Actors[i].Login
-		if login == nil {
-			continue
-		}
-		s.Actors[i].Login = func() (Auth, error) {
-			var auth Auth
-			err := caught(func() (err error) { auth, err = login(); return err })
-			if auth == nil || err != nil {
-				return nil, err
+		s.Actors[i].Login = caughtLogin(s.Actors[i].Login)
+	}
+	s.Sessions = slices.Clone(s.Sessions)
+	for i := range s.Sessions {
+		one := &s.Sessions[i]
+		if create := one.NewUser; create != nil {
+			one.NewUser = func(name string) (a Actor, err error) {
+				err = caught(func() (err error) { a, err = create(name); return err })
+				a.Login = caughtLogin(a.Login)
+				return a, err
 			}
-			return func(r *http.Request) error { return caught(func() error { return auth(r) }) }, nil
 		}
+		one.Disable, one.TakeRole = caughtChange(one.Disable), caughtChange(one.TakeRole)
 	}
 	s.Objects = maps.Clone(s.Objects)
 	for kind, o := range s.Objects {
@@ -95,6 +120,27 @@ func (s Spec) caught(stopped func(error)) Spec {
 		}
 	}
 	return s
+}
+
+func caughtLogin(login func() (Auth, error)) func() (Auth, error) {
+	if login == nil {
+		return nil
+	}
+	return func() (Auth, error) {
+		var auth Auth
+		err := caught(func() (err error) { auth, err = login(); return err })
+		if auth == nil || err != nil {
+			return nil, err
+		}
+		return func(r *http.Request) error { return caught(func() error { return auth(r) }) }, nil
+	}
+}
+
+func caughtChange(change func(string) error) func(string) error {
+	if change == nil {
+		return nil
+	}
+	return func(user string) error { return caught(func() error { return change(user) }) }
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

@@ -26,7 +26,7 @@ func (r *runner) openSignedIn(pl plan, got []success) *success {
 		r.undecided(p, *out.problem, a.Name)
 		return nil
 	}
-	if storable(out.status, out.header) && r.personal(p, got, a, out.params, out.exchange) {
+	if storable(out.status, out.header) && personal(true, got, a, out.params, out.exchange) {
 		r.answers.count(publicPages, noStore(out.header), p.String(), out.status)
 	}
 	return &success{c, out}

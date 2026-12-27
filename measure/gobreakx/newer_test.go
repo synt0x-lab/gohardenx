@@ -82,8 +82,8 @@ func expectedNewer(t testing.TB) []newer {
 	return file.Vulnerable
 }
 
-// knownAttacks returns the IDs of the attacks, and those that are new in v0.2.
-func knownAttacks(t testing.TB) (all, fresh []string) {
+// knownAttacks returns the IDs of the attacks, and those that are new in a version, such as "v0.2.".
+func knownAttacks(t testing.TB, version string) (all, fresh []string) {
 	t.Helper()
 	var file struct {
 		Attacks []struct{ ID, Since string } `json:"attacks"`
@@ -91,7 +91,7 @@ func knownAttacks(t testing.TB) (all, fresh []string) {
 	read(t, "../../attack/attacks.json", &file)
 	for _, a := range file.Attacks {
 		all = append(all, a.ID)
-		if strings.HasPrefix(a.Since, "v0.2.") {
+		if strings.HasPrefix(a.Since, version) {
 			fresh = append(fresh, a.ID)
 		}
 	}
@@ -101,7 +101,7 @@ func knownAttacks(t testing.TB) (all, fresh []string) {
 // Every attack that is new in v0.2 has an expectation, and no older one has.
 func TestExpectedNewer(t *testing.T) {
 	expected := expectedNewer(t)
-	all, fresh := knownAttacks(t)
+	all, fresh := knownAttacks(t, "v0.2.")
 	if len(fresh) == 0 {
 		t.Fatal("no attack is new")
 	}
@@ -126,7 +126,7 @@ func TestJudgeNewer(t *testing.T) {
 		{Attack: "GHX-MASS-01", Configuration: "Request.Extra"}, {Attack: "GHX-BODY-01", Expect: "not measurable", Configuration: "none"}}
 	at := func(id, route string) finding { return finding{Verdict: "broken", Attack: id, Route: route} }
 	all := []finding{at("GHX-CORS-01", "GET /b"), at("GHX-ACCESS-04", "GET /a"), at("GHX-CORS-01", "GET /a"), at("GHX-CORS-01", "GET /both"), at("GHX-MASS-01", "PATCH /a"), {Verdict: "inconclusive", Route: "GET /a"}}
-	older, fresh := apart(expected, all)
+	older, fresh := apart([]string{"GHX-CORS-01", "GHX-REDIRECT-01", "GHX-LATER-01", "GHX-MASS-01"}, all)
 	if len(older) != 2 || len(fresh) != 4 {
 		t.Fatalf("older %v, new %v", older, fresh)
 	}

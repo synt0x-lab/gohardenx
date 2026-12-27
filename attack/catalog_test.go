@@ -202,6 +202,19 @@ func TestEveryAttackSucceeds(t *testing.T) {
 		extraField:     profile{take: everyField}.spec(),
 		unlimitedBody:  taking(JSON(map[string]string{"a": "b"}), readJSON(0)),
 	}
+	for id, tt := range sessionFaults {
+		a := newLoginApp(t, false)
+		tt.fault(a)
+		faulty[id] = a.spec()
+	}
+	for id, fault := range loginFaults {
+		a := newFormApp(t, false)
+		fault(a)
+		faulty[id] = a.spec()
+	}
+	badLink, liveLink := newLinkApp("query"), newLinkApp("query", liveCode)
+	badLink.opens = linkFaults["what cannot be read opens it"].opens
+	faulty[withoutRightCode], faulty[foreignCode] = badLink.spec(), liveLink.spec()
 	for _, e := range catalog {
 		spec, ok := faulty[e.ID]
 		if e.Retired != "" {
@@ -217,6 +230,9 @@ func TestEveryAttackSucceeds(t *testing.T) {
 			t.Errorf("%s: the attack did not succeed:\n%s", e.ID, r)
 		}
 		for _, f := range r.findings {
+			if !hasWhat(f) {
+				t.Errorf("%s: whether the ID says what succeeded is wrong: %q", f.id, f.what)
+			}
 			if known := attackByID(f.id); f.verdict == broken && (f.id != e.ID || known == nil || f.cwe != known.CWE[0]) {
 				t.Errorf("%s: also found %s %s:\n%s", e.ID, f.id, f.cwe, r)
 			}

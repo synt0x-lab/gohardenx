@@ -61,7 +61,8 @@ What the parts mean:
   directly, without the password. `Sees` is a text that only this user gets on `LoginCheck`.
 - **Rules** say who may use a route: `access.Public`, `SignedIn`, `Roles`, `Owner`, `Nobody`,
   or several of them with `access.AnyOf`. A route without a rule fails the test. If a route has an
-  ID and is for a role, add the kind of object: `access.Roles("admin").On("account")`.
+  ID and is for a role, add the kind of object: `access.Roles("admin").On("account")`. If a secret
+  code in the address opens an object, see [Secret links](#secret-links).
 - **Objects** say how to make a fresh note for a user. `owner` is the `Name` of an actor, and
   `marker` is a random text to store in the note. If somebody else sees it, or it changes,
   the attack succeeded. `New` returns the ID under the name that the route has in braces.
@@ -127,6 +128,54 @@ gohardenx knows it is right. For the owner of a new object, use another test use
 and a page in `Read` where users see only their own objects. If the object is then on the page of the
 other user, the report says so.
 
+## Secret links
+
+Some pages need no login, but a code that nobody can guess, such as `/drafts/7?code=9f2c…`. The rule
+for them is `access.Link`. It names the kind of object, and the value from `New` that is the code:
+
+```go
+	s.Rules["GET /drafts/{id}"] = access.AnyOf(access.Owner("draft"), access.Link("draft", "code"))
+	s.Requests["GET /drafts/{id}"] = attack.Request{Query: map[string]string{"code": "{code}"}}
+```
+
+Here, the owner needs no code. `New` of `draft` returns `code` next to `id`. The code can also be in the path
+or in `Header`, but not only in the body. gohardenx tries the page without a code, with codes that are a little
+wrong or cut off, and with the right code of another draft. Every try gets a fresh draft, so a code may work
+only once. If `Read` itself needs the code, let it be a page that the owner opens without one.
+
+`New` always returns a code, so a draft that was never shared is not tried. If its stored code is empty, an empty
+code may open it: always refuse an empty stored code.
+
+## Logins that should have ended, and the login form
+
+These attacks run only for what you name:
+
+```go
+		s.Requests["POST /login"] = attack.Request{
+			Body: attack.Form(url.Values{"name": {"anna"}, "password": {password}}),
+			// Does the answer tell whether an account exists?
+			AccountIn: "name", PasswordIn: "password",
+		}
+		s.Sessions = []attack.Session{{
+			SignIn: "POST /login",
+			Logout: "POST /logout",
+			// The attack on Disable needs a user that no other attack uses.
+			NewUser: func(name string) (attack.Actor, error) { return actor(a, name, "user"), nil },
+			Disable: func(name string) error { disable(name); return nil },
+		}}
+```
+
+- `SignIn` signs in with a cookie that was known before. The login must give the session a new ID.
+- `Logout` and `Disable` must end a login at once. `TakeRole` takes a role away, and `EndOthers` is a route
+  that ends the other logins of the user, such as a new password. `Within` allows some time, if the
+  application caches logins.
+- `Disable` and `TakeRole` are functions of yours. Call what an administrator uses in the application.
+- `AccountIn` and `PasswordIn` are the names of the two fields. This attack sends up to 12 wrong passwords, and
+  may lock the account.
+
+The entries belong to the first of your `Actors`, or to the one in `Actor`. The report lists what is not set. [The
+whole sample](examples/start/sessions_test.go) shows for four defences that the test notices when one is missing.
+
 ## What it attacks
 
 | Attacks | Question |
@@ -140,6 +189,9 @@ other user, the report says so.
 | `GHX-REDIRECT` | Can an address in the request lead the user to another website? |
 | `GHX-HEADER`, `GHX-CACHE` | Do the answers have the usual security headers? May pages with personal data be stored? |
 | `GHX-COOKIE` | Does the session cookie have `HttpOnly`, `Secure` and `SameSite`? |
+| `GHX-SESSION` | Does a login still work after the logout, or after the account is disabled? Does a role still work after it was taken away? Do other logins work after a change that should end them, such as a new password? Only for what you name in `Spec.Sessions`. |
+| `GHX-LINK` | Does a page open without its secret code, with a wrong one, or with that of another object? Only with `access.Link`. |
+| `GHX-LOGIN` | Does the login keep a session ID that somebody else may know? Does the answer tell whether an account exists? Only with `Session.SignIn` and `Request.AccountIn`. |
 | `GHX-RULE` | Is there a route that nobody wrote a rule for? |
 
 [attacks.json](attack/attacks.json) lists every attack: what it proves, what it does not
@@ -148,7 +200,8 @@ prove, and its CWE, OWASP Top 10 and ASVS numbers.
 ## What it does not attack
 
 - SQL injection, cross-site scripting, server-side requests, path traversal, uploads.
-- Passwords, rate limits, the login itself, race conditions, encryption, dependencies.
+- Passwords, rate limits, race conditions, encryption, dependencies.
+- The rest of the login. gohardenx asks only the two questions at `GHX-LOGIN`.
 - Mistakes in your rules. If a rule lets everybody in, that is what gohardenx expects.
 - Routes that are missing from the list you give it.
 
@@ -197,14 +250,46 @@ GUARDED  owner-check: without it, these are broken
   GHX-ACCESS-04  POST /notes/{id}: somebody gets at an object of another user
 ```
 
-`Prove` is content if one route shows the loss. `attack.ProveRoutes` asks for each route that
-you name. With `attack.Trace`, it also checks that an attack reached the code in place of the
-defence.
+`Prove` is content if one route shows the loss, and lists the routes that showed none.
+`attack.ProveRoutes` asks for every route that is attacked. If a route needs no proof, say why. `without`
+is the function that the call of `Prove` above gets:
+
+```go
+	attack.ProveRoutes(t, without,
+		attack.Proof{Defence: "owner-check", Routes: []string{"GET /notes/{id}", "POST /notes/{id}"}},
+		attack.Proof{Defence: "admin-only", Routes: []string{"GET /admin/users"}},
+		attack.Proof{Unproven: "only shows who is signed in", Routes: []string{"GET /account"}},
+	)
+```
+
+With `attack.Trace`, it also checks that an attack reached the code in place of the defence.
 
 If the attacks do not succeed without the defence either, the result is `UNGUARDED`, and the
 test fails. Then this test would not notice the loss. No attack may try what the defence
 prevents, a second check may refuse the same request, or the application does not use what
 you took out.
+
+If the application has no place to take a defence out, these do it from the outside. `DropHeaders` removes
+headers of the answers. `ChangeRequests` edits each request before the application gets it. `ReplaceQueries` sends
+another text for a query, through `database/sql`:
+
+```go
+		case "no-store":
+			s.Target = attack.Handler(attack.DropHeaders(t, a, "Cache-Control"))
+		case "cross-origin":
+			s.Target = attack.Handler(attack.ChangeRequests(t, a, func(r *http.Request) {
+				r.Header.Del("Sec-Fetch-Site")
+				r.Header.Del("Origin")
+			}))
+		case "note-owner":
+			db = attack.ReplaceQueries(t, db, trace, attack.Query{
+				Name: "findNote", Old: findNote, New: strings.Replace(findNote, "owner = ?", "? IS NOT NULL", 1),
+			})
+```
+
+`Old` must be the whole text that the application sends. If one of them finds nothing to take out, a good
+defence looks `UNGUARDED` or `UNPROVEN`, and the output of the test says why. If only some of several queries
+were not sent, just `Runs` in a `Proof` shows it.
 
 Keep the code that removes a defence in a `_test.go` file. Then it is not a part of your real
 program, and no setting can switch the defence off there.
@@ -276,6 +361,10 @@ can look like. They do not show how much gohardenx finds, or that the applicatio
 Put it into `Spec.Exceptions`. The report still shows the finding. The test fails again after
 the date, when one more actor gets in, and when the exception is no longer needed.
 
+**Many attacks can succeed in more than one way,** such as with one field or with another one, or by showing an
+object or changing it. An exception for one of these also needs `Evidence`, the line of that name in the report.
+Without it, the test fails and shows the line to copy. So nothing else on the same route is accepted unnoticed.
+
 ## Keep the permissions, and begin with an old application
 
 Two files can stand next to the test. Both are optional.
@@ -283,7 +372,8 @@ Two files can stand next to the test. Both are optional.
 - `Spec.Snapshot` is a file with what each user can do. If a rule and the code become wrong
   together, the test is still green. With this file it fails, and the commit shows the change.
 - `Spec.Baseline` is a file with what is broken already. The test is green with these findings and
-  fails for new ones. The file can only get shorter, and is valid for a year at most.
+  fails for new ones, also if a known attack now does more than before. The file can only get shorter, and is
+  valid for a year at most.
 
 A normal run never writes them. The report shows the line that does, such as:
 
@@ -302,7 +392,10 @@ We ran gohardenx against [gobreakx](https://github.com/synt0x-lab/gobreakx-vulne
   changed it because of the two it missed, it finds **5 of 5**.
 - One of the attacks that are new in v0.2 finds one more case, an API that every website may read.
 - One case was only found because we named the field in the test. **We do not count it.**
-- The other 46 cases are out of scope (33) or traps (13). A trap is safe code that looks insecure.
+- The attacks that are new in v0.3 find three more cases, in the first and in the last measurement: a login that
+  tells which accounts exist, a login that keeps a known session ID, and a draft that opens with a broken code.
+  **We knew these three when we designed the attacks,** and our test names the form and the page.
+- The other 43 cases are out of scope (30) or traps (13). A trap is safe code that looks insecure.
   gohardenx does not test what these 13 are about yet, so they say nothing about false alarms.
   The secure twin does: see the next line.
 - In the secure twin, nothing was broken. There is one route that gohardenx cannot judge.

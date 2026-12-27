@@ -2,6 +2,7 @@ package attack
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -68,8 +69,8 @@ func TestMetaElements(t *testing.T) {
 		"long s":                  {`<meta http-equiv="Content-ſecurity-Policy" content="default-src 'self'">`, false, false},
 	} {
 		p := pagePolicies(http.Header{}, tt.page)
-		if p.scripts != tt.scripts || p.hidesAddresses() != tt.address {
-			t.Errorf("%s: got %v and %q", name, p.scripts, p.referrer)
+		if slices.ContainsFunc(p.inHead, limitsScripts) != tt.scripts || p.hidesAddresses() != tt.address {
+			t.Errorf("%s: got %q and %q", name, p.inHead, p.referrer)
 		}
 	}
 }
@@ -148,10 +149,10 @@ func FuzzPagePolicies(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, page string) {
 		p := pagePolicies(http.Header{}, page)
-		if (p.scripts || p.referrer != "") && !strings.Contains(lower(page), "<meta") {
+		if (len(p.inHead) > 0 || p.referrer != "") && !strings.Contains(lower(page), "<meta") {
 			t.Errorf("found something in %q", page)
 		}
-		if p := pagePolicies(http.Header{}, "<!--"+strings.ReplaceAll(page, "-->", "")); p.scripts || p.referrer != "" {
+		if p := pagePolicies(http.Header{}, "<!--"+strings.ReplaceAll(page, "-->", "")); len(p.inHead) > 0 || p.referrer != "" {
 			t.Errorf("read a comment: %q", page)
 		}
 	})

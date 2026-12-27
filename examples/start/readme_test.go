@@ -38,7 +38,7 @@ func TestReadme(t *testing.T) {
 			t.Errorf("no sample has this %q part of the README:\n%s", kind, text)
 		}
 	}
-	if seen["go"] != 6 || seen["text"] != 2 {
+	if seen["go"] != 10 || seen["text"] != 2 {
 		t.Errorf("the README has other parts than this test knows: %v", seen)
 	}
 }
@@ -65,6 +65,8 @@ func TestException(t *testing.T) {
 	e.Until = time.Now().AddDate(0, 0, 7).UTC().Format(time.DateOnly)
 	write := e
 	write.Route = "POST /notes/{id}"
+	// A write may only show the note, or also change it, so the exception says which.
+	write.Evidence = "the object was changed or gone when its owner read it back"
 	s.Exceptions = []attack.Exception{e, write}
 	attack.Run(t, s)
 }

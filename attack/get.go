@@ -81,7 +81,7 @@ func words(s string) []string {
 // numbersOnly reports whether everything that changed is a number or a time.
 // What also changes without the request is left out.
 func (w *watch) numbersOnly() bool {
-	if w.before.status != w.after.status {
+	if w.before.status != w.after.status || w.wordy {
 		return false
 	}
 	before, after := rawPieces(outcome{exchange: w.before}), rawPieces(outcome{exchange: w.after})

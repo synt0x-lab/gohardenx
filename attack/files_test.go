@@ -294,7 +294,7 @@ func TestBaseline(t *testing.T) {
 	want := `  "created": "2026-12-24",
   "until": "2027-12-24",
   "attacks": [
-    "` + strings.Join(activeAttacks(), "\",\n    \"") + `"
+    "` + strings.Join(without(activeAttacks(), Spec{}.notTried()), "\",\n    \"") + `"
   ],
   "accepted": [
     {"finding": "GHX-ACCESS-04", "route": "GET /spaces/{space}/docs/{n}", "actors": ["anna", "ben", "root"]}
@@ -330,7 +330,7 @@ func TestBaseline(t *testing.T) {
 	wantGreenFiles(t, runFiles(t, fewer(), ""))
 	shorter := readText(t, baseFile)
 	for _, mode := range []string{"", baselineKind} { // it was only for root
-		wantRed(t, runFiles(t, hole(), mode), "gohardenx: 1 broken, 0 inconclusive", "; the baseline has this only for root\n")
+		wantRed(t, runFiles(t, hole(), mode), "gohardenx: 1 broken, 0 inconclusive", "  baseline: it has this only for root\n")
 	}
 	if readText(t, baseFile) != shorter {
 		t.Error("the baseline has more actors again")
@@ -351,7 +351,7 @@ func TestBaselineOtherActor(t *testing.T) {
 	runFiles(t, onlyBaseline(withFiles(adminsRead())), baselineKind)
 	s := onlyBaseline(withFiles(adminsRead()))
 	s.Actors[2].Name, s.Actors[2].User = "boss", "root"
-	wantRed(t, runFiles(t, s, ""), "BROKEN  GHX-ACCESS-04  "+readDoc, "actors:   boss\n", "; the baseline has this only for root\n", "\t- GHX-ACCESS-04  "+readDoc+" (root)\n")
+	wantRed(t, runFiles(t, s, ""), "BROKEN  GHX-ACCESS-04  "+readDoc, "actors:   boss\n", "  baseline: it has this only for root\n", "\t- GHX-ACCESS-04  "+readDoc+" (root)\n")
 }
 
 // Whatever a version finds with an ID that the file knows, an update must not add it.
@@ -393,7 +393,7 @@ func TestBaselineOnlyShrinks(t *testing.T) {
 		writeText(t, baseFile, old.String())
 		quiet := &report{held: 1}
 		quiet.useBaseline(baseFile, false, "TestSecurity")
-		wantRed(t, quiet, "this version of gohardenx has attacks that the baseline does not know\n", "run "+updateBaseline+" and commit the change; only this time", "\t"+id+"\n")
+		wantRed(t, quiet, "there are attacks that the baseline does not know\n", "this version of gohardenx is newer than the file, or the Spec asks for more than before", "run "+updateBaseline+" and commit the change; only this time", "\t"+id+"\n")
 		_, now = update(old)
 		if r, again := update(now, f); r.count(broken) != 1 || len(again.Accepted) != 0 {
 			t.Errorf("%s could be accepted later:\n%s", id, again)
@@ -403,7 +403,7 @@ func TestBaselineOnlyShrinks(t *testing.T) {
 
 func TestBaselineDates(t *testing.T) {
 	inFolder(t)
-	entry := []baselineEntry{{foreignObject, readDoc, []string{"root"}}}
+	entry := []baselineEntry{{Finding: foreignObject, Route: readDoc, Actors: []string{"root"}}}
 	run := func(created, until string) *report {
 		writeText(t, baseFile, baseline{baselineAbout, 1, created, until, activeAttacks(), entry}.String())
 		return runFiles(t, onlyBaseline(withFiles(adminsRead())), "")
@@ -871,7 +871,7 @@ func TestHostileFiles(t *testing.T) {
 		}
 	}
 	safe(runFiles(t, onlySnapshot(s), ""))
-	base.Accepted = []baselineEntry{{foreignObject, evil, []string{evil}}, {foreignObject, readDoc, []string{evil}}}
+	base.Accepted = []baselineEntry{{Finding: foreignObject, Route: evil, Actors: []string{evil}}, {Finding: foreignObject, Route: readDoc, Actors: []string{evil}}}
 	writeText(t, baseFile, base.String())
 	safe(runFiles(t, onlyBaseline(s), ""))
 	safe(runFiles(t, onlyBaseline(withFiles(adminsRead())), ""))
@@ -917,7 +917,7 @@ func FuzzFiles(f *testing.F) {
 			one := proven(foreignObject, "GET /a")
 			one.actors = []string{"anna"}
 			r.findings = append(r.findings, &one)
-			_, stale := r.acceptOld(l.Accepted)
+			_, stale, _ := r.acceptOld(l.Accepted)
 			r.aboutFile("y", "", stale)
 			check(r)
 			var again baseline
@@ -1001,5 +1001,5 @@ func TestProveInner(t *testing.T) {
 		Prove(t, build, "owner")
 		return
 	}
-	ProveRoutes(t, build, Proof{Defence: "owner", Routes: []string{readDoc}})
+	ProveRoutes(t, build, withReasons(t, build, Proof{Defence: "owner", Routes: []string{readDoc}})...)
 }

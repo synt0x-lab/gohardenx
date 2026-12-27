@@ -56,7 +56,7 @@ func TestLimitsAccepted(t *testing.T) {
 		if id == otherMethod {
 			actors = append(actors, "ben", Anonymous)
 		}
-		s.Exceptions = []Exception{{Route: routes[id], Finding: id, Actors: actors, Reason: "a test", Until: "2999-01-01"}}
+		s.Exceptions = []Exception{{Route: routes[id], Finding: id, Actors: actors, Evidence: evidenceOf(check(build()), id), Reason: "a test", Until: "2999-01-01"}}
 		if r := check(s); !r.green() || len(r.accepted) != 1 {
 			t.Errorf("%s: want one accepted, got:\n%s", id, r)
 		}
@@ -134,7 +134,7 @@ func init() {
 	put := "PUT " + spaceDoc
 	prove := func(build func(*testing.T, string) Spec, off, route, runs string) func(*testing.T) {
 		return func(t *testing.T) {
-			ProveRoutes(t, build, Proof{Defence: off, Routes: []string{route}, Runs: []string{runs}})
+			ProveRoutes(t, build, withReasons(t, build, Proof{Defence: off, Routes: []string{route}, Runs: []string{runs}})...)
 		}
 	}
 	forgedOnly := func(_ *testing.T, off string) Spec {

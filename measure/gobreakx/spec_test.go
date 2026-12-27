@@ -13,6 +13,8 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,8 +98,9 @@ func rules() access.Rules {
 	}
 }
 
-// newSpec describes the application. It is the same for both images.
-func newSpec(t *testing.T, env *environment, routes []string) attack.Spec {
+// newSpecs describes the application. It is the same for both images. The page of an event is public,
+// and that of a draft needs a code. One route has one rule, so drafts has a Spec of its own.
+func newSpecs(t *testing.T, env *environment, routes []string) (main, drafts attack.Spec) {
 	t.Helper()
 	db := env.db
 	roleOf := map[string]string{}
@@ -178,7 +181,7 @@ func newSpec(t *testing.T, env *environment, routes []string) attack.Spec {
 	}
 	json := func(s string) attack.Body { return attack.Body{ContentType: "application/json", Data: s} }
 
-	return attack.Spec{
+	main = attack.Spec{
 		Target:     attack.Loopback(env.proxy.URL).WithCertificate(env.proxy.Certificate()),
 		Routes:     routes,
 		LoginCheck: "GET /api/v1/me",
@@ -263,7 +266,7 @@ func newSpec(t *testing.T, env *environment, routes []string) attack.Spec {
 			"GET /e/style.css":                      {Shows: "{"},
 			"GET /api/v1/events":                    {Shows: `"seatsLeft"`},
 			"GET /api/v1/events/{eventId}/speakers": {Params: attack.Params{"eventId": seedEvent}, Shows: `"bio"`},
-			"POST /api/v1/session":                  {Body: json(`{"email":"guest@example.org","password":"` + password + `"}`), Shows: `"memberships"`},
+			"POST /api/v1/session":                  {Body: json(`{"email":"alice@example.org","password":"` + password + `"}`), Shows: `"memberships"`, AccountIn: "email", PasswordIn: "password"},
 			"POST /api/v1/password-reset":           {Body: json(`{"email":"guest@example.org"}`)},
 			"POST /api/v1/password-reset/confirm":   {Body: json(`{"token":"{token}","password":"a new long password"}`)},
 			"POST /api/v1/payments/notify":          {Body: json(`{"ticketId":{ticketId},"amountCents":4900,"status":"paid"}`)},
@@ -304,7 +307,63 @@ func newSpec(t *testing.T, env *environment, routes []string) attack.Spec {
 			"GET /api/v1/orgs/{org}/events/{eventId}/slides": {Shows: `"uploaded"`},
 			"GET /api/v1/admin/audit":                        {Shows: `"action"`},
 		},
+		// Nobody can disable an account here, or change a password while signed in. So Disable and
+		// EndOthers are not set.
+		Sessions: []attack.Session{
+			{Actor: "alice", Logout: "DELETE /api/v1/session", SignIn: "POST /api/v1/session"},
+			{
+				Actor: "ada",
+				NewUser: func(name string) (attack.Actor, error) {
+					email := name + "@example.test"
+					_, err := db.exec("INSERT INTO users (email, name, platform_admin) VALUES (%s, %s, TRUE)", quote(email), quote(name))
+					out := actor(name, email, "platform administrator")
+					out.User = email
+					return out, err
+				},
+				TakeRole: func(email string) error {
+					id, err := db.exec("SELECT id FROM users WHERE email = %s", quote(email))
+					if err != nil {
+						return err
+					}
+					if len(id) != 1 {
+						return fmt.Errorf("%d users, want one", len(id))
+					}
+					return send(env, "ada@example.org", "PATCH", "/api/v1/admin/users/"+id[0], json(`{"platformAdmin":false}`), nil)
+				},
+			},
+		},
 	}
+
+	const page = "GET /e/{org}/{slug}"
+	drafts = attack.Spec{
+		Target: main.Target, Routes: main.Routes, LoginCheck: main.LoginCheck, Actors: main.Actors,
+		Rules: access.Rules{page: access.Link("draft", "preview")},
+		// The application makes the code, and gives it to those who organize the event.
+		Objects: map[string]attack.Object{"draft": {Missing: attack.Params{"org": "no-such-org", "slug": "no-such-event"}, Owners: []string{"olivia", "alice", "carol"}, Read: page,
+			New: func(owner, marker string) (attack.Params, error) {
+				org, slug, id, err := event(owner, marker, 0)
+				if err != nil {
+					return nil, err
+				}
+				var answer bytes.Buffer
+				if err := send(env, owner+"@example.org", "GET", "/api/v1/orgs/"+org+"/events/"+id+"/preview-link", attack.Body{}, &answer); err != nil {
+					return nil, err
+				}
+				var link struct{ URL string }
+				if err := encoding.Unmarshal(answer.Bytes(), &link); err != nil {
+					return nil, err
+				}
+				to, err := url.Parse(link.URL)
+				if err != nil {
+					return nil, err
+				}
+				return attack.Params{"org": org, "slug": slug, "preview": to.Query().Get("preview")}, nil
+			}}},
+		Requests: map[string]attack.Request{page: {Query: map[string]string{"preview": "{preview}"}}},
+		LeftOut: []attack.LeftOut{{Reason: "the other Spec of this measurement attacks it",
+			Routes: slices.DeleteFunc(slices.Clone(routes), func(s string) bool { return s == page })}},
+	}
+	return main, drafts
 }
 
 // setUp adds what the demo data lacks: a guest who attacks nobody, an account for the

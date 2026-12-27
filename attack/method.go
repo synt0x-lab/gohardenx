@@ -1,6 +1,7 @@
 package attack
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"net/http"
@@ -108,20 +109,18 @@ func (r *runner) attackOverride(pl plan, got, turnedAway []success) {
 		}
 	}
 	ways = append(ways, naming{method: http.MethodGet})
-	safe, found := true, false
+	safe, found := true, overrides{}
 	for _, s := range turnedAway {
-		for _, n := range ways {
-			result := r.nameMethod(pl, s.cell, n)
-			safe = safe && result == noEffect
-			if result == tookEffect {
-				found = true
-				break
-			}
+		for _, n := range ways { // all of them, because one may be accepted already
+			safe = r.nameMethod(pl, s.cell, n, found) == noEffect && safe
 		}
 		// Such a refusal may come from the defence against CSRF.
 		safe = safe && !slices.Contains(pl.strange, s.cell.name)
 	}
-	if v := r.victim(got); v != nil && !found {
+	for _, method := range sortedKeys(found) {
+		r.reportOverride(found[method])
+	}
+	if v := r.victim(got); v != nil && len(found) == 0 {
 		for _, method := range []string{http.MethodPost, http.MethodGet} {
 			if method == p.method {
 				continue // attackCrossSite
@@ -131,8 +130,10 @@ func (r *runner) attackOverride(pl plan, got, turnedAway []success) {
 			if method == http.MethodGet {
 				c.forged.origin = "" // a browser does not send it with a form that uses GET
 			}
-			result := r.nameMethod(pl, c, naming{method: method, form: true})
+			abroad := overrides{}
+			result := r.nameMethod(pl, c, naming{method: method, form: true}, abroad)
 			if safe = safe && result == noEffect; result == tookEffect {
+				r.reportOverride(abroad[method])
 				break
 			}
 		}
@@ -152,9 +153,27 @@ const (
 	notKnown // reported or listed
 )
 
-// nameMethod sends the request of a cell in one of the ways, and reports it if that changes
+// overrides are the findings by the method that the request had. Each has all ways to name the other one.
+type overrides map[string]*override
+
+type override struct {
+	finding
+	ways   []string
+	after  string // the rest of the evidence
+	actors []string
+	status []int
+}
+
+func (r *runner) reportOverride(o *override) {
+	o.evidence += ". It was named with " + strings.Join(o.ways, "; ") + o.after
+	for i, actor := range o.actors {
+		r.report.add(o.finding, actor, "", o.status[i])
+	}
+}
+
+// nameMethod sends the request of a cell in one of the ways, and notes it if that changes
 // the object and the same request without the name does not.
-func (r *runner) nameMethod(pl plan, c cell, n naming) effect {
+func (r *runner) nameMethod(pl plan, c cell, n naming, found overrides) effect {
 	p := pl.pattern
 	send := func(kind attackKind) (outcome, *problem) {
 		clear(r.alive) // the last request may have weakened a login
@@ -194,16 +213,27 @@ func (r *runner) nameMethod(pl plan, c cell, n naming) effect {
 		note(&r.report.methodPlain, p.String()+": "+n.method+" as "+who)
 		return notKnown
 	}
-	f := proven(otherMethod, p.String())
+	o := found[named.method]
+	if o == nil {
+		o = &override{finding: proven(otherMethod, p.String())}
+		found[named.method] = o
+	}
+	f := &o.finding
 	f.by = kind
+	with := named.text(p.method, pl.request.Body, c.forged != nil)
+	note(&o.ways, with)
+	o.actors, o.status = append(o.actors, c.name), append(o.status, out.status)
+	what := named.method + " with " + with
 	f.evidence = fmt.Sprintf("the object was changed or gone when %s read it back, after a %s request that names %s, and not after the same request without that name",
 		r.readerText(pl.primary), named.method, p.method)
-	f.repeat = fmt.Sprintf("%s as %s, with %s (credentials omitted)", p.withMethod(named.method), c.name, named.text(p.method, pl.request.Body, c.forged != nil))
+	repeat := fmt.Sprintf("%s as %s, with %s (credentials omitted)", p.withMethod(named.method), c.name, with)
 	if c.forged != nil {
-		f.evidence += ". A form on another website can send it; a SameSite cookie may keep a browser from that, which cannot be seen here"
-		f.repeat += ", from another website"
+		what += ", from another website"
+		o.after = ". A form on another website can send it; a SameSite cookie may keep a browser from that, which cannot be seen here"
+		repeat += ", from another website"
 	}
-	r.report.add(f, c.name, "", out.status)
+	note(&f.what, what)
+	f.repeat = cmp.Or(f.repeat, repeat)
 	return tookEffect
 }
 

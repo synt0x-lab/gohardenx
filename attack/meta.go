@@ -10,8 +10,8 @@ import (
 // policies are what a page says about itself, in its headers and its head.
 type policies struct {
 	header   http.Header
-	scripts  bool   // a meta element limits scripts
-	referrer string // of the last meta element that counts, or ""
+	inHead   []string // the policies in meta elements that count
+	referrer string   // of the last meta element that counts, or ""
 }
 
 // pagePolicies reads the meta elements of an HTML page that a browser obeys. If in
@@ -69,7 +69,7 @@ func (p *policies) readHead(rest string) string {
 		case "html", "head", "base", "link":
 		case "meta":
 			if lower(attrs["http-equiv"]) == "content-security-policy" && !scripted {
-				p.scripts = p.scripts || limitsScripts(attrs["content"])
+				p.inHead = append(p.inHead, attrs["content"])
 			}
 			if v := referrerIn(attrs); v != "" {
 				p.referrer = v
@@ -183,6 +183,44 @@ func afterEnd(s, name string) (string, bool) {
 		}
 		return strings.CutPrefix(strings.TrimLeft(rest, " \t\r\n\f"), ">")
 	}
+}
+
+// each returns every policy that is enforced. All of them apply.
+func (p policies) each() []string {
+	out := slices.Clone(p.inHead)
+	for _, line := range p.header.Values("Content-Security-Policy") {
+		out = append(out, strings.Split(line, ",")...)
+	}
+	return out
+}
+
+// allowsInline reports whether the page has a policy about scripts, and still each of them lets
+// inline scripts, or handlers such as onclick, run.
+func (p policies) allowsInline() bool {
+	limited := slices.ContainsFunc(p.each(), limitsScripts)
+	for _, first := range []string{"script-src-elem", "script-src-attr"} {
+		if limited && !slices.ContainsFunc(p.each(), func(policy string) bool { return stopsInline(policy, first) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// stopsInline reports whether one policy stops inline scripts. The first directive that it has
+// counts, and no other: first, script-src, default-src. A nonce, a hash or strict-dynamic makes a
+// browser ignore unsafe-inline.
+func stopsInline(policy, first string) bool {
+	for _, name := range []string{first, "script-src", "default-src"} {
+		d := policyDirective(policy, name)
+		if d == nil {
+			continue
+		}
+		return !slices.Contains(d[1:], "'unsafe-inline'") || slices.ContainsFunc(d[1:], func(s string) bool {
+			return s == "'strict-dynamic'" || strings.HasSuffix(s, "'") && (strings.HasPrefix(s, "'nonce-") ||
+				strings.HasPrefix(s, "'sha256-") || strings.HasPrefix(s, "'sha384-") || strings.HasPrefix(s, "'sha512-"))
+		})
+	}
+	return false
 }
 
 // limitsScripts reports whether one policy says which scripts may run.

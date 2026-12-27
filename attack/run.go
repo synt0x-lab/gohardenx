@@ -42,16 +42,22 @@ type runner struct {
 
 	compared map[string]pattern // kinds that are compared with a missing one, and a route
 
-	only    map[string]bool    // the patterns of the rules to test; nil means all
-	kind    attackKind         // of the request that is being sent
-	asked   string             // the route that an OPTIONS request is about
-	last    map[string]session // the last login of each actor
-	reuse   bool               // that one will do
-	wrote   []string           // the routes that were asked to write, in order
-	aliveAt map[string]int     // how many there were when an actor was last seen to be signed in
-	ended   map[string]string  // what sinceAlive said about an actor
-	nowhere string             // a segment of a path that no route has
-	later   []func()           // attacks after which a user may keep more rights
+	only    map[string]bool        // the patterns of the rules to test; nil means all
+	kind    attackKind             // of the request that is being sent
+	asked   string                 // the route that an OPTIONS request is about
+	last    map[string]session     // the last login of each actor
+	reuse   bool                   // that one will do
+	wrote   []string               // the routes that were asked to write, in order
+	aliveAt map[string]int         // how many there were when an actor was last seen to be signed in
+	ended   map[string]string      // what sinceAlive said about an actor
+	nowhere string                 // a segment of a path that no route has
+	later   []func()               // attacks after which a user may keep more rights
+	about   string                 // the route that a request of an attack on logins belongs to
+	known   map[string]credentials // of a login of each actor, for the attacks on logins
+
+	links map[pattern]access.Rule // the rules with Link
+	codes map[string][]string     // every code that New returned, by kind
+	once  map[string]bool         // kinds whose Read shows an object only once
 }
 
 // problem says why an attack could not be judged.
@@ -69,11 +75,12 @@ func check(spec Spec) *report { return checkOnly(spec, nil, false) }
 // then no question. With slow, a very large body took too long before, and none is sent.
 func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 	r := &runner{alive: map[loginUse]session{}, only: only, nowhere: "none-" + newMarker()[3:15], last: map[string]session{}, aliveAt: map[string]int{}, ended: map[string]string{},
-		report:  &report{good: map[string][]seenAnswer{}, heldOn: map[string]int{}, ran: map[attackKind]ranOn{}, ranAny: ranOn{}, access: map[string][]userAccess{}, slowBody: slow},
+		report:  &report{good: map[string][]seenAnswer{}, heldOn: map[string]int{}, ran: map[attackKind]ranOn{}, ranAny: ranOn{}, notTried: spec.notTried(), access: map[string][]userAccess{}, slowBody: slow},
 		answers: answers{checks: map[string]*tally{}}, listed: map[string]bool{}, compared: map[string]pattern{}}
 	r.spec = spec.caught(func(err error) {
 		r.report.add(finding{verdict: inconclusive, title: "Refusals did not return", evidence: explain("Refusals returned an error", err)}, "", "", 0)
 	})
+	r.findLinks()
 	if !r.validate() || !r.checkAnonymous() {
 		return r.report
 	}
@@ -90,6 +97,8 @@ func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 	}
 	r.judgeAnswers()
 	r.sayWhoSends()
+	r.attackSessions()
+	r.judgeCookies()
 	r.report.accept(slices.DeleteFunc(slices.Clone(spec.Exceptions), func(e Exception) bool { return only != nil && !only[e.route()] }))
 	return r.report
 }
@@ -166,6 +175,16 @@ func (r *runner) validate() bool {
 	for i, e := range s.Exceptions {
 		if why := e.invalid(); why != "" {
 			bad(fmt.Sprintf("bad exception number %d", i+1), why)
+		}
+	}
+	for i := range s.Sessions {
+		if why := r.invalidSession(i); why != "" {
+			bad(fmt.Sprintf("bad Sessions number %d", i+1), why)
+		}
+	}
+	for _, key := range sortedKeys(s.Requests) {
+		if why := r.invalidAccount(key); why != "" {
+			bad("Requests of "+key+" cannot be used", why)
 		}
 	}
 	for i, l := range s.LeftOut {

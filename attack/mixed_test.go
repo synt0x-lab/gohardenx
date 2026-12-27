@@ -137,7 +137,7 @@ func TestMixedIDs(t *testing.T) {
 		if len(r.brokenBy()) != 3 || r.count(broken) != 3 || r.count(inconclusive) != 0 {
 			t.Errorf("%s: want three routes broken, got:\n%s", hole, r)
 		}
-		for _, want := range []string{"an ID of another user is accepted next to an own one [CWE-639]", values, "actors:   anna, ben\n"} {
+		for _, want := range []string{"an ID of another user is accepted next to an own one [CWE-639]", "after a request with " + values, " as anna, with " + values, "actors:   anna, ben\n"} {
 			if strings.Count(r.String(), want) != 3 {
 				t.Errorf("%s: want %q three times, got:\n%s", hole, want, r)
 			}
