@@ -57,6 +57,12 @@ A test that reads the text of an error of `Login`, `Auth` or `New` in the report
   Every try gets a new object, so a code may work only once. No code gets into the report or a file, not even a wrong
   one. The report lists the wrong codes that could not be tried, such as half of a code with one character, and the pages that open with
   a code and may be stored by a cache. An object without a code is not tried: always refuse an empty stored code.
+- **Three tools that take a defence out from the outside,** for the build function of `Prove` and `ProveRoutes`. They
+  panic outside a test, and say at the end of the test if they found nothing to take out.
+  - `attack.DropHeaders` removes headers from every answer, also from streams and from answers such as 103.
+  - `attack.ChangeRequests` edits a copy of every request before the application gets it.
+  - `attack.ReplaceQueries` returns a `*sql.DB` that sends another text for each `attack.Query`, and calls
+    `Trace.Ran` with its `Name`. It uses the connections of your pool and gives them back.
 - `Proof.Unproven` says why no proof is needed for some attacked routes. The report always lists them
   with the reason.
 - `Prove` lists the attacked routes on which the loss of no defence was noticed.

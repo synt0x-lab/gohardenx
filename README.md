@@ -238,6 +238,28 @@ test fails. Then this test would not notice the loss. No attack may try what the
 prevents, a second check may refuse the same request, or the application does not use what
 you took out.
 
+If the application has no place to take a defence out, these do it from the outside. `DropHeaders` removes
+headers of the answers. `ChangeRequests` edits each request before the application gets it. `ReplaceQueries` sends
+another text for a query, through `database/sql`:
+
+```go
+		case "no-store":
+			s.Target = attack.Handler(attack.DropHeaders(t, a, "Cache-Control"))
+		case "cross-origin":
+			s.Target = attack.Handler(attack.ChangeRequests(t, a, func(r *http.Request) {
+				r.Header.Del("Sec-Fetch-Site")
+				r.Header.Del("Origin")
+			}))
+		case "note-owner":
+			db = attack.ReplaceQueries(t, db, trace, attack.Query{
+				Name: "findNote", Old: findNote, New: strings.Replace(findNote, "owner = ?", "? IS NOT NULL", 1),
+			})
+```
+
+`Old` must be the whole text that the application sends. If one of them finds nothing to take out, a good
+defence looks `UNGUARDED` or `UNPROVEN`, and the output of the test says why. If only some of several queries
+were not sent, just `Runs` in a `Proof` shows it.
+
 Keep the code that removes a defence in a `_test.go` file. Then it is not a part of your real
 program, and no setting can switch the defence off there.
 
