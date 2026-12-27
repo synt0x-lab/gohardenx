@@ -1001,5 +1001,5 @@ func TestProveInner(t *testing.T) {
 		Prove(t, build, "owner")
 		return
 	}
-	ProveRoutes(t, build, Proof{Defence: "owner", Routes: []string{readDoc}})
+	ProveRoutes(t, build, withReasons(t, build, Proof{Defence: "owner", Routes: []string{readDoc}})...)
 }

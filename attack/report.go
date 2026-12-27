@@ -79,6 +79,8 @@ type report struct {
 	countsNothing   []string
 	listUnchecked   []string
 	listNoRule      []string // kinds
+	inlineScripts   []string
+	existence       []string // not compared with a missing object
 	missingUnknown  []string // keys
 	missingUnsure   []string // kinds
 	nobody          []string
@@ -297,8 +299,10 @@ func (r *report) String() string {
 	list("Lists were not checked for these objects: Rules has no entry for their Read", r.listNoRule)
 	list("Nobody may use these, as the rules say. Only one address of each was tried.\nIf such a route works for somebody, its rule is wrong", r.nobody)
 	list("What no other route serves. Only one address was tried", r.fallbacks)
+	list("Not checked whether a refused actor can tell that the object exists. Set\nMissing in Objects, or RevealsExistence in the rule", r.existence)
 	list("Read answers for Object.Missing without an error. Check that no such object exists", r.missingUnsure)
 	list("Object.Missing has keys that New does not return. They may be misspelled", r.missingUnknown)
+	list("The Content-Security-Policy allows inline scripts ('unsafe-inline'), so it does\nnot stop a script that somebody puts into the page", r.inlineScripts)
 	list("Skipped, as SkipChecks says", r.skipped)
 	list("Skipped, although every answer has it. SkipChecks may not be needed", r.skippedGood)
 	list("The session cookie has no Secure here. That is right only without HTTPS:\nsee Target.WithHTTPS", r.notSecure)

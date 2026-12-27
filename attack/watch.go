@@ -17,11 +17,15 @@ type watch struct {
 	params  Params
 	before  exchange
 	after   exchange
-	gone    bool     // the marker is no longer there
-	idles   []*watch // the control rounds, if there were any
-	expired bool     // the login of the reader ended; after comes from a new one
+	gone    bool          // the marker is no longer there
+	idles   []*watch      // the control rounds, if there were any
+	expired bool          // the login of the reader ended; after comes from a new one
+	pause   time.Duration // waited before the second look
 
-	deltaOnce, sortedOnce []string // the results of delta and sorted, which are asked for often
+	wordy bool // the attack changed letters, perhaps in a word that also changes by itself
+
+	deltaOnce, sortedOnce []string    // the results of delta and sorted, which are asked for often
+	wordsOnce             [2][]string // the same for bothWords
 }
 
 func (r *runner) readerOf(kind, owner string) string {
@@ -73,6 +77,9 @@ func (r *runner) lookAgain(w *watch, kind string, params Params, marker string) 
 	failed := func(status int) *problem {
 		return &problem{title: "the object could not be read back", reason: "Read failed after the attack", status: status}
 	}
+	if w.pause > 0 {
+		sleep(w.pause)
+	}
 	res, prob := r.read(w.reader, kind, params)
 	if prob != nil {
 		return prob
@@ -94,7 +101,7 @@ func (r *runner) lookAgain(w *watch, kind string, params Params, marker string) 
 		}
 		w.gone, w.expired = !res.shows(marker, params), true
 	}
-	w.after, w.deltaOnce, w.sortedOnce = res, nil, nil
+	w.after, w.deltaOnce, w.sortedOnce, w.wordsOnce = res, nil, nil, [2][]string{}
 	if changed(w.delta()) {
 		clear(r.alive) // a GET can write too
 	}
@@ -110,7 +117,7 @@ func (w *watch) delta() []string {
 }
 
 func (w *watch) findDelta() []string {
-	a, b := rawPieces(outcome{exchange: w.before}), rawPieces(outcome{exchange: w.after})
+	a, b := w.bothWords()
 	if len(a) != len(b) {
 		return []string{"longer or shorter"}
 	}
@@ -125,7 +132,8 @@ func (w *watch) findDelta() []string {
 // map of Go has another order each time, and then a real change is never at the same place.
 func (w *watch) sorted() []string {
 	if w.sortedOnce == nil {
-		a, b := rawPieces(outcome{exchange: w.before}), rawPieces(outcome{exchange: w.after})
+		a, b := w.bothWords()
+		a, b = slices.Clone(a), slices.Clone(b)
 		slices.Sort(a)
 		slices.Sort(b)
 		w.sortedOnce = []string{strconv.FormatBool(!slices.Equal(a, b))}
@@ -137,7 +145,8 @@ func (w *watch) sorted() []string {
 func (w *watch) onlyOrder() bool { return changed(w.delta()) && !changed(w.sorted()) }
 
 func (w *watch) markerAt() int {
-	return slices.IndexFunc(rawPieces(outcome{exchange: w.before}), func(p string) bool { return strings.Contains(p, w.marker) })
+	before, _ := w.bothWords()
+	return slices.IndexFunc(before, func(p string) bool { return strings.Contains(p, w.marker) })
 }
 
 // near cuts the delta to the surroundings of the marker, always at the same
@@ -200,36 +209,121 @@ func (w *watch) changedForSure(out outcome) bool {
 
 // confirmChange is called when Read shows something else after the attack,
 // although the marker is still there. A clock or a counter can do that too. So
-// it repeats the attack on new objects, in turn with rounds in which the actor
+// it repeats the attack; see repeat.
+//
+// A clock that moves on in steps, such as every 15.6 milliseconds on Windows, can keep time with
+// the requests. Then it moves in every round with an attack and in no other one, or only
+// in some. So before the result is a change or unknown, the page is looked at without an attack.
+//
+// A clock can also stand in one word with what the attack changed, as in "10-1700000000". So the
+// parts of such a word are looked at one by one.
+func (r *runner) confirmChange(pl plan, c cell, first *watch) (bool, *problem) {
+	out := r.repeat(pl, c, first, 0)
+	if out.problem != nil && out.decided || out.changed && (out.decided || out.noClock()) {
+		return out.changed, out.problem
+	}
+	// The object of the first attack may have left a list that shows only the newest ones.
+	last := out.attacked[len(out.attacked)-1]
+	parts, sure := r.stillAlone(pl, last, out.inWords())
+	switch {
+	case sure && len(parts) > 0:
+		first.wordy = last.letters(parts)
+		return true, nil
+	case len(parts) > 0 && !out.changed:
+		return false, cannotTell()
+	case out.decided:
+		return out.changed, out.problem
+	}
+	alone, always := r.watchAlone(pl, last)
+	if always {
+		// Now the clock moves on in every round, also in those without an attack.
+		out = r.repeat(pl, c, first, lookPause)
+		if parts = out.inWords(); out.decided || !out.changed || len(parts) == 0 {
+			return out.changed, out.problem
+		}
+		// Something else may have changed each time, such as a token, and a slower clock did not.
+		last = out.attacked[len(out.attacked)-1]
+		if parts, sure = r.stillAlone(pl, last, parts); sure && len(parts) > 0 {
+			first.wordy = last.letters(parts)
+			return true, nil
+		}
+		return false, cannotTell()
+	}
+	alone = append(alone, out.idle...)
+	byItself := !slices.ContainsFunc(out.attacked, func(w *watch) bool { return changed(w.delta()) && !explains(alone, w) })
+	switch {
+	case out.changed && !byItself:
+		return true, nil
+	case !out.changed && byItself && explains(alone, first) && moves(out.attacked)-moves(out.idle) <= byChance:
+		return false, nil
+	}
+	return false, cannotTell()
+}
+
+func cannotTell() *problem {
+	return &problem{title: "cannot tell whether the attack changed the object",
+		reason: "what Read shows also changes without an attack; choose a Read that shows only this object, or give a list a fixed order"}
+}
+
+// byChance is how many more rounds with an attack than without one may show a change that has
+// nothing to do with the attack.
+const byChance = 3
+
+// moves counts the rounds in which something changed.
+func moves(rounds []*watch) int {
+	n := 0
+	for _, w := range rounds {
+		if changed(w.delta()) {
+			n++
+		}
+	}
+	return n
+}
+
+// repeated is the result of repeat.
+type repeated struct {
+	attacked, idle, inOrder []*watch
+	decided                 bool // whatever the page does by itself
+	changed                 bool
+	problem                 *problem
+}
+
+// repeat repeats the attack on new objects, in turn with rounds in which the actor
 // only opens LoginCheck, and looks for what changes in the first kind of round
 // and never in the second.
 //
 // A change that happens once per account, such as a new follower, is not seen
 // again. So before the change in first is put down to a clock, the same place
 // must have changed without an attack too.
-func (r *runner) confirmChange(pl plan, c cell, first *watch) (bool, *problem) {
+func (r *runner) repeat(pl plan, c cell, first *watch, pause time.Duration) (res repeated) {
 	var fine, coarse, near, sorted [2][][]string // attacked, idle
-	var idle []*watch
+	decided := func(changed bool, prob *problem) repeated {
+		res.decided, res.changed, res.problem = true, changed, prob
+		return res
+	}
 	for round := 1; round <= surely; round++ {
 		for i := range 2 {
 			// The order alternates, so that nothing with a period of two fits.
 			side := (i + round + 1) % 2
-			w := &watch{idle: side == 1}
+			w := &watch{idle: side == 1, pause: pause}
 			clear(r.alive) // both kinds of round sign in the same number of times
 			out := r.request(pl, c, nil, w)
 			if out.problem != nil {
-				return false, out.problem
+				return decided(false, out.problem)
 			}
 			if out.same {
-				return false, &problem{title: "the attack with an own and a foreign ID cannot be repeated",
-					reason: "New returned the same value for both users in a later round"}
+				return decided(false, &problem{title: "the attack with an own and a foreign ID cannot be repeated",
+					reason: "New returned the same value for both users in a later round"})
 			}
 			if side == 0 && w.changedForSure(out) {
-				return true, nil
+				return decided(true, nil)
 			}
+			res.inOrder = append(res.inOrder, w)
 			if w.idle {
-				idle = append(idle, w)
-				first.idles = idle
+				res.idle = append(res.idle, w)
+				first.idles = res.idle
+			} else {
+				res.attacked = append(res.attacked, w)
 			}
 			d := w.delta()
 			fine[side] = append(fine[side], d)
@@ -247,29 +341,60 @@ func (r *runner) confirmChange(pl plan, c cell, first *watch) (bool, *problem) {
 		// Nor does it matter in a list in random order, if nothing but its order ever changes. An
 		// attack that sorts a list changes it more often than it changes by itself, and a few
 		// rounds are not enough to tell.
-		moved := [2]int{}
-		for i, side := range coarse {
-			for _, d := range side {
-				if d[0] == "true" {
-					moved[i]++
-				}
-			}
-		}
 		shuffled := bag == alike && sorted[0][0][0] == "false" && !varies(sorted[0], 0) &&
-			round >= 8 && moved[1] > 0 && moved[0]-moved[1] <= 3
+			round >= 8 && moves(res.idle) > 0 && moves(res.attacked)-moves(res.idle) <= byChance
 		if still || shuffled || parts == alike && bag == alike {
-			if c.allowed || explains(idle, first) || r.changesByItself(pl, first) {
-				return false, nil
+			if round < surely && len(res.inWords()) > 0 {
+				continue // perhaps by chance
 			}
-			return false, &problem{title: "the object changed after the first attack, but not when it was repeated",
-				reason: "the attack may work once per account, such as sharing or following; check what the route does before it refuses"}
+			if c.allowed || explains(res.idle, first) || r.changesByItself(pl, first, res.attacked[len(res.attacked)-1]) {
+				return decided(false, nil)
+			}
+			return decided(false, &problem{title: "the object changed after the first attack, but not when it was repeated",
+				reason: "the attack may work once per account, such as sharing or following; check what the route does before it refuses"})
 		}
 	}
-	if onlyAttacked(coarse[0], coarse[1]) || onlyAttacked(fine[0], fine[1]) || onlyAttacked(near[0], near[1]) || onlyAttacked(sorted[0], sorted[1]) {
-		return true, nil
+	res.changed = onlyAttacked(coarse[0], coarse[1]) || onlyAttacked(fine[0], fine[1]) || onlyAttacked(near[0], near[1]) || onlyAttacked(sorted[0], sorted[1])
+	if !res.changed {
+		res.problem = cannotTell()
 	}
-	return false, &problem{title: "cannot tell whether the attack changed the object",
-		reason: "what Read shows also changes without an attack; choose a Read that shows only this object, or give a list a fixed order"}
+	return res
+}
+
+// noClock reports whether what changed with each attack, and never without one, cannot be a clock.
+// Either each attack added or removed the same number of words, or there is a piece that is the
+// same before each round, or one that never moves on between two rounds.
+func (res repeated) noClock() bool {
+	var attacked, idle, before, after [][]string
+	var grew, still []int
+	for _, w := range res.inOrder {
+		a, b := w.bothWords()
+		before, after = append(before, a), append(after, b)
+		if w.idle {
+			idle, still = append(idle, w.delta()), append(still, len(b)-len(a))
+		} else {
+			attacked, grew = append(attacked, w.delta()), append(grew, len(b)-len(a))
+		}
+	}
+	if grew[0] != 0 && len(slices.Compact(grew)) == 1 && !slices.ContainsFunc(still, func(n int) bool { return n != 0 }) {
+		return true
+	}
+	if _, ok := sameLen(slices.Concat(before, after)); !ok {
+		return false
+	}
+	for i := range before[0] {
+		if varies(attacked, i) || varies(idle, i) || attacked[0][i] != "true" || idle[0][i] != "false" {
+			continue
+		}
+		steady := true
+		for n := 1; n < len(before); n++ {
+			steady = steady && before[n][i] == after[n-1][i]
+		}
+		if steady || !varies(before, i) {
+			return true
+		}
+	}
+	return false
 }
 
 // onlyAttacked reports whether something changed in every attacked round and in no idle one. The
@@ -323,34 +448,65 @@ func explains(others []*watch, first *watch) bool {
 	return true
 }
 
-// lookPause is shorter in tests whose clocks count looks.
+// lookPause is shorter in tests whose clocks count looks. It is longer than the steps of the
+// clock of any common system.
 var lookPause = 30 * time.Millisecond
 
-// changesByItself keeps looking at the object of the first attack for a little
-// more than a second, so that a clock with seconds moves on.
-func (r *runner) changesByItself(pl plan, first *watch) bool {
-	const looks = 40
-	var start exchange
+// looks is how often lookOn looks.
+const looks = 40
+
+// sleep is another one in tests that have a time of their own.
+var sleep = time.Sleep
+
+// changesByItself keeps looking at the object of the last attack for a little more than a second,
+// so that a clock with seconds moves on, and reports whether that explains what changed in first.
+func (r *runner) changesByItself(pl plan, first, last *watch) bool {
 	var seen []*watch
+	found := false
+	r.lookOn(pl, last, func(w *watch) bool {
+		seen = append(seen, w)
+		found = explains(seen, first)
+		return !found
+	})
+	return found
+}
+
+// watchAlone returns what changes without an attack in the same time. With always, the page
+// showed something else each time, and there is no more to see.
+func (r *runner) watchAlone(pl plan, last *watch) (seen []*watch, always bool) {
+	const enough = 5
+	always = true
+	r.lookOn(pl, last, func(w *watch) bool {
+		before := w.before
+		if len(seen) > 0 {
+			before = seen[len(seen)-1].after
+		}
+		always = always && changed((&watch{before: before, after: w.after}).delta())
+		seen = append(seen, w)
+		return !always || len(seen) < enough
+	})
+	return seen, always && len(seen) >= enough
+}
+
+// lookOn looks at the object of an earlier round again and again, and compares each look with the
+// first of them. It ends early if see returns false, or if the object cannot be seen.
+func (r *runner) lookOn(pl plan, round *watch, see func(*watch) bool) {
+	var start exchange
 	for i := range looks + 1 {
 		if i > 0 {
-			time.Sleep(lookPause)
+			sleep(lookPause)
 		}
-		if _, prob := r.idle(first.actor); prob != nil {
-			return false
+		if _, prob := r.idle(round.actor); prob != nil {
+			return
 		}
-		res, prob := r.read(first.reader, pl.primary, first.params)
-		if prob != nil || cannotJudge(res.status) || !res.shows(first.marker, first.params) {
-			return false
+		res, prob := r.read(round.reader, pl.primary, round.params)
+		if prob != nil || cannotJudge(res.status) || !res.shows(round.marker, round.params) {
+			return
 		}
 		if i == 0 {
 			start = res
-			continue
-		}
-		seen = append(seen, &watch{marker: first.marker, before: start, after: res})
-		if explains(seen, first) {
-			return true
+		} else if !see(&watch{marker: round.marker, before: start, after: res}) {
+			return
 		}
 	}
-	return false
 }

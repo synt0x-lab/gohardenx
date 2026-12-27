@@ -38,7 +38,7 @@ func TestReadme(t *testing.T) {
 			t.Errorf("no sample has this %q part of the README:\n%s", kind, text)
 		}
 	}
-	if seen["go"] != 6 || seen["text"] != 2 {
+	if seen["go"] != 7 || seen["text"] != 2 {
 		t.Errorf("the README has other parts than this test knows: %v", seen)
 	}
 }

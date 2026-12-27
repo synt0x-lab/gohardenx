@@ -8,6 +8,55 @@ Each adapter has a version of its own. Its changes are listed here too, under it
 
 ## [Unreleased]
 
+**A test that was green can fail now, although your application did not change.** These are the
+reasons:
+
+- **`ProveRoutes` is stricter.** Every route that is attacked needs a `Proof`, or a reason in
+  `Proof.Unproven`. The report prints the lines to copy. `Prove` gives the same verdicts as before.
+- **`ProveRoutes` asks for `Runs`** if code in place of the defence called `Trace.Ran` for the attack
+  that succeeded, and `Runs` is empty. The report prints the names to copy.
+- **`GHX-ACCESS-07` is also found under a rule without an owner,** such as
+  `access.Roles("admin").On("ticket")`: a refused user gets another answer for an object that exists
+  than for one that does not. This needs `Object.Missing`. If existence is no secret, say so with
+  `RevealsExistence` in the rule.
+- A change is INCONCLUSIVE now if the same place on the page also changes by itself, and gohardenx
+  cannot tell the two apart. Some of these were BROKEN before.
+- An attack that changes something inside a word with a clock is found now. See "Fixed".
+
+**A test that failed can be green now.** v0.2.0 could report an attack that did not succeed. See "Fixed".
+
+A test that reads the text of an error of `Login`, `Auth` or `New` in the report needs a change.
+
+### Added
+
+- `Proof.Unproven` says why no proof is needed for some attacked routes. The report always lists them
+  with the reason.
+- `Prove` lists the attacked routes on which the loss of no defence was noticed.
+- The report lists pages whose Content-Security-Policy allows inline scripts with `'unsafe-inline'`. It
+  is no finding. A nonce, a hash or `'strict-dynamic'` makes a browser ignore that word, so such a page is not
+  listed.
+- The report lists routes for which it did not check whether a refused user can tell that an object
+  exists, because `Missing` is not set or does not fit.
+
+### Changed
+
+- If `Login`, `Auth` or `New` returns an error, the report shows its type and the types of the errors in
+  it. The text is still withheld, except that of `attack.Printable`.
+- For `GET /` without `attack.Tail`, the report says how to attack the start page.
+- The comment of `Spec.LeftOut` advises against a list that is computed.
+
+### Fixed
+
+- **A correct application could be BROKEN because of a clock.** This happened if a page shows a time
+  with parts of a second, and the clock of the computer moves in steps, as it can on Windows.
+  With some request times, the clock moved on in each round with the attack and in no round without it. The
+  findings were `GHX-CSRF-01`, `GHX-CSRF-02`, `GHX-METHOD-01`, `GHX-ACCESS-04` and `GHX-ACCESS-05`. Now
+  gohardenx watches such a page without an attack, and waits between the rounds. That takes a few seconds
+  at most for each such check.
+- **A test could be green although an attack changed something,** if that stands in one word with a time that
+  changes at every look, as in `10-1700000000123`. Now gohardenx looks at the letters and the digits of such a word
+  one by one. **One limit is left:** if an attack changes such a word only the first time, the test can stay green.
+
 ## [0.2.0] - 2026-12-25
 
 **A test that was green can fail now, although your application did not change.** Your tests need

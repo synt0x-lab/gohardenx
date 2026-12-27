@@ -1065,20 +1065,20 @@ func init() {
 		not   []string
 	}{
 		"CORS": {func(t *testing.T) {
-			ProveRoutes(t, missing, Proof{Defence: "origins", Routes: []string{"GET /me", readIt, putNote}, Runs: []string{"origins"}})
+			ProveRoutes(t, missing, withReasons(t, missing, Proof{Defence: "origins", Routes: []string{"GET /me", readIt, putNote}, Runs: []string{"origins"}})...)
 		}, true, []string{"\nGUARDED  origins:", foreignRead + "  GET /me", foreignRead + "  " + readIt, foreignWrite + "  " + putNote}, []string{"UNPROVEN"}},
 		"CORS, Prove": {func(t *testing.T) { Prove(t, missing, "origins") }, true, []string{"\nGUARDED  origins:", foreignRead}, nil},
 		"CORS, other code": {func(t *testing.T) {
-			ProveRoutes(t, missing, Proof{Defence: "origins", Routes: []string{"GET /me"}, Runs: []string{"addresses"}})
+			ProveRoutes(t, missing, withReasons(t, missing, Proof{Defence: "origins", Routes: []string{"GET /me"}, Runs: []string{"addresses"}})...)
 		}, false, []string{"UNPROVEN  origins: an attack succeeds without it, but did not reach the code in its place (addresses)"}, []string{"\nGUARDED"}},
 		"redirect": {func(t *testing.T) {
-			ProveRoutes(t, missing, Proof{Defence: "addresses", Routes: []string{"GET /page"}, Runs: []string{"addresses"}})
+			ProveRoutes(t, missing, withReasons(t, missing, Proof{Defence: "addresses", Routes: []string{"GET /page"}, Runs: []string{"addresses"}})...)
 		}, true, []string{"\nGUARDED  addresses:", openRedirect + "  GET /page"}, []string{"UNPROVEN"}},
 		"redirect, ran only for an allowed actor": {func(t *testing.T) {
-			ProveRoutes(t, missing, Proof{Defence: "late", Routes: []string{"GET /page"}, Runs: []string{"late"}})
+			ProveRoutes(t, missing, withReasons(t, missing, Proof{Defence: "late", Routes: []string{"GET /page"}, Runs: []string{"late"}})...)
 		}, false, []string{"UNPROVEN  late: no attack reached the code in its place (late)"}, []string{"UNGUARDED", "\nGUARDED"}},
 		"public page, signed in": {func(t *testing.T) {
-			ProveRoutes(t, greets, Proof{Defence: "no-store", Routes: []string{"GET /page"}})
+			ProveRoutes(t, greets, withReasons(t, greets, Proof{Defence: "no-store", Routes: []string{"GET /page"}})...)
 		}, true, []string{"\nGUARDED  no-store:", storedPublic + "  GET /page"}, []string{"UNPROVEN"}},
 	} {
 		proofCases[name] = c

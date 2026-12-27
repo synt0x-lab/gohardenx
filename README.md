@@ -197,9 +197,19 @@ GUARDED  owner-check: without it, these are broken
   GHX-ACCESS-04  POST /notes/{id}: somebody gets at an object of another user
 ```
 
-`Prove` is content if one route shows the loss. `attack.ProveRoutes` asks for each route that
-you name. With `attack.Trace`, it also checks that an attack reached the code in place of the
-defence.
+`Prove` is content if one route shows the loss, and lists the routes that showed none.
+`attack.ProveRoutes` asks for every route that is attacked. If a route needs no proof, say why. `without`
+is the function that the call of `Prove` above gets:
+
+```go
+	attack.ProveRoutes(t, without,
+		attack.Proof{Defence: "owner-check", Routes: []string{"GET /notes/{id}", "POST /notes/{id}"}},
+		attack.Proof{Defence: "admin-only", Routes: []string{"GET /admin/users"}},
+		attack.Proof{Unproven: "only shows who is signed in", Routes: []string{"GET /account"}},
+	)
+```
+
+With `attack.Trace`, it also checks that an attack reached the code in place of the defence.
 
 If the attacks do not succeed without the defence either, the result is `UNGUARDED`, and the
 test fails. Then this test would not notice the loss. No attack may try what the defence

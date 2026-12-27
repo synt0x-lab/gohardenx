@@ -134,7 +134,7 @@ func init() {
 	put := "PUT " + spaceDoc
 	prove := func(build func(*testing.T, string) Spec, off, route, runs string) func(*testing.T) {
 		return func(t *testing.T) {
-			ProveRoutes(t, build, Proof{Defence: off, Routes: []string{route}, Runs: []string{runs}})
+			ProveRoutes(t, build, withReasons(t, build, Proof{Defence: off, Routes: []string{route}, Runs: []string{runs}})...)
 		}
 	}
 	forgedOnly := func(_ *testing.T, off string) Spec {

@@ -17,8 +17,9 @@ import (
 // One about an answer, such as a missing header, counts only if a successful answer
 // of the complete application had what is now missing.
 //
-// One broken route is enough. ProveRoutes asks for each route that a defence holds. If
-// Spec.Trace is set, the report says more about a defence that is not guarded.
+// One broken route is enough. The attacked routes on which no loss was noticed are listed, and
+// ProveRoutes asks for each route that a defence holds. If Spec.Trace is set, the report says more
+// about a defence that is not guarded.
 //
 // Build must fail for a name that it does not know. Keep the code that removes
 // a defence in a _test.go file, so that it is never part of the real program.
@@ -42,11 +43,20 @@ func Prove(t *testing.T, build func(t *testing.T, off string) Spec, defences ...
 	if full == nil {
 		return
 	}
+	var noticed []string // routes
+	defer func() {
+		if rest := slices.DeleteFunc(slices.Clone(full.attacked), func(s string) bool { return slices.Contains(noticed, s) }); len(rest) > 0 {
+			t.Logf("\nThe loss of no defence was noticed on these attacked routes. ProveRoutes can\nrequire it:\n  %s", strings.Join(rest, "\n  "))
+		}
+	}()
 	for _, d := range defences {
 		t.Run("without "+d, func(t *testing.T) {
 			r, trace := buildAndCheck(t, build, d, nil, full)
 			if r == nil {
 				return
+			}
+			for _, f := range r.proving(full) {
+				note(&noticed, f.route)
 			}
 			switch by := r.proofs(full); {
 			case len(by) > 0:

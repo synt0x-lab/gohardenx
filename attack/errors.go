@@ -10,8 +10,8 @@ import (
 )
 
 // Printable returns an error whose text the report may show, for errors from
-// Login, New and Auth. The text of every other error is withheld, because it may
-// hold a password or a token. That includes cause, which may be nil, and any
+// Login, New and Auth. Of every other error, the report shows only the type, because the
+// text may hold a password or a token. That includes cause, which may be nil, and any
 // error that wraps this one:
 //
 //	return nil, attack.Printable("the database has no table for sessions", err)
@@ -36,7 +36,31 @@ func explain(sentence string, err error) string {
 		what, _, _ := strings.Cut(sentence, " returned an error")
 		return what + " " + v.Error()
 	}
-	return sentence + "; its text is withheld, because it may hold secrets (see attack.Printable)"
+	return sentence + " of type " + strings.Join(typesOf(err), ", ") + "; its text is withheld, because it may hold secrets. " +
+		"Look at it with t.Log there, or return attack.Printable"
+}
+
+// typesOf names the types of an error and of those that it wraps, from the outside to the inside.
+func typesOf(err error) []string {
+	const most = 8
+	var out []string
+	var add func(error)
+	add = func(err error) {
+		if err == nil || len(out) == most {
+			return
+		}
+		out = append(out, fmt.Sprintf("%T", err))
+		switch e := err.(type) { //nolint:errorlint // each layer is looked at
+		case interface{ Unwrap() error }:
+			add(e.Unwrap())
+		case interface{ Unwrap() []error }:
+			for _, inner := range e.Unwrap() {
+				add(inner)
+			}
+		}
+	}
+	add(err)
+	return out
 }
 
 // panicked stands for a panic in a function of the Spec. Go would print the value and end the

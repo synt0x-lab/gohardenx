@@ -37,7 +37,7 @@ var headerChecks = []headerCheck{
 	{"Content-Security-Policy", scriptPolicy,
 		"it has neither script-src nor default-src, so nothing limits an injected script", true,
 		func(p policies) bool {
-			return p.scripts || directive(p.header, "script-src") != nil || directive(p.header, "default-src") != nil
+			return slices.ContainsFunc(p.each(), limitsScripts)
 		}},
 	{"Referrer-Policy", referrerPolicy,
 		"it is missing, unknown or unsafe-url, so addresses may reach other sites", true, policies.hidesAddresses},
@@ -135,6 +135,9 @@ func (r *runner) observe(s session, p pattern, params Params, out exchange) {
 			if html || !c.html {
 				a.count(c.name, c.good(page), route, out.status)
 			}
+		}
+		if html && page.allowsInline() && r.spec.skipReason("Content-Security-Policy") == "" {
+			note(&r.report.inlineScripts, route)
 		}
 	}
 	if s.actor != nil && p.method == http.MethodGet && storable(out.status, out.header) {

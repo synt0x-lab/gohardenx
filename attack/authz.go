@@ -272,13 +272,14 @@ type outcome struct {
 	same    bool   // not sent: the own and the foreign values are equal
 	untried bool   // not sent: it may reach a route that is left out or has no rule
 
-	sawMarker   bool   // the response holds the marker of the object
-	onlyInValue bool   // it holds the marker, but only inside a value that New returned
-	unnamed     bool   // no value of the object is in the request
-	sawText     bool   // the response holds Request.Shows
-	changed     bool   // the object is different or gone when read back
-	loggedOut   bool   // the request ended the session
-	seen        *watch // what Read showed before and after
+	sawMarker   bool     // the response holds the marker of the object
+	onlyInValue bool     // it holds the marker, but only inside a value that New returned
+	named       []string // the values of the object that are in the request, by their name in New
+	unnamed     bool     // there is none
+	sawText     bool     // the response holds Request.Shows
+	changed     bool     // the object is different or gone when read back
+	loggedOut   bool     // the request ended the session
+	seen        *watch   // what Read showed before and after
 }
 
 // proof reports whether the response or the object shows that the request
@@ -304,7 +305,7 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 	}
 	original := created[pl.primary]
 	named := pl.named(created[pl.primaryKind()])
-	out.unnamed = len(named) == 0
+	out.named, out.unnamed = named, len(named) == 0
 	if missing != nil {
 		if prob := r.uselessMissing(pl, named, missing, original); prob != nil {
 			return stop(*prob)
@@ -317,6 +318,11 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 		created[pl.primary] = merged
 	}
 	params, name := pl.resolve(created)
+	if name == Tail && pl.pattern.path == "/" {
+		return stop(problem{title: "no path below the prefix is given",
+			reason: "\"" + pl.pattern.String() + "\" also serves every address that no other route serves; set Params: attack.Params{attack.Tail: \"\"} to attack the start page, " +
+				"or register \"" + pl.pattern.String() + "{$}\" if only the start page is meant"})
+	}
 	if name == Tail {
 		return stop(problem{title: "no path below the prefix is given",
 			reason: "the pattern matches everything below it; set attack.Tail in the Params, or register \"/{$}\" at the end to match only the prefix"})
@@ -1056,15 +1062,44 @@ func (r *runner) judgeNoEvidence(pl plan, c cell, out outcome, succeeded, proof 
 		return
 	}
 	compared := c.foreign && !pl.rule.Reveals
+	hidden := r.hidesFromRole(pl, c, out)
 	if out.status < 400 && !compared && !r.isRefusal(out, c.name) {
 		r.undecided(p, problem{title: "cannot tell success from refusal", status: out.status,
 			reason: "the answer is not an error, and it is neither the login page nor one of Spec.Refusals; it may hold data without the marker"}, c.name)
 		return
 	}
-	if compared && !r.sameAsMissing(pl, c, out) {
+	if hidden {
+		if _, known := r.compared[pl.primary]; !known {
+			r.compared[pl.primary] = p
+		}
+	}
+	if (compared || hidden) && !r.sameAsMissing(pl, c, out) {
 		return
 	}
 	r.report.hold(p.String(), !proof && out.status >= 400)
+}
+
+// hidesFromRole reports whether the answer to an actor whom a rule without an owner refuses can be
+// compared with that for a missing object. The rule must not reveal existence, and the actor must
+// not see the object anyway, as one may who can read a thing but not change it. If only a Missing that
+// fits the request lacks, the route is listed.
+func (r *runner) hidesFromRole(pl plan, c cell, out outcome) bool {
+	if pl.owned || pl.primary == "" || pl.rule.Reveals || c.own || out.unnamed || r.actor(c.name) != nil && r.userOf(c.name) == c.owner {
+		return false
+	}
+	if rule, ok := r.readRule(pl.primary); ok && r.readsForeign(rule, c.name) {
+		return false
+	}
+	missing := r.spec.Objects[pl.primary].Missing
+	if slices.ContainsFunc(out.named, func(k string) bool { return missing[k] != "" }) {
+		return true
+	}
+	line := pl.pattern.String()
+	if len(missing) > 0 {
+		line += ": Missing of " + pl.primary + " has " + inBraces(sortedKeys(missing)) + ", and the request uses " + inBraces(out.named)
+	}
+	note(&r.report.existence, line)
+	return false
 }
 
 // sameAsMissing checks that a foreign object looks like a missing one. A

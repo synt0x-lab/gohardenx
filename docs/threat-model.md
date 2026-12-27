@@ -9,7 +9,7 @@ change the tests can do everything that this user can. gohardenx does not change
 | Danger | Protection | Proof |
 |---|---|---|
 | The report shows a cookie, a token, a password or personal data, and the CI log is public. | A report has names from your `Spec`, status codes and fixed sentences. It never has the content of an answer. | `TestHostileAnswers` in `attack`, `TestFixtures` in `examples/notes` |
-| An error of `Login`, `Auth` or `New` has a password in it. | Its text is withheld, except if it comes from `attack.Printable`. | `TestPrintableErrors` |
+| An error of `Login`, `Auth` or `New` has a password in it. | Its text is withheld, except if it comes from `attack.Printable`. The report has the names of the types of the error and of those in it. | `TestPrintableErrors` |
 | One of these, or `Refusals`, panics with a password in the value. Go would print it. | The run goes on and is INCONCLUSIVE. The report has only the type of the value. This is not so for code that they start in the background. | `TestPanicsAreWithheld` |
 | An answer has control characters that change what a terminal shows, or it forges lines of a report. | As above: the answer is not printed. | `TestHostileAnswers` |
 | Your own `Spec` has a secret or control characters in a name or a reason. | **Not protected.** They are printed. | |
@@ -26,7 +26,10 @@ change the tests can do everything that this user can. gohardenx does not change
 | The code of an attack becomes part of the real program. | `Run`, `Prove`, `ProveRoutes` and `WriteStarter` stop with a panic outside a test binary. | `TestOnlyInTests`, `TestProveRoutesOnlyInTests`, `TestStarterOnlyInTests` |
 | A defence is switched off in the real program. | gohardenx has no switch for that, and no setting or environment variable. The code that removes a defence is yours: keep it in a `_test.go` file. If you do not, you are **not protected**. | |
 | A run is green, although something was not tried. | A run without any check is red. What cannot be judged is INCONCLUSIVE, and the report lists what was left out, also the routes in `LeftOut`. Adapters return an error for routes that they cannot translate. | `TestZeroChecksAreNotGreen`, `TestIncompleteSpecs`, `TestLeftOutIsShown`, `TestErrors` in the adapters |
+| An attacked route shows no loss of a defence, and nobody notices. | `ProveRoutes` fails if such a route has neither a `Proof` nor a reason in `Unproven`. The report lists the reasons. `Prove` only lists the routes. If a reason is wrong, you are **not protected**. | `TestProofCases` |
 | A page changes by chance, and that looks like a successful attack. | A difference that nothing else proves must show in twelve rounds, and in none without the attack. Text that is chosen by chance can still make a result INCONCLUSIVE. | `TestChance`, `TestChanceWithMissing`, `TestSurely` |
+| A page shows a clock that moves in steps, in time with the attack. | gohardenx watches such a page without an attack, and waits between the rounds for longer than a step. | `TestClockInTimeWithAttack`, `TestSlowClock` |
+| A clock on the page hides what an attack changed. | Only what the clock explains is left out, also inside a word such as `10-1700000000123`. If gohardenx cannot tell, the result is INCONCLUSIVE. You are **not protected** if an attack works only once and changes only a part of a word with a time in it. | `TestClockHidesNoAttack`, `TestClockInWords`, `TestClockAndNewestOnly` |
 | A route is missing from the list, or a rule is wrong. | **Not protected.** gohardenx cannot know. | |
 | The name of a route becomes code in the file that `WriteStarter` writes. | It is only in the file as a quoted string. | `TestStarter`, `FuzzStarter` |
 | `WriteStarter` replaces a file, or writes somewhere else. | It creates one new file, in the folder of the test that calls it. A file that exists is not changed, and a link is not followed. | `TestStarter`, `TestStarterWriteFails` |

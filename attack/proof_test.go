@@ -105,7 +105,7 @@ var proofCases = map[string]struct {
 	// The table of verdicts.
 	"broken, no Runs": {proving(func(a *proofApp, _ *Trace) { a.mayRead = everyone }, false, Proof{Defence: "owner", Routes: []string{readDoc}}), true,
 		[]string{"GUARDED  owner: without it, these are broken\n", "GHX-ACCESS-04  " + readDoc,
-			"because Runs is empty:\n", "owner on " + readDoc + "\n", "no proof names them:\n", "GET /me\n", adminNow + "\n", writeDoc + "\n"}, []string{"UNGUARDED", "UNPROVEN"}},
+			"because Runs is empty:\n", "owner on " + readDoc + "\n"}, []string{"UNGUARDED", "UNPROVEN"}},
 	"broken, no Runs, silent Trace": {proving(func(a *proofApp, _ *Trace) { a.mayRead = everyone }, true, Proof{Defence: "owner", Routes: []string{readDoc}}), true,
 		[]string{"GUARDED  owner:", "owner on " + readDoc}, []string{"UNGUARDED", "UNPROVEN"}},
 	"broken, all ran": {proving(func(a *proofApp, tr *Trace) { a.mayRead = traced(tr, "owns") }, true, Proof{Defence: "owner", Routes: []string{readDoc}, Runs: []string{"owns"}}), true,
@@ -140,6 +140,52 @@ var proofCases = map[string]struct {
 		[]string{"UNPROVEN  owner: no attack reached the code in its place (owns)\n"}, []string{"\nGUARDED", "UNGUARDED"}},
 	"cannot be judged": {proving(func(a *proofApp, tr *Trace) { a.mayRead, a.late, a.refuse = traced(tr, "owns"), ownerOnly, 500 }, true, Proof{Defence: "owner", Routes: []string{readDoc}, Runs: []string{"owns"}}), false,
 		[]string{"UNPROVEN  owner: without it, no attack succeeded, but some could not be judged\n", "on:  " + readDoc, "Without owner:", "INCONCLUSIVE  " + readDoc}, []string{"\nGUARDED", "UNGUARDED"}},
+
+	// Code ran in place of the defence, and the Proof does not say so.
+	"broken, ran, no Runs": {proving(func(a *proofApp, tr *Trace) { a.mayRead, a.mayWrite = traced(tr, "owns"), everyone }, true, Proof{Defence: "owner", Routes: []string{readDoc, writeDoc}}), false,
+		[]string{"UNPROVEN  owner: an attack succeeds without it, and reached code that the Proof does not name\n", "on:  " + readDoc + "\n", "Add it to the Proof:  Runs: []string{\"owns\"}\n",
+			"\nGUARDED  owner:", "GHX-ACCESS-04  " + writeDoc}, []string{"UNGUARDED"}},
+	// It ran, but not for the attack that succeeds.
+	"broken, ran only for the owner, no Runs": {proving(func(a *proofApp, tr *Trace) {
+		a.mayRead = func(who, owner string) bool {
+			if who == owner {
+				tr.Ran("owns")
+			}
+			return true
+		}
+	}, true, Proof{Defence: "owner", Routes: []string{readDoc}}), true, []string{"\nGUARDED  owner:", "because Runs is empty:\n"}, []string{"UNPROVEN"}},
+
+	// Every attacked route needs a proof, or a reason.
+	"routes without a proof": {func(t *testing.T) {
+		ProveRoutes(t, building(func(a *proofApp, _ *Trace) { a.mayRead = everyone }, false, nil), Proof{Defence: "owner", Routes: []string{readDoc}})
+	}, false, []string{"\nGUARDED  owner:", "UNPROVEN  3 routes were attacked, but no Proof names them. Prove that the\n",
+		"attack.Proof{Unproven: \"\", Routes: []string{\n", "\"GET /me\",\n", "\"" + adminNow + "\",\n", "\"" + writeDoc + "\",\n"}, []string{"\"" + readDoc + "\"", "UNGUARDED"}},
+	"one route without a proof": {func(t *testing.T) {
+		ProveRoutes(t, building(func(a *proofApp, _ *Trace) { a.mayRead, a.mayWrite = everyone, everyone }, false, nil),
+			Proof{Defence: "owner", Routes: []string{readDoc, writeDoc}}, Proof{Unproven: "not mine", Routes: []string{adminNow}})
+	}, false, []string{"UNPROVEN  1 route was attacked, but no Proof names it.", "\"GET /me\",\n", "as Unproven says:\n" + adminNow + ": not mine\n"}, nil},
+	"every other route has a reason": {func(t *testing.T) {
+		ProveRoutes(t, building(func(a *proofApp, _ *Trace) { a.mayRead = everyone }, false, nil), Proof{Defence: "owner", Routes: []string{readDoc}},
+			Proof{Unproven: "shows\nonly the login", Routes: []string{"GET  /me"}}, Proof{Unproven: "tested elsewhere", Routes: []string{adminNow, writeDoc}})
+	}, true, []string{"\nGUARDED  owner:", "Attacked, but not proven, as Unproven says:\n", "GET /me: shows only the login\n", adminNow + ": tested elsewhere\n", writeDoc + ": tested elsewhere\n"}, []string{"UNPROVEN"}},
+	"reason without words":    {proving(nil, false, owner(readDoc), Proof{Unproven: " \n", Routes: []string{"GET /me"}}), false, []string{"Proof number 2 has Unproven, but it says nothing"}, []string{"complete"}},
+	"reason and Defence":      {proving(nil, false, owner(readDoc), Proof{Defence: "admin", Unproven: "x", Routes: []string{adminNow}}), false, []string{"Proof number 2 has Unproven, so it can have no Defence and no Runs"}, []string{"complete"}},
+	"reason and Runs":         {proving(nil, true, owner(readDoc), Proof{Runs: []string{"x"}, Unproven: "x", Routes: []string{adminNow}}), false, []string{"so it can have no Defence and no Runs"}, []string{"complete"}},
+	"reason without Routes":   {proving(nil, false, owner(readDoc), Proof{Unproven: "x"}), false, []string{"Proof number 2 has Unproven and needs Routes"}, []string{"complete"}},
+	"reason without a method": {proving(nil, false, owner(readDoc), Proof{Unproven: "x", Routes: []string{"/me"}}), false, []string{`names "/me"; a route needs a method`}, []string{"complete"}},
+	"two reasons":             {proving(nil, false, owner(readDoc), Proof{Unproven: "x", Routes: []string{adminNow}}, Proof{Unproven: "y", Routes: []string{adminNow}}), false, []string{"two reasons in Unproven are about " + adminNow}, []string{"complete"}},
+	"proof and reason":        {proving(nil, false, owner(readDoc), Proof{Unproven: "x", Routes: []string{readDoc}}), false, []string{"the Proof of owner names " + readDoc + ", and so does one with Unproven"}, []string{"complete"}},
+	"only reasons":            {proving(nil, false, Proof{Unproven: "x", Routes: []string{adminNow}}), false, []string{"ProveRoutes needs at least one Proof with a Defence"}, []string{"complete"}},
+	"reason, unknown route":   {proving(nil, false, owner(readDoc), Proof{Unproven: "x", Routes: []string{"GET /nowhere"}}), false, []string{"UNPROVEN  a Proof with Unproven names GET /nowhere, which has no rule, or is not in Routes"}, []string{"without owner"}},
+	"reason for a route left out": {func(t *testing.T) {
+		ProveRoutes(t, leavingOut, owner(readDoc), Proof{Unproven: "x", Routes: []string{adminNow}})
+	}, false,
+		[]string{"UNPROVEN  a Proof with Unproven names " + adminNow + ", which LeftOut leaves out"}, []string{"without owner"}},
+
+	// Prove only lists them.
+	"Prove, routes without a loss": {func(t *testing.T) {
+		Prove(t, building(func(a *proofApp, _ *Trace) { a.mayRead = everyone }, false, nil), "owner")
+	}, true, []string{"The loss of no defence was noticed on these attacked routes. ProveRoutes can\nrequire it:\n", "GET /me\n", writeDoc + "\n", adminNow + "\n"}, []string{"UNPROVEN"}},
 
 	// Only requests of attacks count.
 	"ran only in New": {func(t *testing.T) {
@@ -209,7 +255,7 @@ var proofCases = map[string]struct {
 				return do(r)
 			}
 			return s
-		}, Proof{Defence: "owner", Routes: []string{readDoc}}, Proof{Defence: "owner", Routes: []string{writeDoc}})
+		}, owner(readDoc), owner(writeDoc), Proof{Unproven: "not what this case is about", Routes: []string{"GET /me", adminNow}})
 		slices.Sort(sent)
 		if !maps.Equal(builds, map[string]int{"": 1, "owner": 1}) || !slices.Equal(sent, []string{"GET me", "GET spaces", "HEAD spaces", "POST spaces", "PUT spaces"}) {
 			t.Errorf("builds %v, requests to %q", builds, sent)
@@ -286,7 +332,7 @@ var proofCases = map[string]struct {
 	}, false, []string{"UNPROVEN  owner: attacks succeed only where an exception accepts them anyway"}, []string{"\nGUARDED", "UNGUARDED"}},
 
 	// The report of the complete application shows what was left out, also when all is well.
-	"left out, green":        {func(t *testing.T) { ProveRoutes(t, leavingOut, Proof{Defence: "owner", Routes: []string{readDoc}}) }, true, leftOutText, nil},
+	"left out, green":        {func(t *testing.T) { ProveRoutes(t, leavingOut, withReasons(t, leavingOut, owner(readDoc))...) }, true, leftOutText, nil},
 	"left out, green, Prove": {func(t *testing.T) { Prove(t, leavingOut, "owner") }, true, leftOutText, nil},
 
 	// Prove tells more with a Trace, and never less.
@@ -325,7 +371,32 @@ func building(change func(*proofApp, *Trace), withTrace bool, count map[string]i
 }
 
 func proving(change func(*proofApp, *Trace), withTrace bool, proofs ...Proof) func(*testing.T) {
-	return func(t *testing.T) { ProveRoutes(t, building(change, withTrace, nil), proofs...) }
+	return func(t *testing.T) {
+		build := building(change, withTrace, nil)
+		ProveRoutes(t, build, withReasons(t, build, proofs...)...)
+	}
+}
+
+func owner(route string) Proof { return Proof{Defence: "owner", Routes: []string{route}} }
+
+// withReasons adds a reason for each route that is attacked and in no proof, for tests that are
+// not about them. If a proof has one already, nothing is added.
+func withReasons(t *testing.T, build func(*testing.T, string) Spec, proofs ...Proof) []Proof {
+	rest := check(build(t, "")).attacked
+	for _, p := range proofs {
+		if p.Unproven != "" {
+			return proofs
+		}
+		for _, s := range p.Routes {
+			if at, err := parsePattern(s); err == nil {
+				rest = slices.DeleteFunc(rest, func(r string) bool { return r == at.String() })
+			}
+		}
+	}
+	if len(proofs) == 0 || len(rest) == 0 {
+		return proofs
+	}
+	return append(proofs, Proof{Unproven: "not what this test is about", Routes: rest})
 }
 
 var leftOutText = []string{"checks held, 1 of 4 routes left out\n", "Left out, as LeftOut says", "tested elsewhere\n" + adminNow + "\n", "\nGUARDED  owner:"}

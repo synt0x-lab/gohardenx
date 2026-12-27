@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -19,8 +20,12 @@ type Proof struct {
 	// Runs names code that build put in place of the defence. On each of the routes, a request
 	// of an attack must reach all of it. The code reports itself with Trace.Ran, so Spec.Trace
 	// is needed. Leave it empty where a defence is taken out by other data and not by other
-	// code. The report then says that this was not checked.
+	// code. The report then says that this was not checked. If an attack reaches such code all the
+	// same, the result is UNPROVEN, and the report says what to add here.
 	Runs []string
+	// Unproven says why no defence is taken out for Routes, for example because the page is
+	// public. Such a Proof has no Defence and no Runs. The report shows the reason.
+	Unproven string
 }
 
 // ProveRoutes checks that the attacks notice a missing defence on each route that it holds.
@@ -29,17 +34,24 @@ type Proof struct {
 // the application once for each defence, without it, and attacks only the routes that the
 // proofs name for it. An attack must succeed on every one of them. Prove is content with one.
 //
+// Each route that is attacked needs a Proof. Where there is no defence to take out, or no way to
+// do it, say why in Unproven. Otherwise the test fails.
+//
 //	attack.ProveRoutes(t, build,
 //		attack.Proof{Defence: "owner-check", Routes: []string{"GET /notes/{id}", "POST /notes/{id}"}, Runs: []string{"ownsNote"}},
 //		attack.Proof{Defence: "admin-only", Routes: []string{"GET /admin/users"}},
+//		attack.Proof{Unproven: "public page, no defence to take out", Routes: []string{"GET /{$}"}},
 //	)
 //
-// Proofs with the same Defence share one build. A route that has a rule and that no proof
-// names is listed.
+// Proofs with the same Defence share one build.
 func ProveRoutes(t *testing.T, build func(t *testing.T, off string) Spec, proofs ...Proof) {
 	t.Helper()
 	onlyInTests()
 	defences, wanted, wrong := byDefence(proofs)
+	reasons := map[string]string{} // by route
+	if wrong == "" {
+		reasons, wrong = withoutProof(proofs, wanted)
+	}
 	if wrong != "" {
 		t.Error("gohardenx: " + wrong)
 		return
@@ -53,14 +65,21 @@ func ProveRoutes(t *testing.T, build func(t *testing.T, off string) Spec, proofs
 				}
 			}
 		}
+		for _, route := range slices.Sorted(maps.Keys(reasons)) {
+			if !slices.Contains(r.attacked, route) {
+				out = append(out, "a Proof with Unproven names "+route+", which "+r.whyNotAttacked(route))
+			}
+		}
 		return strings.Join(out, "\nUNPROVEN  ")
 	})
 	if full == nil {
 		return
 	}
-	var unproven, unchecked []string
+	var unproven, unchecked, explained []string
 	for _, route := range full.attacked {
-		if !slices.ContainsFunc(defences, func(d string) bool {
+		if why := reasons[route]; why != "" {
+			explained = append(explained, route+": "+oneLine(why))
+		} else if !slices.ContainsFunc(defences, func(d string) bool {
 			return slices.ContainsFunc(wanted[d], func(w wantedLoss) bool { return w.route == route })
 		}) {
 			unproven = append(unproven, route)
@@ -77,9 +96,71 @@ func ProveRoutes(t *testing.T, build func(t *testing.T, off string) Spec, proofs
 	if len(unchecked) > 0 {
 		t.Logf("\nNot checked whether an attack reached the code in place of the defence, because Runs is empty:\n  %s", strings.Join(unchecked, "\n  "))
 	}
-	if len(unproven) > 0 {
-		t.Logf("\nThese routes were attacked, but no proof names them:\n  %s", strings.Join(unproven, "\n  "))
+	if len(explained) > 0 {
+		t.Logf("\nAttacked, but not proven, as Unproven says:\n  %s", strings.Join(explained, "\n  "))
 	}
+	if len(unproven) > 0 {
+		t.Errorf("\nUNPROVEN  %s attacked, but no Proof names %s. Prove that the\nattacks notice a missing defence there, or say why not:\n\n"+
+			"\tattack.Proof{Unproven: \"\", Routes: []string{\n\t\t%s,\n\t}},\n", counted(len(unproven)), them(len(unproven)), strings.Join(quoted(unproven), ",\n\t\t"))
+	}
+}
+
+func counted(routes int) string {
+	if routes == 1 {
+		return "1 route was"
+	}
+	return fmt.Sprintf("%d routes were", routes)
+}
+
+func them(routes int) string {
+	if routes == 1 {
+		return "it"
+	}
+	return "them"
+}
+
+func quoted(list []string) []string {
+	out := make([]string, len(list))
+	for i, s := range list {
+		out[i] = strconv.Quote(s)
+	}
+	return out
+}
+
+// withoutProof returns the reason for each route in a Proof with Unproven, or says what is wrong
+// with such a Proof.
+func withoutProof(proofs []Proof, wanted map[string][]wantedLoss) (reasons map[string]string, wrong string) {
+	reasons = map[string]string{}
+	for i, p := range proofs {
+		if p.Unproven == "" {
+			continue
+		}
+		name := fmt.Sprintf("Proof number %d has Unproven", i+1)
+		switch {
+		case strings.TrimSpace(p.Unproven) == "":
+			return nil, name + ", but it says nothing"
+		case p.Defence != "" || len(p.Runs) > 0:
+			return nil, name + ", so it can have no Defence and no Runs"
+		case len(p.Routes) == 0:
+			return nil, name + " and needs Routes"
+		}
+		for _, s := range p.Routes {
+			at, err := parsePattern(s)
+			if err != nil || at.method == "" {
+				return nil, fmt.Sprintf("%s and names %q; a route needs a method and a path, as in Spec.Rules", name, s)
+			}
+			if reasons[at.String()] != "" {
+				return nil, "two reasons in Unproven are about " + at.String()
+			}
+			for _, d := range sortedKeys(wanted) {
+				if slices.ContainsFunc(wanted[d], func(w wantedLoss) bool { return w.route == at.String() }) {
+					return nil, "the Proof of " + d + " names " + at.String() + ", and so does one with Unproven; remove one of them"
+				}
+			}
+			reasons[at.String()] = p.Unproven
+		}
+	}
+	return reasons, ""
 }
 
 // wantedLoss is a route on which the loss of a defence must be noticed.
@@ -97,8 +178,10 @@ func byDefence(proofs []Proof) (defences []string, wanted map[string][]wantedLos
 	wanted = map[string][]wantedLoss{}
 	for i, p := range proofs {
 		switch {
+		case p.Unproven != "":
+			continue // see withoutProof
 		case p.Defence == "":
-			return nil, nil, fmt.Sprintf("Proof number %d needs a Defence", i+1)
+			return nil, nil, fmt.Sprintf("Proof number %d needs a Defence, or a reason in Unproven", i+1)
 		case len(p.Routes) == 0:
 			return nil, nil, "the Proof of " + p.Defence + " needs Routes"
 		case slices.Contains(p.Runs, ""):
@@ -115,6 +198,9 @@ func byDefence(proofs []Proof) (defences []string, wanted map[string][]wantedLos
 			}
 			wanted[p.Defence] = append(wanted[p.Defence], wantedLoss{at.String(), p.Runs})
 		}
+	}
+	if len(defences) == 0 {
+		return nil, nil, "ProveRoutes needs at least one Proof with a Defence"
 	}
 	return defences, wanted, ""
 }
@@ -178,10 +264,15 @@ func (r *report) loss(full *report, w wantedLoss, trace *Trace) (by []*finding, 
 	here := func(f *finding) bool {
 		return !f.coverage && (f.route == w.route || f.route == "" && (len(f.routes) == 0 || slices.Contains(f.routes, w.route)))
 	}
-	var missed []string
+	var missed, unnamed []string
 	for _, f := range r.proving(full) {
 		if f.route != w.route {
 			continue
+		}
+		if len(w.runs) == 0 {
+			for name := range r.ranFor(f)[w.route] {
+				note(&unnamed, name)
+			}
 		}
 		if missing := r.ranFor(f).missing(w.route, w.runs); len(missing) > 0 {
 			missed = missing
@@ -191,6 +282,10 @@ func (r *report) loss(full *report, w wantedLoss, trace *Trace) (by []*finding, 
 	}
 	ran := r.ranInAttacks()
 	switch {
+	case len(unnamed) > 0:
+		slices.Sort(unnamed)
+		return nil, "UNPROVEN  an attack succeeds without it, and reached code that the Proof does not name\n" +
+			"  Add it to the Proof:  Runs: []string{" + strings.Join(quoted(unnamed), ", ") + "}", false
 	case len(by) > 0:
 		return by, "", false
 	case len(missed) > 0:

@@ -57,6 +57,9 @@ type Spec struct {
 	Exceptions []Exception
 	// LeftOut names routes that are not attacked on purpose, and why. Each must be in
 	// Routes and must not have a rule. The report always lists them, also when it is green.
+	//
+	// Write the list by hand. If it is computed, a new route may be left out and nobody notices.
+	// Then set Snapshot: it reports each new route, also one that is left out.
 	LeftOut []LeftOut
 	// Snapshot is a file with what each user can do on each route, such as
 	// "testdata/permissions.json". If a run differs from it, the test fails and shows the
@@ -130,9 +133,14 @@ type Object struct {
 	// the placeholders, and other values for Request.Header and Request.Query,
 	// such as a version. If the kind has no owner, ignore the name.
 	New func(owner, marker string) (Params, error)
-	// Missing holds values that belong to no object, under the names that New uses. Rules
-	// with an owner need it, unless they reveal existence. If none of the names is used
-	// by a request, the result is inconclusive. A name that New does not return is listed.
+	// Missing holds values that belong to no object, under the names that New uses. Whoever is
+	// refused must get the same answer for them as for a real object, unless the rule reveals
+	// existence or the actor may use Read. Rules with an owner need it. If none of the names is
+	// used by a request, their result is inconclusive. Where another rule names the object, the
+	// report lists the routes for which it lacks. A name that New does not return is listed too.
+	//
+	// Give it the form of a real one, such as a valid UUID. Otherwise the application may refuse
+	// it for its form, and that looks like a sign that the other object exists.
 	Missing Params
 	// Read is the route that shows the marker. It is used after an attack to
 	// see whether the data changed.
