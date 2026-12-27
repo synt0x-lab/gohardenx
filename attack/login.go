@@ -75,9 +75,10 @@ func (r *runner) follow(p pattern, s session, res exchange) (exchange, bool, *pr
 
 // known before the login: the value of a cookie.
 type planted struct {
-	what    string // in the report
-	browser session
-	other   *Actor // whose session it is, if it is one
+	what     string // in the report
+	browser  session
+	other    *Actor // whose session it is, if it is one
+	invented bool
 }
 
 // signedIn is what became of one login with a cookie from before.
@@ -87,6 +88,8 @@ type signedIn struct {
 	before map[string]string // the cookies from before the login
 	jar    session           // what the browser has after the login
 	stays  bool              // the browser is still signed in as the other actor
+	set    []seenCookie      // by the answer to the login
+	nobody bool              // the login was refused, and nobody is signed in
 }
 
 // attackSignIn looks whether a login keeps a session ID that somebody else may know. The first try is
@@ -109,10 +112,11 @@ func (r *runner) attackSignIn(s Session, a *Actor) {
 	}
 	first := planted{what: "that the application gave before the login", browser: r.visitor(p, params, a)}
 	got, prob := r.signInWith(pl, params, a, first, true)
+	r.seeCookies(a, got)
+	found := keeping{}
 	switch {
 	case len(got.kept) > 0:
-		r.keeps(p, a, first, got)
-		return
+		found.add(first, got)
 	case prob != nil && prob.title == noLogin && len(own.creds.cookies()) == 0 && got.status < 300:
 		note(&r.report.noCookie, p.String()+" as "+a.Name) // the answer may hold a token
 		return
@@ -128,7 +132,7 @@ func (r *runner) attackSignIn(s Session, a *Actor) {
 		value := cmp.Or(jar[name], own.creds.cookies()[name])
 		invented.Add("Cookie", name+"="+inventID(value, own.creds.cookies()[name]))
 	}
-	tries := []planted{{what: "that was invented", browser: session{auth: credentials{header: invented}.auth}}}
+	tries := []planted{{what: "that was invented", browser: session{auth: credentials{header: invented}.auth}, invented: true}}
 	needs := r.enough(a, sentBy(got.jar))
 	if !hasAll(got.before, needs) { // then the first try has planted nothing
 		if s, ok := r.stroller(p, first.browser, needs); ok {
@@ -147,27 +151,69 @@ func (r *runner) attackSignIn(s Session, a *Actor) {
 		got, prob := r.signInWith(pl, params, a, one, false)
 		switch {
 		case len(got.kept) > 0:
-			r.keeps(p, a, one, got)
-			return
+			found.add(one, got)
 		case got.stays:
 			note(&r.report.otherSession, p.String()+": the application signed nobody in then, and "+one.other.Name+" stayed signed in")
+		case got.nobody && r.stillSignsIn(p, pl, params, a):
+			note(&r.report.refusesInvented, p.String())
 		case prob != nil && why == nil:
 			why = prob
 		}
 	}
-	if why != nil {
+	switch {
+	case len(found.by) > 0:
+		r.keeps(p, a, found)
+	case why != nil:
 		fail(why)
-		return
+	default:
+		r.report.hold(p.String(), false)
 	}
-	r.report.hold(p.String(), false)
+}
+
+// keeping is every kind of value that a login kept. The others are tried after the first one too, because
+// that may be accepted already.
+type keeping struct {
+	by  []planted
+	got signedIn // the first
+}
+
+func (k *keeping) add(by planted, got signedIn) {
+	if k.by = append(k.by, by); len(k.by) == 1 {
+		k.got = got
+	}
+}
+
+// stillSignsIn makes sure that the login works without a cookie that was invented. Otherwise a lock or a
+// limit that began in the meantime would look as if the application had refused that cookie.
+func (r *runner) stillSignsIn(p pattern, pl plan, params Params, a *Actor) bool {
+	got, prob := r.signInWith(pl, params, a, planted{what: "that the application gave before the login", browser: r.visitor(p, params, a)}, true)
+	return prob == nil && len(got.kept) == 0
+}
+
+// seeCookies remembers the session cookies that a login gave, to look at their flags.
+func (r *runner) seeCookies(a *Actor, got signedIn) {
+	for _, c := range got.set {
+		if slices.Contains(r.answers.session[c.name], a.Name) {
+			r.answers.cookies = append(r.answers.cookies, c)
+		}
+	}
 }
 
 // keeps reports the finding.
-func (r *runner) keeps(p pattern, a *Actor, by planted, got signedIn) {
-	f := proven(keptSession, p.String())
+func (r *runner) keeps(p pattern, a *Actor, found keeping) {
+	f, got := proven(keptSession, p.String()), found.got
+	var whose []string
+	for _, by := range found.by {
+		note(&whose, by.what)
+		if by.other != nil {
+			f.what = append(f.what, "a value of a session of another user")
+		} else {
+			note(&f.what, "a value "+by.what)
+		}
+	}
 	names, check := "the cookie "+strings.Join(got.kept, " and "), r.loginOf(a).String()
 	f.evidence = fmt.Sprintf("the login was answered with %d, and %s then shows the text in Sees to %s alone, with a value %s; "+
-		"create a new session after the password was checked, and end the old one", got.status, check, names, by.what)
+		"create a new session after the password was checked, and end the old one", got.status, check, names, strings.Join(whose, " or "))
 	f.repeat = p.String() + " as " + a.Name + ", with " + names + " set before, then " + check + " with nothing but that value (credentials omitted)"
 	r.report.add(f, a.Name, "", got.status)
 }
@@ -252,6 +298,7 @@ func (r *runner) signInWith(pl plan, params Params, a *Actor, by planted, pages 
 	ready, request, prob := r.withToken(pl, cell{name: Anonymous}, by.browser)
 	if prob != nil {
 		out.stays = stays(by.browser) // who is signed in may not get the form
+		out.nobody = by.invented && mayRefuse(prob.status)
 		return out, prob
 	}
 	before := sentBy(by.browser)
@@ -261,9 +308,10 @@ func (r *runner) signInWith(pl plan, params Params, a *Actor, by planted, pages 
 	out.before = before.cookies()
 	alone := session{actor: a, auth: before.auth}
 	some := len(before.parts()) > 0
+	broke := false // LoginCheck fails with an invented value, as it may with every unknown one
 	if some {
 		in, status, prob := r.lives(alone)
-		if prob != nil {
+		if broke = by.invented && prob != nil && prob.status == http.StatusInternalServerError; prob != nil && !broke {
 			return out, prob
 		}
 		if in {
@@ -271,11 +319,15 @@ func (r *runner) signInWith(pl plan, params Params, a *Actor, by planted, pages 
 		}
 	}
 	var res exchange
+	out.jar = session{actor: a, auth: by.browser.auth, cookies: ready.cookies}
 	r.asAttack(p.String(), func() { res, prob = r.send(ready, p, params, request, newMarker()) })
 	if out.status = res.status; prob != nil {
 		return out, prob
 	}
-	if cannotJudge(res.status) {
+	out.jar = out.jar.keeping(res)
+	out.set = cookiesSetBy(p.String(), res)
+	errored := cannotJudge(res.status)
+	if errored && (!by.invented || !mayRefuse(res.status)) {
 		return fail("the login ended in an error", "a server error, a timeout or a rate limit; if it is a rate limit, raise it in the test", res.status)
 	}
 	var unknown *problem
@@ -287,6 +339,9 @@ func (r *runner) signInWith(pl plan, params Params, a *Actor, by planted, pages 
 				away = r.turnsAway(seen, a.Name) || by.other != nil && seen.contains(by.other.Sees)
 			}
 		})
+		if broke && prob != nil && prob.status == http.StatusInternalServerError {
+			away, prob = true, nil // as before the login
+		}
 		if prob != nil {
 			return out, prob
 		}
@@ -299,8 +354,10 @@ func (r *runner) signInWith(pl plan, params Params, a *Actor, by planted, pages 
 				reason: "LoginCheck answered it without an error and without the text in Sees, and not as it answers a visitor; if this page turns somebody away, name it in Spec.Refusals"}
 		}
 	}
-	out.jar = session{actor: a, auth: by.browser.auth, cookies: ready.cookies}.keeping(res)
 	in, _, prob := r.lives(out.jar)
+	if broke && prob != nil && prob.status == http.StatusInternalServerError {
+		prob = nil // the browser still has the invented value
+	}
 	switch {
 	case prob != nil:
 		return out, prob
@@ -309,6 +366,10 @@ func (r *runner) signInWith(pl plan, params Params, a *Actor, by planted, pages 
 	case stays(out.jar):
 		out.stays = true
 		return out, nil
+	}
+	out.nobody = by.invented && unknown == nil && mayRefuse(res.status)
+	if errored {
+		return fail("the login ended in an error", "a server error. The login worked without a cookie from before, and not with one that has a value "+by.what, res.status)
 	}
 	reason := "SignIn must sign in as " + a.Name + ". "
 	switch {
@@ -323,6 +384,12 @@ func (r *runner) signInWith(pl plan, params Params, a *Actor, by planted, pages 
 		reason += ". It worked without a cookie from before, and not with one that has a value " + by.what
 	}
 	return fail(noLogin, reason+". If the login has a second step, name an Actor who has only done the first one, or leave SignIn empty", res.status)
+}
+
+// mayRefuse reports statuses with which an application may refuse a cookie that it does not know. Many answer
+// with 500 then, because they cannot read it. A rate limit or a timeout says nothing.
+func mayRefuse(status int) bool {
+	return status == http.StatusInternalServerError || status >= 200 && !cannotJudge(status)
 }
 
 // enough returns the names of the cookies that sign in alone, or of all if only several do together.
@@ -891,7 +958,7 @@ func (r *runner) attackAccounts(p pattern) {
 		}
 		return out
 	}
-	var differs []string
+	var differs, ways []string
 	var found difference
 	sure, apart, onlyFirst := true, false, true
 	for _, f := range facets(account, invented) {
@@ -900,6 +967,11 @@ func (r *runner) attackAccounts(p pattern) {
 		case different:
 			if differs = append(differs, f.name); len(differs) == 1 || d.since < found.since {
 				found = d
+			}
+			if d.since > 0 {
+				ways = append(ways, f.name+", after some tries")
+			} else {
+				ways = append(ways, f.name)
 			}
 		case unclear:
 			sure, onlyFirst = false, onlyFirst && d.first
@@ -912,6 +984,7 @@ func (r *runner) attackAccounts(p pattern) {
 	switch {
 	case len(differs) > 0:
 		f := proven(knownAccount, p.String())
+		f.what = ways
 		what := strings.Join(differs, ", ")
 		f.evidence = "the answers for the account in AccountIn and for an invented one differ in " + what + "; give the same answer to both"
 		if n := found.since; n > 0 {

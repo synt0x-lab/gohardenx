@@ -119,7 +119,7 @@ var catalog = []entry{
 		DoesNotProve: "It says nothing about other pages of the list, or about filters and search."},
 	{ID: foreignShows, Title: "a foreign object can be told from a missing one",
 		CWE: []string{"CWE-204"}, OWASP: []string{"A01:2025"}, ASVS: []requirement{},
-		Proves:       "The answer for an object of another user always differs from the answer for an object that does not exist. So anybody can find out which IDs exist.",
+		Proves:       "The answer for an object that somebody may not use always differs from the answer for an object that does not exist. So anybody can find out which IDs exist.",
 		DoesNotProve: "It does not prove that the content of the object leaks. Differences in time are not measured."},
 	{ID: nobodyMay, Title: "somebody gets in where nobody may",
 		CWE: []string{"CWE-862"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.1"),

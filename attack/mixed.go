@@ -56,6 +56,7 @@ func (r *runner) attackMixed(pl plan, own cell, proof, known bool) {
 func (r *runner) judgeMixed(pl plan, c cell, out outcome, proof, known bool) {
 	p, values := pl.pattern, pl.describe(c.mix)
 	f := proven(mixedIDs, p.String())
+	f.what = append([]string{values}, out.did(p)...)
 	f.repeat = fmt.Sprintf("%s as %s, with %s of a fresh %s of %s (credentials omitted)", p, c.name, values, pl.primary, c.owner)
 	// The page may show an own object, or other data of the foreign one. Only an
 	// empty answer to a write that changed nothing tells enough.
@@ -66,10 +67,10 @@ func (r *runner) judgeMixed(pl plan, c cell, out outcome, proof, known bool) {
 	case out.same:
 		note(&r.report.mixSame, p.String()+", "+values)
 	case out.changed:
-		f.evidence = "the object of the other user was changed or gone when " + r.readerText(pl.primary) + " read it back"
+		f.evidence = "the object of the other user was changed or gone when " + r.readerText(pl.primary) + " read it back, after a request with " + values
 		r.report.add(f, c.name, "", out.status)
 	case out.sawMarker:
-		f.evidence = "the response contained the unique marker of the other user's object"
+		f.evidence = "the response contained the unique marker of the other user's object, after a request with " + values
 		r.report.add(f, c.name, "", out.status)
 	case slices.Contains([]int{http.StatusConflict, http.StatusPreconditionFailed, http.StatusPreconditionRequired}, out.status):
 		note(&r.report.mixConflict, p.String()+", "+values)

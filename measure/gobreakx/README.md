@@ -17,6 +17,59 @@ It needs Docker. The images are named by digest. Only a forwarder is published, 
 of their own and are removed afterwards. A plain `go test ./...` starts none of them. `-write`
 never replaces a result that is there.
 
+## New attacks of v0.3 on gobreakx 0.1.7
+
+[expected-0.3.json](expected-0.3.json) was written from the source of both images before the first
+measurement, and was not changed since. The page of a draft already has another rule in the Spec, so it has a
+Spec of its own. Each image is attacked with both.
+
+### First measurement, 2026-12-27
+
+| Case | Attack | What the Spec names | Vulnerable image | Secure image |
+|---|---|---|---|---|
+| VA-AUTH-01, the login tells which accounts exist | GHX-LOGIN-02 | the two fields of the form | found | held |
+| VA-AUTH-02, the login keeps a known session ID | GHX-LOGIN-01 | the route of the form | found | held |
+| VA-EXC-01, a draft opens with a broken code | GHX-LINK-01 | the page and its code | found | held |
+| none | GHX-LINK-02 | the same | not measurable | held |
+| none | GHX-SESSION-01 | the logout | held | held |
+| none | GHX-SESSION-03 | how to take the role of an administrator away | held | held |
+
+**All of this was expected.** The draft of the vulnerable image opened with three of the eight kinds of wrong
+code, and these were the three that we expected: one with a character that no code has, one that is a
+character short, and only the first character.
+
+In the secure image, the new attacks found nothing. The older attacks found nothing in either image that the
+last results of 0.1.7 do not have.
+
+**What this does not show:**
+
+- **We knew the three cases when we designed the attacks.** So a finding shows that an attack works. It
+  does not show that it would find a hole that nobody knows.
+- **"First" means the first run against the images.** Before that, but after the expectation was written, we
+  tried the Spec on a stand-in: a small application of our own, modelled on the source of gobreakx. The trial
+  showed a mistake in the code that judges the result. One INCONCLUSIVE without a route made every
+  expectation undecided, although it named other routes. We repaired that before the first measurement.
+
+**Not measurable on gobreakx:**
+
+- GHX-SESSION-02: an account cannot be disabled.
+- GHX-SESSION-04: nobody who is signed in can change their password.
+- GHX-LINK-02 in the vulnerable image: every user already got in with another wrong code, so it does not run.
+- The 13 traps: none is about sessions, the names of accounts or secret links. So they still say nothing about false
+  alarms.
+
+The full result is [gobreakx-0.1.7-v0.3-first.json](results/gobreakx-0.1.7-v0.3-first.json).
+
+### Final measurement, 2026-12-27
+
+The attacks were changed after the first measurement, so we measured again with the source code of the release. The Spec
+and the expectation were the same. **The result is the same as the first one:** three cases found, nothing in the
+secure image, and each kind of wrong code as expected. Only the texts of the reports differ.
+
+The older cases are judged without the new attacks, and their result is the same as below. The line `summary` in each
+result counts the whole run with the new attacks, so its numbers have grown. The full result is
+[gobreakx-0.1.7-v0.3.json](results/gobreakx-0.1.7-v0.3.json).
+
 ## New attacks of v0.2 on gobreakx 0.1.7, 2026-12-25
 
 [expected-0.2.json](expected-0.2.json) was written before these attacks ran for the first time, and
@@ -41,7 +94,7 @@ needs `attack.Handler`, and the images run behind a network.
 
 In the secure image, the new attacks report nothing, also with that field. The older cases are judged
 without the new attacks, and their result is the same as below. The full result is
-[gobreakx-0.1.7-v0.2.json](results/gobreakx-0.1.7-v0.2.json). The [first
+[gobreakx-0.1.7-v0.2.json](results/gobreakx-0.1.7-v0.2.json), which was measured again for v0.3 with the same result. The [first
 one](results/gobreakx-0.1.7-v0.2-first.json) is from before the last three attacks existed, and
 the [second one](results/gobreakx-0.1.7-v0.2-second.json) has the same result as the last.
 
@@ -65,10 +118,10 @@ things that gohardenx does not attack yet, such as SQL, races or the algorithm o
 they say nothing about false alarms. The secure image does.
 
 Of the other 48 cases, 35 are out of scope and 13 are traps, as in 0.1.6. Three of the 35 are in the
-table above, because the new attacks are about them.
+section about v0.2, and three others in the one about v0.3, because the new attacks are about them.
 
-The full result is [gobreakx-0.1.7.json](results/gobreakx-0.1.7.json). The
-[first one](results/gobreakx-0.1.7-first.json), from the day before, has the same result.
+The full result is [gobreakx-0.1.7.json](results/gobreakx-0.1.7.json), which was measured again for v0.3. The
+[first one](results/gobreakx-0.1.7-first.json) has the same result.
 
 ## Result for gobreakx 0.1.6, 2026-12-23
 

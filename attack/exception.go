@@ -3,6 +3,7 @@ package attack
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -24,13 +25,64 @@ type Exception struct {
 	// Actors are exactly those that the finding lists. If one more gets in, or one
 	// less, the exception no longer fits.
 	Actors []string
-	// Evidence is needed only if a route has two findings with the same ID and
-	// the same actors. It is the line of that name in the report, or the reason.
+	// Evidence is the line of that name in the report, or the reason. It is needed if the attack
+	// can succeed in several ways, such as with one field or with another one. Without it, the
+	// exception would also accept what is found later, so the test fails, and the report shows
+	// the line to copy.
+	//
+	// This is so for GHX-ACCESS-05 and 06, GHX-BODY-01, GHX-COOKIE-01 to 03, GHX-CORS-01 and 02,
+	// GHX-CSRF-01 and 02, GHX-LINK-01, GHX-LOGIN-01 and 02, GHX-MASS-01, GHX-METHOD-01 and
+	// GHX-REDIRECT-01. For GHX-ACCESS-01 to 04 and GHX-LINK-02, it is so if the route is not a
+	// GET, because the attack may only show the object, or also change it. A GET that changes
+	// the object needs it too. It is also needed if a route has two findings with the same ID and
+	// the same actors.
 	Evidence string
 	// Reason says why the finding is accepted. The report shows it.
 	Reason string
 	// Until is the last day, in UTC, such as "2027-01-31".
 	Until string
+}
+
+// severalWays are the attacks whose ID does not say what exactly succeeded. Their findings have it in
+// what and in evidence. Those in severalOnWrites have it if the route can change something.
+var (
+	severalWays = []string{
+		mixedIDs, leakingList, unlimitedBody, foreignRead, foreignWrite, crossSiteWrite, subdomainWrite,
+		withoutRightCode, keptSession, knownAccount, extraField, otherMethod, openRedirect,
+		cookieScript, cookieSameSite, cookieSecure,
+	}
+	severalOnWrites = []string{visitorGetsIn, roleMissing, ownerRole, foreignObject, foreignCode}
+)
+
+func hasWays(id, route string) bool {
+	p, err := parsePattern(route)
+	return slices.Contains(severalWays, id) || slices.Contains(severalOnWrites, id) && err == nil && p.writes()
+}
+
+// What an attack did, from the worst on. The words are in the file of Spec.Baseline.
+const (
+	changesIt  = "changes the object"
+	showsIt    = "shows the object"
+	answersIt  = "answers as after a success"
+	noSameSite = "no SameSite"
+	fromAnyway = "SameSite=None"
+)
+
+// lesser has what is no news if the key is accepted.
+var lesser = map[string][]string{changesIt: {showsIt, answersIt}, showsIt: {answersIt}, fromAnyway: {noSameSite}}
+
+// did says what an attack that got through did. For a route that only reads, the ID says enough, unless it
+// changed something all the same.
+func (o outcome) did(p pattern) []string {
+	switch {
+	case o.changed:
+		return []string{changesIt}
+	case !p.writes():
+		return nil
+	case o.sawMarker:
+		return []string{showsIt}
+	}
+	return []string{answersIt}
 }
 
 // today is replaced in tests.
@@ -67,11 +119,16 @@ func (e Exception) expired() bool {
 
 // about reports whether the finding is the one that is meant, for any actors.
 func (e Exception) about(f *finding) bool {
+	return e.sameAttack(f) && (e.Evidence == f.evidence || e.Evidence == "" && len(f.what) == 0)
+}
+
+// sameAttack is about without Evidence.
+func (e Exception) sameAttack(f *finding) bool {
 	name := f.id
 	if name == "" {
 		name = f.title
 	}
-	return f.route != "" && f.route == e.route() && name == e.Finding && (e.Evidence == "" || e.Evidence == f.evidence)
+	return f.route != "" && f.route == e.route() && name == e.Finding
 }
 
 func sameNames(a, b []string) bool {
@@ -85,16 +142,23 @@ func (r *report) accept(exceptions []Exception) {
 	found := slices.Clone(r.findings)
 	for _, e := range exceptions {
 		var fits []*finding
+		var lines []string // to copy
 		for _, f := range found {
-			if e.about(f) && sameNames(e.Actors, f.actors) && f.exception == nil {
+			switch {
+			case !e.sameAttack(f) || !sameNames(e.Actors, f.actors) || f.exception != nil:
+			case e.about(f):
 				fits = append(fits, f)
+			case e.Evidence == "":
+				lines = append(lines, "Evidence: "+strconv.Quote(f.evidence)+",")
 			}
 		}
 		complain := func(title, reason string) {
 			r.add(finding{verdict: inconclusive, coverage: true, route: e.route(), title: title,
-				evidence: fmt.Sprintf("%s; it is about %q", reason, e.Finding)}, "", "", 0)
+				evidence: fmt.Sprintf("%s; it is about %q", reason, e.Finding), list: lines}, "", "", 0)
 		}
 		switch {
+		case len(lines) > 0:
+			complain("an exception does not say what exactly it accepts", "this attack can succeed in several ways, and another one would be accepted unnoticed; look at the finding, and copy the line into the Exception")
 		case len(fits) == 0:
 			complain("an exception is not needed", "no finding has this ID (or title, if it is inconclusive) with exactly these actors; remove it, or look at what changed")
 		case len(fits) > 1:

@@ -28,6 +28,17 @@ func foreignOrigins(scheme, host string) []string {
 	return out
 }
 
+// withoutPort leaves out the port of the application in an origin that was made from its name. In a test, it
+// is often another one in each run, and the text must stay the same.
+func (r *runner) withoutPort(p pattern, text string) string {
+	_, host := r.spec.Target.origin(p)
+	name := (&url.URL{Host: host}).Host
+	if at := strings.LastIndexByte(name, ':'); at > strings.LastIndexByte(name, ']') {
+		return strings.ReplaceAll(text, "attacker"+name, "attacker"+name[:at])
+	}
+	return text
+}
+
 // opensTo reports whether a browser gives a page of this origin an answer to a request that
 // was sent with the login. A header that is there twice counts as none.
 func opensTo(h http.Header, origin string) bool {
@@ -180,7 +191,8 @@ func (r *runner) readAsOrigin(pl plan, got []success) {
 		}
 		f := proven(foreignRead, p.String())
 		f.perRoute = true
-		f.evidence = "the answer allows Origin: " + origin + " together with the login, and it holds the text in Sees or the marker of an object"
+		f.what = []string{"Origin: " + r.withoutPort(p, origin)}
+		f.evidence = "the answer allows " + f.what[0] + " together with the login, and it holds the text in Sees or the marker of an object"
 		f.repeat = "one of these with Origin: " + origin + ", as somebody who may use it (credentials omitted)"
 		r.report.add(f, "", "", out.status)
 		return

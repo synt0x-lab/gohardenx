@@ -24,23 +24,58 @@ type baselineEntry struct {
 	Finding string   `json:"finding"`
 	Route   string   `json:"route"`
 	Actors  []string `json:"actors"`
+	What    []string `json:"what"` // exactly what succeeded, if severalWays has the attack
 }
 
 func entryOf(f *finding) baselineEntry {
-	return baselineEntry{f.id, f.route, slices.Compact(slices.Sorted(slices.Values(f.actors)))}
+	sorted := func(s []string) []string { return slices.Compact(slices.Sorted(slices.Values(s))) }
+	return baselineEntry{f.id, f.route, sorted(f.actors), sorted(f.what)}
 }
 
 func (e baselineEntry) sameAttack(f *finding) bool { return e.Finding == f.id && e.Route == f.route }
 
-// covers reports whether the entry is about the finding, with all of its actors.
+// covers reports whether the entry is about the finding, with all of its actors and everything that
+// succeeded. A vague one never is, because the finding has more.
 func (e baselineEntry) covers(f *finding) bool {
-	return e.sameAttack(f) && len(without(f.actors, e.Actors)) == 0
+	return e.sameAttack(f) && len(without(f.actors, e.Actors)) == 0 && len(e.news(f)) == 0
+}
+
+// vague reports whether the entry lacks what succeeded, as those of v0.2.0 do.
+func (e baselineEntry) vague() bool { return hasWays(e.Finding, e.Route) && len(e.What) == 0 }
+
+// news returns what the finding has and the entry does not accept.
+func (e baselineEntry) news(f *finding) []string {
+	accepted := slices.Clone(e.What)
+	for _, w := range e.What {
+		accepted = append(accepted, lesser[w]...)
+	}
+	return without(f.what, accepted)
+}
+
+// touches reports whether the entry is about a part of the finding.
+func (e baselineEntry) touches(f *finding) bool {
+	some := func(old, now []string) bool { return len(without(old, now)) < len(old) }
+	// How bad it is says nothing about which of several findings the entry means.
+	ways := without(e.What, []string{changesIt, showsIt, answersIt, noSameSite, fromAnyway})
+	return e.sameAttack(f) && some(e.Actors, f.actors) && (len(ways) == 0 || some(ways, f.what))
+}
+
+// inFileWords is one line. Nothing is left out, because somebody has to decide about each part.
+func inFileWords(what []string) string {
+	parts := make([]string, len(what))
+	for i, s := range what {
+		parts[i] = fromFile(s)
+	}
+	return strings.Join(parts, "; ")
 }
 
 func (e baselineEntry) String() string {
 	s := e.Finding + "  " + e.Route
 	if len(e.Actors) > 0 {
 		s += " (" + strings.Join(e.Actors, ", ") + ")"
+	}
+	if len(e.What) > 0 {
+		return fromFile(s) + ", only: " + inFileWords(e.What)
 	}
 	return fromFile(s)
 }
@@ -51,7 +86,11 @@ func (b baseline) String() string {
 		attacks[i] = inJSON(id)
 	}
 	for i, e := range b.Accepted {
-		accepted[i] = object(field("finding", e.Finding), field("route", e.Route), field("actors", e.Actors))
+		fields := []string{field("finding", e.Finding), field("route", e.Route), field("actors", e.Actors)}
+		if len(e.What) > 0 {
+			fields = append(fields, field("what", e.What))
+		}
+		accepted[i] = object(fields...)
 	}
 	return "{\n  \"about\": " + inJSON(b.About) + ",\n  \"schema\": 1,\n  \"created\": " + inJSON(b.Created) + ",\n  \"until\": " + inJSON(b.Until) +
 		",\n  \"attacks\": " + lines("  ", attacks) + ",\n  \"accepted\": " + lines("  ", accepted) + "\n}\n"
@@ -125,7 +164,7 @@ func (r *report) useBaseline(file string, update bool, test string) {
 		return
 	}
 	fresh := without(without(activeAttacks(), r.notTried), old.Attacks) // all, if the file is new
-	kept, stale := r.acceptOld(old.Accepted)
+	kept, stale, vague := r.acceptOld(old.Accepted)
 	switch {
 	case doubt && update:
 		r.aboutFile("the baseline was not written", "something could not be judged, and may hide a finding", nil)
@@ -141,34 +180,46 @@ func (r *report) useBaseline(file string, update bool, test string) {
 			return true
 		})
 		slices.SortFunc(kept, func(a, b baselineEntry) int {
-			return cmp.Or(byPath(a.Route, b.Route), strings.Compare(a.Finding, b.Finding), slices.Compare(a.Actors, b.Actors))
+			return cmp.Or(byPath(a.Route, b.Route), strings.Compare(a.Finding, b.Finding), slices.Compare(a.Actors, b.Actors), slices.Compare(a.What, b.What))
 		})
 		attacks := slices.Sorted(slices.Values(slices.Concat(old.Attacks, fresh)))
 		r.store(baselineKind, file, baseline{baselineAbout, fileSchema, old.Created, old.Until, slices.Compact(attacks), kept}.String())
 	default:
+		if len(vague) > 0 {
+			r.aboutFile("the baseline does not say what exactly it accepts", "it is from an older version, and these attacks can succeed in several ways; "+
+				"look at each line first, because it shows what succeeds now, and that may be more or something else than then; if you still accept it, run "+
+				updateCommand(baselineKind, test)+" and commit the change; the date stays", vague)
+		}
 		if len(stale) > 0 {
 			r.aboutFile("the baseline lists what was not found any more", "it is fixed, left out, or accepted by an Exception; run "+
 				updateCommand(baselineKind, test)+" and commit the change, so that it cannot come back unnoticed", stale)
 		}
 		if len(fresh) > 0 {
-			r.aboutFile("this version of gohardenx has attacks that the baseline does not know", "run "+updateCommand(baselineKind, test)+
+			r.aboutFile("there are attacks that the baseline does not know", "this version of gohardenx is newer than the file, or the Spec asks for more "+
+				"than before, for example with Sessions, AccountIn or access.Link; run "+updateCommand(baselineKind, test)+
 				" and commit the change; only this time, it also accepts what these new attacks find, and the date stays", fresh)
 		}
 	}
 }
 
 // acceptOld takes out the findings that an entry covers. It returns the entries that are
-// still true, and how the list must change.
-func (r *report) acceptOld(entries []baselineEntry) (kept []baselineEntry, stale []string) {
+// still true, how the list must change, and what is found where an entry does not say what it accepts.
+func (r *report) acceptOld(entries []baselineEntry) (kept []baselineEntry, stale, vague []string) {
 	left := slices.Clone(entries)
 	take := func(fits func(*finding, baselineEntry) bool) {
 		r.findings = slices.DeleteFunc(r.findings, func(f *finding) bool {
-			i := slices.IndexFunc(left, func(e baselineEntry) bool { return f.exception == nil && e.covers(f) && fits(f, e) })
+			i := slices.IndexFunc(left, func(e baselineEntry) bool { return f.exception == nil && fits(f, e) })
 			if i < 0 {
 				return false
 			}
-			if now := entryOf(f); !sameNames(now.Actors, left[i].Actors) {
-				stale = append(stale, "! "+left[i].String()+" -> "+strings.Join(now.Actors, ", "))
+			now, old := entryOf(f), left[i]
+			switch sameActors := sameNames(now.Actors, old.Actors); {
+			case old.vague():
+				vague = append(vague, now.String())
+			case !sameNames(now.What, old.What):
+				stale = append(stale, "! "+old.String()+" -> "+now.String())
+			case !sameActors:
+				stale = append(stale, "! "+old.String()+" -> "+strings.Join(now.Actors, ", "))
 			}
 			kept = append(kept, entryOf(f))
 			r.inBaseline = append(r.inBaseline, f)
@@ -176,27 +227,43 @@ func (r *report) acceptOld(entries []baselineEntry) (kept []baselineEntry, stale
 			return true
 		})
 	}
-	take(func(f *finding, e baselineEntry) bool { return sameNames(f.actors, e.Actors) }) // these first, so that the others get what is left
-	take(func(*finding, baselineEntry) bool { return true })
+	// The closest ones first, so that the others get what is left.
+	take(func(f *finding, e baselineEntry) bool {
+		return e.covers(f) && sameNames(f.actors, e.Actors) && sameNames(f.what, e.What)
+	})
+	take(func(f *finding, e baselineEntry) bool { return e.covers(f) && sameNames(f.actors, e.Actors) })
+	take(func(f *finding, e baselineEntry) bool { return e.covers(f) })
+	older := func(f *finding, e baselineEntry) bool {
+		return e.vague() && e.sameAttack(f) && len(without(f.actors, e.Actors)) == 0
+	}
+	take(func(f *finding, e baselineEntry) bool { return older(f, e) && sameNames(f.actors, e.Actors) })
+	take(older)
 
 	for _, f := range r.findings {
 		if f.exception != nil {
 			continue
 		}
-		var others []string
+		var others, what []string
 		for _, e := range entries {
 			if e.sameAttack(f) {
-				others = append(others, e.Actors...)
+				if len(e.news(f)) > 0 && !e.vague() {
+					what = append(what, e.What...)
+				} else {
+					others = append(others, e.Actors...)
+				}
 			}
 		}
-		if len(others) > 0 {
+		if len(others) > 0 && len(without(f.actors, others)) == 0 {
+			f.inFile = "it has one finding like this, and this is another one"
+		} else if len(others) > 0 {
 			slices.Sort(others)
-			f.evidence += "; the baseline has this only for " + fromFile(strings.Join(slices.Compact(others), ", "))
+			f.inFile = "it has this only for " + fromFile(strings.Join(slices.Compact(others), ", "))
+		} else if len(what) > 0 {
+			slices.Sort(what)
+			f.inFile = "it has only this: " + inFileWords(slices.Compact(what))
 		}
-		// More actors than before: the entry is not fixed, but it does not cover this.
-		if i := slices.IndexFunc(left, func(e baselineEntry) bool {
-			return e.sameAttack(f) && len(without(e.Actors, f.actors)) < len(e.Actors)
-		}); i >= 0 {
+		// More than before: the entry is not fixed, but it does not cover this.
+		if i := slices.IndexFunc(left, func(e baselineEntry) bool { return e.touches(f) }); i >= 0 {
 			kept = append(kept, left[i])
 			left = slices.Delete(left, i, i+1)
 		}
@@ -204,7 +271,7 @@ func (r *report) acceptOld(entries []baselineEntry) (kept []baselineEntry, stale
 	for _, e := range left {
 		stale = append(stale, "- "+e.String())
 	}
-	return kept, stale
+	return kept, stale, vague
 }
 
 func (r *report) emptyBaseline() []string {

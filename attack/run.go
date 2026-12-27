@@ -98,6 +98,7 @@ func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 	r.judgeAnswers()
 	r.sayWhoSends()
 	r.attackSessions()
+	r.judgeCookies()
 	r.report.accept(slices.DeleteFunc(slices.Clone(spec.Exceptions), func(e Exception) bool { return only != nil && !only[e.route()] }))
 	return r.report
 }

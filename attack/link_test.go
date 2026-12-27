@@ -1247,8 +1247,9 @@ func TestLinkFiles(t *testing.T) {
 	}
 	a.noCodes(t, r.String(), all())
 	s.Baseline = ""
+	found := check(s)
 	for _, route := range []string{a.read(), a.write()} {
-		s.Exceptions = append(s.Exceptions, Exception{Finding: withoutRightCode, Route: route, Actors: []string{"anna", "ben", Anonymous}, Until: "2027-01-31", Reason: "fixed next week"})
+		s.Exceptions = append(s.Exceptions, Exception{Finding: withoutRightCode, Evidence: evidenceOf(found, withoutRightCode, route), Route: route, Actors: []string{"anna", "ben", Anonymous}, Until: "2027-01-31", Reason: "fixed next week"})
 	}
 	if r = check(s); !r.green() || len(r.accepted) != 2 {
 		t.Errorf("no exception:\n%s", r)
@@ -1914,4 +1915,26 @@ func init() {
 	add("link, no Runs", false, []string{`Add it to the Proof:  Runs: []string{"code"}`}, []string{"\nGUARDED"}, proving(Proof{Defence: "code", Routes: both}, rest))
 	add("link, nothing taken out", false, []string{"UNGUARDED  nothing:", read}, []string{"\nGUARDED"}, proving(Proof{Defence: "nothing", Routes: both}, rest))
 	add("link, without a proof", false, []string{"UNPROVEN", `"` + write + `"`}, []string{"UNGUARDED"}, proving(Proof{Defence: "code", Routes: []string{read}, Runs: []string{"code"}}, rest))
+}
+
+// A text that is no secret stands before the code. The application may ignore it, so the finding says what to do.
+func TestLinkTitleBeforeCode(t *testing.T) {
+	const advice = "let New return that part under another name"
+	for name, both := range map[string]bool{"only the title": false, "the code too": true} {
+		a := newLinkApp("query", func(a *linkApp) {
+			a.make = func(n int) string { return []string{"red-", "blue-"}[n%2] + hexCode(0) }
+			a.opens = func(d *linkDraft, sent *string) bool {
+				if sent == nil || *sent == "" {
+					return false
+				}
+				_, code, _ := strings.Cut(*sent, "-")
+				_, right, _ := strings.Cut(d.code, "-")
+				return code == right || both && len(code) == len(right) && code[:4] == right[:4]
+			}
+		})
+		r := check(a.spec())
+		if r.count(broken) == 0 || strings.Contains(r.String(), advice) == both {
+			t.Errorf("%s: got\n%s", name, r)
+		}
+	}
 }

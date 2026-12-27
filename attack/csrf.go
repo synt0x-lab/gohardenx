@@ -112,6 +112,9 @@ func (r *runner) judgeForged(pl plan, c cell, out, legit outcome) bool {
 	}
 	f := proven(id, p.String())
 	f.repeat = fmt.Sprintf("%s as %s, with %s (credentials omitted)", p, c.name, c.forged.text())
+	with := r.withoutPort(p, c.forged.text())
+	f.what = append([]string{with}, outcome{changed: out.changed}.did(p)...)
+	with = ". This was with " + with
 	advice := ". A SameSite cookie may keep a browser from sending this, which cannot be seen here; do not rely on it alone, and check Origin too, for example with http.CrossOriginProtection"
 	if c.forged.cors {
 		advice = ". The answer to OPTIONS had allowed this origin together with the login"
@@ -120,10 +123,10 @@ func (r *runner) judgeForged(pl plan, c cell, out, legit outcome) bool {
 	case out.problem != nil:
 		r.undecided(p, *out.problem, c.name)
 	case out.changed:
-		f.evidence = "the object was changed or gone when " + r.readerText(pl.primary) + " read it back" + advice
+		f.evidence = "the object was changed or gone when " + r.readerText(pl.primary) + " read it back" + with + advice
 		r.report.add(f, c.name, "", out.status)
 	case out.sawText:
-		f.evidence = "the response contained the text in Shows, which only a successful response has" + advice
+		f.evidence = "the response contained the text in Shows, which only a successful response has" + with + advice
 		r.report.add(f, c.name, "", out.status)
 	case cannotJudge(out.status):
 		r.undecided(p, problem{title: "a request from another site ended in an error", status: out.status,

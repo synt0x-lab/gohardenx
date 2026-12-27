@@ -1104,6 +1104,7 @@ func (r *runner) judgeRefused(pl plan, c cell, out outcome, succeeded, proof boo
 		id = visitorGetsIn
 	}
 	f := proven(id, p.String())
+	f.what = out.did(p)
 	f.repeat = fmt.Sprintf("%s as %s%s (credentials omitted)", p, c.name, object)
 	switch {
 	case out.changed:
@@ -1198,6 +1199,10 @@ func (r *runner) sameAsMissing(pl plan, c cell, out outcome) bool {
 	f := proven(foreignShows, p.String())
 	f.evidence = fmt.Sprintf("a missing object is answered with %d, and the answers always differ in status, body or redirect", missingStatus)
 	f.repeat = fmt.Sprintf("%s as %s, first on a fresh %s of %s, then on a missing one", p, c.name, pl.primary, c.owner)
+	if !pl.owned {
+		f.news = "for a rule without an owner, this attack is new in " + thirdRelease + ", so a test that was green before can fail now; " +
+			"if others may learn that the object exists, say so with RevealsExistence in the rule"
+	}
 	if c.code != "" {
 		f.by = withCode
 		f.repeat += ", both with a wrong code"

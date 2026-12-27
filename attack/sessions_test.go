@@ -1399,7 +1399,7 @@ func TestSessionsUpgrade(t *testing.T) {
 	s.Sessions = nil
 	s.Baseline = "testdata/old.json"
 	old := slices.DeleteFunc(activeAttacks(), func(id string) bool { return attackByID(id).Since == thirdRelease })
-	writeText(t, s.Baseline, baseline{baselineAbout, 1, "2026-12-25", "2027-12-25", old, []baselineEntry{{foreignObject, readNote, []string{"anna", "ben", "root"}}}}.String())
+	writeText(t, s.Baseline, baseline{baselineAbout, 1, "2026-12-25", "2027-12-25", old, []baselineEntry{{Finding: foreignObject, Route: readNote, Actors: []string{"anna", "ben", "root"}}}}.String())
 	onDay(t, "2027-01-01 12:00:00")
 	a.anyNote = true
 	if r := runFiles(t, s, ""); !r.green() || !strings.Contains(r.String(), "anna (cookie session): no entry") {
@@ -1761,5 +1761,42 @@ func TestSessionsKeyInAddress(t *testing.T) {
 			t.Errorf("faulty %t: got\n%s", faulty, r)
 		}
 		a.noSecrets(t, r)
+	}
+}
+
+// TakeRole says nothing about these routes, and the report has to say so.
+func TestSessionsRoleUntried(t *testing.T) {
+	const two, write, own, all = "GET /admin/export", "POST /admin/clean", "GET /admin/notes/{id}", "GET /help"
+	a := newLoginApp(t, false)
+	for _, p := range []string{two, write, own, all} {
+		a.HandleFunc(p, func(w http.ResponseWriter, r *http.Request) {
+			who, ok := a.signedIn(a.secretOf(r))
+			switch {
+			case !ok:
+				w.WriteHeader(http.StatusUnauthorized)
+			case who.Role != "admin" && p != all && (p != two || who.Role != "support"):
+				w.WriteHeader(http.StatusForbidden)
+			default:
+				_, _ = io.WriteString(w, "done "+a.notes[r.PathValue("id")][1])
+			}
+		})
+	}
+	s := a.spec()
+	s.Actors = append(s.Actors, a.actor("sue", "support"))
+	s.Rules[two], s.Rules[write] = access.Roles("admin", "support"), access.Roles("admin")
+	s.Rules[own] = access.Roles("admin").On("note").RevealsExistence()
+	s.Rules[all] = access.AnyOf(access.SignedIn, access.Roles("admin"))
+	for _, p := range []string{two, write, all} {
+		s.Requests[p] = Request{Shows: "done"}
+	}
+	want := []string{two + " as admin", own + " as admin", write + " as admin"}
+	r := check(s)
+	if got := slices.Sorted(slices.Values(r.roleUntried)); r.count(broken) > 0 || !slices.Equal(got, slices.Sorted(slices.Values(want))) ||
+		!strings.Contains(r.String(), "\nNot tried whether these still open after the role was taken away.") {
+		t.Errorf("want %q:\n%s", want, r)
+	}
+	s.Sessions[0].TakeRole = nil
+	if r := check(s); len(r.roleUntried) > 0 {
+		t.Errorf("without TakeRole, another line says it:\n%s", r)
 	}
 }

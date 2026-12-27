@@ -498,6 +498,18 @@ type tries struct {
 	actors   []string
 	statuses []int
 	how      string
+	did      []string  // the worst of it
+	by       wrongCode // the first code that did that, and how it showed
+}
+
+// opened is add for a code that opened the route. If another code did something worse than the first one,
+// the report tells of that.
+func (t *tries) opened(c cell, p pattern, out outcome, how string) {
+	did := out.did(p)
+	if t.how == "" || len(did) > 0 && slices.ContainsFunc(t.did, func(old string) bool { return slices.Contains(lesser[did[0]], old) }) {
+		t.how, t.did, t.by = how, did, c.code
+	}
+	t.add(c, out.status, how)
 }
 
 func (t *tries) add(c cell, status int, how string) {
@@ -695,9 +707,9 @@ func (l *linkRun) attack(c cell) {
 		case codeOpened:
 			broke = true
 			if w == otherCode {
-				l.foreign.add(c, out.status, how)
+				l.foreign.opened(c, l.pl.pattern, out, how)
 			} else {
-				l.found.add(c, out.status, how)
+				l.found.opened(c, l.pl.pattern, out, how)
 			}
 		case codeUnclear:
 			if l.opened { // otherwise a finding says already that nobody got in
@@ -890,12 +902,24 @@ func (l *linkRun) report() {
 		if !slices.ContainsFunc(t.codes, func(w wrongCode) bool { return w != noCode && w != emptyCode }) {
 			advice = "Refuse when there is no code"
 		}
-		f.evidence = "it opens with: " + t.names() + ". With the first of them, " + t.how + ". " + advice
+		if slices.Equal(t.codes, []wrongCode{garbledStart}) {
+			advice += ". If the text begins with a part that is no secret, such as a title, let New return that part under another name"
+		}
+		with := "the first of them"
+		if !strings.HasPrefix(t.names(), string(t.by)) {
+			with = string(t.by)
+		}
+		f.what = append(f.what, t.did...)
+		f.evidence = "it opens with: " + t.names() + ". With " + with + ", " + t.how + ". " + advice
+		for _, w := range t.codes {
+			f.what = append(f.what, string(w))
+		}
 		f.repeat = repeat("one of these")
 		t.report(r, f)
 	}
 	if t := &l.foreign; len(t.codes) > 0 {
 		f := proven(foreignCode, p.String())
+		f.what = t.did
 		f.evidence = t.how + ", and every other wrong code was refused. Check that the code belongs to this " + object
 		f.repeat = repeat("the code of another " + object)
 		t.report(r, f)

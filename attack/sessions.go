@@ -36,7 +36,7 @@ type Session struct {
 	// user. Set it only if the application promises that.
 	EndOthers string
 	// SignIn is the route of the login form. Its request signs in as Actor, so Spec.Requests needs
-	// the name and the password in its Body. The attack signs in up to four times, with a cookie
+	// the name and the password in its Body. The attack signs in up to five times, most of them with a cookie
 	// that was known before, and also opens the form if Routes has a GET at the same address. If
 	// that gives no session, it opens the other GET routes as a visitor, but none in LeftOut.
 	//
@@ -850,6 +850,27 @@ func (r *runner) routesOfRole(role string) []roleRoute {
 	return out
 }
 
+// sayRoleUntried lists the routes that need the role, and that attackTakeRole does not open.
+func (r *runner) sayRoleUntried(role string, tried []roleRoute) {
+	for _, key := range sortedKeys(r.spec.Rules) {
+		rule := r.spec.Rules[key]
+		p, err := parsePattern(key)
+		if err != nil || !slices.Contains(r.report.attacked, p.String()) || opensToAll(rule) ||
+			slices.ContainsFunc(tried, func(at roleRoute) bool { return at.plan.pattern == p }) ||
+			!slices.ContainsFunc(rule.Grants, func(g access.Grant) bool {
+				return slices.Contains(g.Roles, role) || slices.Contains(g.WithRoles, role)
+			}) {
+			continue
+		}
+		note(&r.report.roleUntried, p.String()+" as "+role)
+	}
+}
+
+// opensToAll reports whether the rule lets everybody in who is signed in, whatever their role is.
+func opensToAll(rule access.Rule) bool {
+	return slices.ContainsFunc(rule.Grants, func(g access.Grant) bool { return g.Who == access.WhoAnyone || g.Who == access.WhoSignedIn })
+}
+
 // names reports whether the entry has the route.
 func (s Session) names(p pattern) bool {
 	for _, route := range []string{s.Logout, s.EndOthers, s.SignIn} {
@@ -930,8 +951,12 @@ func (r *runner) attackTakeRole(s Session, like *Actor) {
 	if len(all) == 0 {
 		if r.only == nil {
 			note(&r.report.roleUnseen, like.Role)
+			r.sayRoleUntried(like.Role, all)
 		}
 		return
+	}
+	if r.only == nil {
+		r.sayRoleUntried(like.Role, all)
 	}
 	fail := func(prob *problem) {
 		for _, at := range all {

@@ -1506,7 +1506,9 @@ func TestLoginAcceptedAndStored(t *testing.T) {
 		}
 		who := map[string]string{keptSession: "root", knownAccount: Anonymous}[id]
 		_, s := build(true)
-		s.Exceptions = []Exception{{Route: signingIn, Finding: id, Actors: []string{who}, Reason: "soon", Until: "2999-01-01"}}
+		found := check(s)
+		_, s = build(true)
+		s.Exceptions = []Exception{{Route: signingIn, Finding: id, Evidence: evidenceOf(found, id), Actors: []string{who}, Reason: "soon", Until: "2999-01-01"}}
 		if r := check(s); !r.green() || len(r.accepted) != 1 {
 			t.Errorf("%s: the exception does not fit:\n%s", id, r)
 		}
@@ -1548,7 +1550,7 @@ func TestLoginUpgrade(t *testing.T) {
 	s.Sessions = nil
 	s.Baseline = "testdata/old.json"
 	old := slices.DeleteFunc(activeAttacks(), func(id string) bool { return attackByID(id).Since == thirdRelease })
-	writeText(t, s.Baseline, baseline{baselineAbout, 1, "2026-12-25", "2027-12-25", old, []baselineEntry{{foreignObject, readNote, []string{"anna", "ben", "root"}}}}.String())
+	writeText(t, s.Baseline, baseline{baselineAbout, 1, "2026-12-25", "2027-12-25", old, []baselineEntry{{Finding: foreignObject, Route: readNote, Actors: []string{"anna", "ben", "root"}}}}.String())
 	if r := runFiles(t, s, ""); !r.green() {
 		t.Errorf("want green:\n%s", r)
 	}
@@ -1685,5 +1687,149 @@ func TestDiffersInTurnByChance(t *testing.T) {
 	}
 	if wrong > 5 || unsure > runs/500 {
 		t.Errorf("%d of %d are a difference, and %d unclear", wrong, runs, unsure)
+	}
+}
+
+// The login form is left out for the ordinary attacks, so only SignIn sees the session cookie.
+func TestLoginCookieFlags(t *testing.T) {
+	for name, tt := range map[string]struct {
+		flags, id string
+		change    func(*formApp, *Spec)
+	}{
+		"all flags":                {"; HttpOnly; Secure; SameSite=Lax", "", nil},
+		"a script can read it":     {"; Secure; SameSite=Lax", cookieScript, nil},
+		"no SameSite":              {"; HttpOnly; Secure", cookieSameSite, nil},
+		"no Secure":                {"; HttpOnly; SameSite=Lax", cookieSecure, func(_ *formApp, s *Spec) { s.Target = s.Target.WithHTTPS() }},
+		"no Secure, without HTTPS": {"; HttpOnly; SameSite=Lax", "", nil},
+		"skipped":                  {"", "", func(_ *formApp, s *Spec) { s.SkipChecks[Cookies] = "the old client" }},
+		"also a kept session":      {"; Secure; SameSite=Lax", cookieScript, func(a *formApp, _ *Spec) { a.gives, a.keeps = true, func(string) bool { return true } }},
+	} {
+		a := newFormApp(t, false)
+		s := a.spec()
+		s.SkipChecks = map[string]string{Headers: "x"}
+		leaveOut(&s, signingIn)
+		do := s.Target.do
+		s.Target.do = func(r *http.Request) exchange {
+			out := do(r)
+			if set := out.header.Values("Set-Cookie"); r.Method+" "+r.URL.Path == signingIn && len(set) > 0 {
+				value, _, _ := strings.Cut(set[0], ";")
+				out.header.Set("Set-Cookie", value+"; Path=/"+tt.flags)
+				out.header.Add("Set-Cookie", "theme=dark") // no session
+			}
+			return out
+		}
+		if tt.change != nil {
+			tt.change(a, &s)
+		}
+		r := check(s)
+		found := slices.DeleteFunc(slices.Clone(r.findings), func(f *finding) bool { return f.id == keptSession })
+		if tt.id == "" && len(found) > 0 || tt.id != "" && (len(found) != 1 || found[0].id != tt.id || found[0].route != signingIn) {
+			t.Errorf("%s: want %q:\n%s", name, tt.id, r)
+		}
+		if len(r.cookieUnseen) > 0 || slices.Contains(r.notSecure, signingIn) != strings.Contains(name, "without HTTPS") {
+			t.Errorf("%s: the lists are wrong:\n%s", name, r)
+		}
+		a.noTyped(t, r)
+	}
+}
+
+// Some applications answer every request with an unknown session cookie with an error. Then nobody can plant
+// one, and that is no reason to fail. But a real fault next to it is found, and a limit is no refusal.
+func TestLoginRefusesInvented(t *testing.T) {
+	unknown := func(a *formApp, r *http.Request) bool {
+		visitor, live := a.known(a.secretOf(r))
+		return a.secretOf(r) != "" && !visitor && !live
+	}
+	forLogin := func(status int) func(*formApp, *http.Request) int {
+		return func(a *formApp, r *http.Request) int {
+			if unknown(a, r) && r.Method+" "+r.URL.Path == signingIn {
+				return status
+			}
+			return 0
+		}
+	}
+	forAll := func(status int) func(*formApp, *http.Request) int {
+		return func(a *formApp, r *http.Request) int {
+			if unknown(a, r) {
+				return status
+			}
+			return 0
+		}
+	}
+	// after begins to refuse everybody with the first login that has an unknown cookie.
+	after := func(status int) func(*formApp, *http.Request) int {
+		began := false
+		return func(a *formApp, r *http.Request) int {
+			if began = began || unknown(a, r) && r.Method+" "+r.URL.Path == signingIn; began && r.Method+" "+r.URL.Path == signingIn {
+				return status
+			}
+			return 0
+		}
+	}
+	const listed, unsure = "listed", "unsure"
+	for name, tt := range map[string]struct {
+		answer func(*formApp, *http.Request) int
+		change func(*formApp)
+		want   string
+	}{
+		"400":                       {forLogin(400), nil, listed},
+		"403":                       {forLogin(403), nil, listed},
+		"500":                       {forLogin(500), nil, listed},
+		"500 on every page":         {forAll(500), nil, listed},
+		"500 on the page of a form": {forAll(500), func(a *formApp) { a.csrf = "session" }, listed},
+		"429":                       {forLogin(429), nil, unsure},
+		"503":                       {forLogin(503), nil, unsure},
+		"504":                       {forLogin(504), nil, unsure},
+		"504 on every page":         {forAll(504), nil, unsure},
+		"403 for all from then on":  {after(403), nil, unsure},
+		"500 for all from then on":  {after(500), nil, unsure},
+		"keeps the session of another user": {forLogin(500), func(a *formApp) {
+			a.keeps = func(id string) bool { _, live := a.known(id); return live }
+		}, keptSession},
+		"keeps the session of a visitor": {forAll(500), func(a *formApp) {
+			a.gives, a.keeps = true, func(id string) bool { visitor, _ := a.known(id); return visitor }
+		}, keptSession},
+	} {
+		a := newFormApp(t, false)
+		if tt.change != nil {
+			tt.change(a)
+		}
+		s := a.spec()
+		q := s.Requests[signingIn]
+		q.AccountIn, q.PasswordIn = "", ""
+		s.Requests[signingIn] = q
+		a.answer = func(r *http.Request) int { return tt.answer(a, r) }
+		r := check(s)
+		switch tt.want {
+		case listed:
+			if !r.green() || !slices.Equal(r.refusesInvented, []string{signingIn}) {
+				t.Errorf("%s: want green and a line:\n%s", name, r)
+			}
+		case unsure:
+			if r.count(broken) > 0 || r.count(inconclusive) == 0 || len(r.refusesInvented) > 0 {
+				t.Errorf("%s: want INCONCLUSIVE:\n%s", name, r)
+			}
+		default:
+			if !nothingBut(r, broken, tt.want, signingIn) {
+				t.Errorf("%s: want only %s:\n%s", name, tt.want, r)
+			}
+		}
+		a.noTyped(t, r)
+	}
+
+	// The login signs in with an invented value after all, although the answer is an error.
+	a := newFormApp(t, false)
+	a.keeps = func(string) bool { return true }
+	s := a.spec()
+	do := s.Target.do
+	s.Target.do = func(r *http.Request) exchange {
+		bad := unknown(a, r) && r.Method+" "+r.URL.Path == signingIn
+		if out := do(r); !bad {
+			return out
+		}
+		return exchange{status: 500, header: http.Header{}}
+	}
+	if r := check(s); !nothingBut(r, broken, keptSession, signingIn) {
+		t.Errorf("want it found behind the error:\n%s", r)
 	}
 }

@@ -1,6 +1,7 @@
 package attack
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -80,7 +81,7 @@ func (r *runner) redirectAs(pl plan, g success, inJSON bool) redirects {
 			names = append(names, n)
 		}
 	}
-	tried, usual := 0, 0
+	tried, usual, found := 0, 0, false
 	for len(names) > 0 {
 		// A write that led nowhere so far is only asked once more, just in case. It may fail for
 		// a reason of its own, such as a second request in the same second: that is no finding.
@@ -111,13 +112,17 @@ func (r *runner) redirectAs(pl plan, g success, inJSON bool) redirects {
 			}
 			usual++
 		}
-		if safe, ok := r.redirectAbroad(pl, g.cell, name, inJSON); !ok || !safe {
+		safe, ok := r.redirectAbroad(pl, g.cell, name, inJSON)
+		if !ok {
 			return saidAlready
 		}
+		found = found || !safe // the others are tried too, because this one may be accepted already
 		tried++
 		names = slices.DeleteFunc(names, func(n string) bool { return n == name })
 	}
 	switch {
+	case found:
+		return saidAlready
 	case tried > 0:
 		r.report.hold(p.String(), false)
 		return triedForeign
@@ -167,8 +172,8 @@ func (r *runner) redirectName(pl plan, c cell, names []string, was, guess, inJSO
 	return "", last, true
 }
 
-// redirectAbroad sends addresses of foreign hosts in the parameter that works. It reports the
-// first that a browser would open.
+// redirectAbroad sends addresses of foreign hosts in the parameter that works. It reports those that a
+// browser would open.
 func (r *runner) redirectAbroad(pl plan, c cell, name string, inJSON bool) (safe, ok bool) {
 	p := pl.pattern
 	scheme, host := r.spec.Target.origin(p)
@@ -179,6 +184,12 @@ func (r *runner) redirectAbroad(pl plan, c cell, name string, inJSON bool) (safe
 	fill := func(form, foreign string) string {
 		return strings.NewReplacer("{host}", foreign, "{own}", own, "{other}", map[string]string{"http": "https", "https": "http"}[scheme]).Replace(form)
 	}
+	where, field := "the parameter "+name, name
+	if inJSON {
+		where, field = "the field "+name+" of the JSON body", name+" of the JSON body"
+	}
+	var addresses []string
+	status := 0
 	for _, form := range foreignForms {
 		foreign := newMarker()[3:15] + ".attacker.example"
 		res, ok := r.askRedirect(pl, c, []string{name}, false, inJSON, func(int) string { return fill(form, foreign) })
@@ -186,19 +197,22 @@ func (r *runner) redirectAbroad(pl plan, c cell, name string, inJSON bool) (safe
 			return false, false
 		}
 		if at, valid := hostOf(scheme, host, res.header.Get("Location")); leads(res) && valid && strings.HasSuffix(at, foreign) {
-			f := proven(openRedirect, p.String())
-			address := strconv.Quote(fill(form, "attacker.example"))
-			where, field := "the parameter "+name, name
-			if inJSON {
-				where, field = "the field "+name+" of the JSON body", name+" of the JSON body"
-			}
-			f.evidence = "the answer leads a browser to a foreign host that was in " + where + ", written like " + address
-			f.repeat = fmt.Sprintf("%s as %s, with %s in %s (credentials omitted)", p, c.name, address, field)
-			r.report.add(f, c.name, "", res.status)
-			return false, true
+			addresses = append(addresses, fill(form, "attacker.example"))
+			status = cmp.Or(status, res.status)
 		}
 	}
-	return true, true
+	if len(addresses) == 0 {
+		return true, true
+	}
+	f := proven(openRedirect, p.String())
+	for i, address := range addresses {
+		f.what = append(f.what, where+", written like "+address)
+		addresses[i] = strconv.Quote(address)
+	}
+	f.evidence = "the answer leads a browser to a foreign host that was in " + where + ", written like " + strings.Join(addresses, ", ")
+	f.repeat = fmt.Sprintf("%s as %s, with %s in %s (credentials omitted)", p, c.name, addresses[0], field)
+	r.report.add(f, c.name, "", status)
+	return false, true
 }
 
 // leads reports whether a browser goes on to the address in Location.

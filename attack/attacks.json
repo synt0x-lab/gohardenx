@@ -143,7 +143,7 @@
         "A01:2025"
       ],
       "asvs": [],
-      "proves": "The answer for an object of another user always differs from the answer for an object that does not exist. So anybody can find out which IDs exist.",
+      "proves": "The answer for an object that somebody may not use always differs from the answer for an object that does not exist. So anybody can find out which IDs exist.",
       "does_not_prove": "It does not prove that the content of the object leaks. Differences in time are not measured.",
       "skip": [],
       "since": "v0.1.0",

@@ -126,6 +126,10 @@ func TestRoleAndMissing(t *testing.T) {
 		if (tt.want == "") != r.green() || !strings.Contains(text, tt.want) || !strings.Contains(text, tt.listed) || strings.Contains(text, line) != (tt.listed != "") {
 			t.Errorf("%s: want %q and %q, got:\n%s", name, tt.want, tt.listed, r)
 		}
+		// The ID is old, so the finding itself must say why a green test fails, and what to do.
+		if fresh := strings.Contains(text, "  new:      for a rule without an owner, this attack is new in v0.3.0") && strings.Contains(text, "say so with RevealsExistence in the rule"); fresh != strings.Contains(tt.want, foreignShows) {
+			t.Errorf("%s: the line about the new version is wrong:\n%s", name, r)
+		}
 	}
 }
 

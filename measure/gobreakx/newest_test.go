@@ -15,7 +15,8 @@ import (
 )
 
 const (
-	newestFile = "results/gobreakx-" + version + "-v0.3-first.json"
+	newestFile = "results/gobreakx-" + version + "-v0.3.json"
+	firstFile  = "results/gobreakx-" + version + "-v0.3-first.json" // before the attacks were changed
 	draftPage  = "GET /e/{org}/{slug}"
 )
 
@@ -311,22 +312,21 @@ INCONCLUSIVE  GET /t/{ticketId}/cancel: an allowed actor was turned away
 	}
 }
 
-// A stored result is about these expectations.
+// The first and the last result are about these expectations.
 func TestNewestStored(t *testing.T) {
-	if absent(newestFile) {
-		t.Skip("not measured yet")
-	}
-	var stored newestMeasurement
-	read(t, newestFile, &stored)
-	var got newestExpectation
-	for _, o := range stored.Attacks {
-		got.Attacks = append(got.Attacks, o.aim)
-	}
-	for _, o := range stored.Codes {
-		got.Codes = append(got.Codes, o.codeAim)
-	}
-	if !reflect.DeepEqual(got, expectedNewest(t)) {
-		t.Errorf("%s is about other expectations", newestFile)
+	for _, file := range []string{firstFile, newestFile} {
+		var stored newestMeasurement
+		read(t, file, &stored)
+		var got newestExpectation
+		for _, o := range stored.Attacks {
+			got.Attacks = append(got.Attacks, o.aim)
+		}
+		for _, o := range stored.Codes {
+			got.Codes = append(got.Codes, o.codeAim)
+		}
+		if !reflect.DeepEqual(got, expectedNewest(t)) {
+			t.Errorf("%s is about other expectations", file)
+		}
 	}
 }
 

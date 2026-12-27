@@ -146,6 +146,36 @@ only once. If `Read` itself needs the code, let it be a page that the owner open
 `New` always returns a code, so a draft that was never shared is not tried. If its stored code is empty, an empty
 code may open it: always refuse an empty stored code.
 
+## Logins that should have ended, and the login form
+
+These attacks run only for what you name:
+
+```go
+		s.Requests["POST /login"] = attack.Request{
+			Body: attack.Form(url.Values{"name": {"anna"}, "password": {password}}),
+			// Does the answer tell whether an account exists?
+			AccountIn: "name", PasswordIn: "password",
+		}
+		s.Sessions = []attack.Session{{
+			SignIn: "POST /login",
+			Logout: "POST /logout",
+			// The attack on Disable needs a user that no other attack uses.
+			NewUser: func(name string) (attack.Actor, error) { return actor(a, name, "user"), nil },
+			Disable: func(name string) error { disable(name); return nil },
+		}}
+```
+
+- `SignIn` signs in with a cookie that was known before. The login must give the session a new ID.
+- `Logout` and `Disable` must end a login at once. `TakeRole` takes a role away, and `EndOthers` is a route
+  that ends the other logins of the user, such as a new password. `Within` allows some time, if the
+  application caches logins.
+- `Disable` and `TakeRole` are functions of yours. Call what an administrator uses in the application.
+- `AccountIn` and `PasswordIn` are the names of the two fields. This attack sends up to 12 wrong passwords, and
+  may lock the account.
+
+The entries belong to the first of your `Actors`, or to the one in `Actor`. The report lists what is not set. [The
+whole sample](examples/start/sessions_test.go) shows for four defences that the test notices when one is missing.
+
 ## What it attacks
 
 | Attacks | Question |
@@ -159,7 +189,7 @@ code may open it: always refuse an empty stored code.
 | `GHX-REDIRECT` | Can an address in the request lead the user to another website? |
 | `GHX-HEADER`, `GHX-CACHE` | Do the answers have the usual security headers? May pages with personal data be stored? |
 | `GHX-COOKIE` | Does the session cookie have `HttpOnly`, `Secure` and `SameSite`? |
-| `GHX-SESSION` | Does a login still work after the logout, or after an account is disabled? Only for what you name in `Spec.Sessions`. |
+| `GHX-SESSION` | Does a login still work after the logout, or after the account is disabled? Does a role still work after it was taken away? Do other logins work after a change that should end them, such as a new password? Only for what you name in `Spec.Sessions`. |
 | `GHX-LINK` | Does a page open without its secret code, with a wrong one, or with that of another object? Only with `access.Link`. |
 | `GHX-LOGIN` | Does the login keep a session ID that somebody else may know? Does the answer tell whether an account exists? Only with `Session.SignIn` and `Request.AccountIn`. |
 | `GHX-RULE` | Is there a route that nobody wrote a rule for? |
@@ -170,7 +200,8 @@ prove, and its CWE, OWASP Top 10 and ASVS numbers.
 ## What it does not attack
 
 - SQL injection, cross-site scripting, server-side requests, path traversal, uploads.
-- Passwords, rate limits, the login itself, race conditions, encryption, dependencies.
+- Passwords, rate limits, race conditions, encryption, dependencies.
+- The rest of the login. gohardenx asks only the two questions at `GHX-LOGIN`.
 - Mistakes in your rules. If a rule lets everybody in, that is what gohardenx expects.
 - Routes that are missing from the list you give it.
 
@@ -330,6 +361,10 @@ can look like. They do not show how much gohardenx finds, or that the applicatio
 Put it into `Spec.Exceptions`. The report still shows the finding. The test fails again after
 the date, when one more actor gets in, and when the exception is no longer needed.
 
+**Many attacks can succeed in more than one way,** such as with one field or with another one, or by showing an
+object or changing it. An exception for one of these also needs `Evidence`, the line of that name in the report.
+Without it, the test fails and shows the line to copy. So nothing else on the same route is accepted unnoticed.
+
 ## Keep the permissions, and begin with an old application
 
 Two files can stand next to the test. Both are optional.
@@ -337,7 +372,8 @@ Two files can stand next to the test. Both are optional.
 - `Spec.Snapshot` is a file with what each user can do. If a rule and the code become wrong
   together, the test is still green. With this file it fails, and the commit shows the change.
 - `Spec.Baseline` is a file with what is broken already. The test is green with these findings and
-  fails for new ones. The file can only get shorter, and is valid for a year at most.
+  fails for new ones, also if a known attack now does more than before. The file can only get shorter, and is
+  valid for a year at most.
 
 A normal run never writes them. The report shows the line that does, such as:
 
@@ -356,7 +392,10 @@ We ran gohardenx against [gobreakx](https://github.com/synt0x-lab/gobreakx-vulne
   changed it because of the two it missed, it finds **5 of 5**.
 - One of the attacks that are new in v0.2 finds one more case, an API that every website may read.
 - One case was only found because we named the field in the test. **We do not count it.**
-- The other 46 cases are out of scope (33) or traps (13). A trap is safe code that looks insecure.
+- The attacks that are new in v0.3 find three more cases, in the first and in the last measurement: a login that
+  tells which accounts exist, a login that keeps a known session ID, and a draft that opens with a broken code.
+  **We knew these three when we designed the attacks,** and our test names the form and the page.
+- The other 43 cases are out of scope (30) or traps (13). A trap is safe code that looks insecure.
   gohardenx does not test what these 13 are about yet, so they say nothing about false alarms.
   The secure twin does: see the next line.
 - In the secure twin, nothing was broken. There is one route that gohardenx cannot judge.

@@ -26,6 +26,9 @@ type finding struct {
 	title    string
 	evidence string
 	repeat   string
+	what     []string // exactly what succeeded, in words that stay the same, if the ID alone does not say it
+	inFile   string   // what the baseline has of this attack, if that is less
+	news     string   // why it is new, if the ID is older
 	list     []string // more lines, meant to be copied
 	cwe      string
 	noRule   []string // the routes in list
@@ -83,10 +86,12 @@ type report struct {
 	existence       []string // not compared with a missing object
 	notWatched      []string // kinds of login without all of Session
 	roleUnseen      []string // roles that no page is for alone
+	roleUntried     []string // routes for a role that TakeRole says nothing about
 	livedOn         []string // logins that Within allowed to live on
 	noCookie        []string // logins that keep no session ID, because they have none
 	noVisitor       []string // logins that were not tried with a session from before
 	otherSession    []string // logins that were not tried with the session of another user
+	refusesInvented []string // logins that do not work with an invented session ID
 	noAccountIn     []string
 	accountAlike    []string
 	accountUnsure   []string // nothing shows that the account exists
@@ -268,6 +273,9 @@ func (r *report) String() string {
 		fmt.Fprintf(&b, "\nStill broken, and accepted by %s until %s:\n", r.baselineFile, r.baseline.Until)
 		for _, f := range r.inBaseline {
 			fmt.Fprintf(&b, "  %s\n", f.short())
+			if len(f.what) > 0 {
+				fmt.Fprintf(&b, "    only: %s\n", inFileWords(f.what))
+			}
 		}
 	}
 	if r.leftCount > 0 {
@@ -326,10 +334,12 @@ func (r *report) String() string {
 	list("Not checked whether a refused actor can tell that the object exists. Set\nMissing in Objects, or RevealsExistence in the rule", r.existence)
 	list("Not checked what happens to a login afterwards. Set it in Sessions", r.notWatched)
 	list("Not checked whether a role that was taken away still works, because no GET\nroute without an object is for this role alone", r.roleUnseen)
+	list("Not tried whether these still open after the role was taken away. That is only\ntried for a GET without an object that is for this role alone", r.roleUntried)
 	list("These did not end at once, but in time", r.livedOn)
 	list("Not tried whether a login keeps a session ID from before, because no cookie\nsigns the user in after it", r.noCookie)
 	list("Not tried whether a login keeps a session ID that the application gave before it,\nbecause no page gave a visitor one. If one does, it must be in Routes and not in\nLeftOut, and Request.Params must fill its placeholders", r.noVisitor)
 	list("Not tried whether a login keeps the session of another user", r.otherSession)
+	list("Not tried whether a login keeps a session ID that was invented, because the\napplication signs nobody in who sends one, and does so without it", r.refusesInvented)
 	list("Not checked whether an answer tells that an account exists. Set\nRequest.AccountIn on the login form", r.noAccountIn)
 	list("The answers for an account and for an invented one were the same: the\nstatus, the redirect, the names of the cookies and the body. How long they took and\nthe other headers were not compared", r.accountAlike)
 	list("Without PasswordIn, nothing shows that the account in AccountIn exists, or that\nthe request got that far. If it does not exist, these answers prove nothing", r.accountUnsure)
@@ -346,7 +356,7 @@ func (r *report) String() string {
 	list("Skipped, as SkipChecks says", r.skipped)
 	list("Skipped, although every answer has it. SkipChecks may not be needed", r.skippedGood)
 	list("The session cookie has no Secure here. That is right only without HTTPS:\nsee Target.WithHTTPS", r.notSecure)
-	list("The flags of the session cookie were not checked, because no answer set it.\nAttack the route of the login form too. This is about the logins of", r.cookieUnseen)
+	list("The flags of the session cookie were not checked, because no answer set it.\nAttack the route of the login form too, or set Session.SignIn. This is about the\nlogins of", r.cookieUnseen)
 	list("The session cookie was not recognized, so its flags were not checked: no\ncookie is enough alone, and none is needed. This is about the logins of", r.cookieUnknown)
 	list("Not compared, because of the findings above", r.notCompared)
 	list("Nothing is left in this baseline. Remove Spec.Baseline and the file", r.emptyBaseline())
@@ -391,6 +401,7 @@ func (f *finding) write(b *strings.Builder) {
 		label = "reason"
 	}
 	line(label, f.evidence)
+	line("baseline", f.inFile)
 	line("repeat", f.repeat)
 	line("routes", strings.Join(f.routes, ", "))
 	if f.exception != nil {
@@ -402,12 +413,18 @@ func (f *finding) write(b *strings.Builder) {
 		line("because", oneLine(f.exception.Reason))
 	}
 	if f.verdict == broken && f.exception == nil {
-		if e := attackByID(f.id); e.Since != firstRelease {
+		if e := attackByID(f.id); f.news != "" {
+			line("new", f.news)
+		} else if e.Since != firstRelease {
 			line("new", "this attack is new in "+e.Since+", so a test that was green before can fail now")
 		}
 	}
 	if f.perRoute && len(f.list) > 0 {
-		line("accept", "one Exception for each route: Route is a line below, Finding is "+f.id+", without Actors")
+		text := "one Exception for each route: Route is a line below, Finding is " + f.id + ", without Actors"
+		if len(f.what) > 0 {
+			text += ", and Evidence is the line above"
+		}
+		line("accept", text)
 	}
 	if len(f.list) > 0 {
 		fmt.Fprintf(b, "\n\t%s\n", strings.Join(f.list, "\n\t"))

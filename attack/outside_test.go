@@ -433,7 +433,7 @@ func TestRedirect(t *testing.T) {
 			}
 			continue
 		}
-		if idsOf(r) != openRedirect || !strings.Contains(r.String(), "in the parameter next, written like "+tt.want+"\n") || !strings.Contains(r.String(), "GET /page as anna, with "+tt.want+" in next (cred") {
+		if idsOf(r) != openRedirect || !strings.Contains(r.String(), "in the parameter next, written like "+tt.want) || !strings.Contains(r.String(), "GET /page as anna, with "+tt.want+" in next (cred") {
 			t.Errorf("%s: want %s, got:\n%s", name, tt.want, r)
 		}
 	}
@@ -859,7 +859,7 @@ func TestNewFindingsInTheReport(t *testing.T) {
 		"gohardenx: 2 broken, 0 inconclusive,",
 		"\nBROKEN  GHX-CORS-01  CORS lets a foreign origin read an answer with personal data [CWE-942]\n",
 		"\n\tGET /docs/{n}\n\tGET /me\n",
-		"  accept:   one Exception for each route: Route is a line below, Finding is GHX-CORS-01, without Actors\n",
+		"  accept:   one Exception for each route: Route is a line below, Finding is GHX-CORS-01, without Actors, and Evidence is the line above\n",
 		"  repeat:   one of these with Origin: https://attacker.example, as somebody who may use it (credentials omitted)\n",
 		"\nBROKEN  GHX-CORS-02  PUT /docs/{n}: CORS lets a foreign origin send a request that takes effect [CWE-942]\n  actors:   anna\n",
 		"The answer to OPTIONS had allowed this origin together with the login. A browser sends",
@@ -879,9 +879,9 @@ func TestNewFindingsInTheReport(t *testing.T) {
 
 func TestNewFindingsWithExceptions(t *testing.T) {
 	build := func() Spec { return around("PUT", crossOrigin(anyOrigin, "GET, PUT", false)) }
-	s := build()
+	s, found := build(), check(build())
 	for route, finding := range map[string]string{"GET /me": foreignRead, readIt: foreignRead, putNote: foreignWrite} {
-		e := Exception{Route: route, Finding: finding, Reason: "a test", Until: today().AddDate(0, 0, 30).Format("2006-01-02")}
+		e := Exception{Route: route, Finding: finding, Evidence: evidenceOf(found, finding), Reason: "a test", Until: today().AddDate(0, 0, 30).Format("2006-01-02")}
 		if finding == foreignWrite {
 			e.Actors = []string{"anna"}
 		}
@@ -912,7 +912,7 @@ func TestNewFindingsInFiles(t *testing.T) {
 		return attackByID(id).Since != firstRelease
 	}), []baselineEntry{}}.String())
 	r := runFiles(t, onlyBaseline(build()), "")
-	wantRed(t, r, "BROKEN  GHX-CORS-01", "this version of gohardenx has attacks that the baseline does not know", "\tGHX-BODY-01\n\tGHX-CACHE-02\n\tGHX-CORS-01\n\tGHX-CORS-02\n\tGHX-MASS-01\n\tGHX-METHOD-01\n\tGHX-REDIRECT-01\n")
+	wantRed(t, r, "BROKEN  GHX-CORS-01", "there are attacks that the baseline does not know", "\tGHX-BODY-01\n\tGHX-CACHE-02\n\tGHX-CORS-01\n\tGHX-CORS-02\n\tGHX-MASS-01\n\tGHX-METHOD-01\n\tGHX-REDIRECT-01\n")
 	runFiles(t, onlyBaseline(build()), "baseline")
 	wantGreenFiles(t, runFiles(t, onlyBaseline(build()), ""), "3 accepted by the baseline")
 	runFiles(t, build(), "snapshot")
