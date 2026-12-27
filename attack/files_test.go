@@ -294,7 +294,7 @@ func TestBaseline(t *testing.T) {
 	want := `  "created": "2026-12-24",
   "until": "2027-12-24",
   "attacks": [
-    "` + strings.Join(activeAttacks(), "\",\n    \"") + `"
+    "` + strings.Join(without(activeAttacks(), Spec{}.notTried()), "\",\n    \"") + `"
   ],
   "accepted": [
     {"finding": "GHX-ACCESS-04", "route": "GET /spaces/{space}/docs/{n}", "actors": ["anna", "ben", "root"]}

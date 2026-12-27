@@ -114,6 +114,8 @@ func (f *finding) kind() attackKind {
 		return onCORS
 	case f.id == openRedirect:
 		return onRedirect
+	case slices.Contains([]string{afterLogout, afterDisable, afterTakeRole, afterOthers, keptSession, knownAccount}, f.id):
+		return onSession
 	case f.id == storedPublic:
 		return signedInOnPublic
 	case f.perRoute:

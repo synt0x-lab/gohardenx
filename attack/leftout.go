@@ -105,6 +105,14 @@ func (r *runner) pages() map[string]bool {
 			add(e.Read)
 		}
 	}
+	for _, s := range r.spec.Sessions {
+		add(s.Logout)
+		add(s.EndOthers)
+		add(s.SignIn)
+	}
+	for _, p := range r.spec.accountForms() {
+		add(p.String())
+	}
 	return out
 }
 

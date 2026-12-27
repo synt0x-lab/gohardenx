@@ -140,6 +140,8 @@ other user, the report says so.
 | `GHX-REDIRECT` | Can an address in the request lead the user to another website? |
 | `GHX-HEADER`, `GHX-CACHE` | Do the answers have the usual security headers? May pages with personal data be stored? |
 | `GHX-COOKIE` | Does the session cookie have `HttpOnly`, `Secure` and `SameSite`? |
+| `GHX-SESSION` | Does a login still work after the logout, or after an account is disabled? Only for what you name in `Spec.Sessions`. |
+| `GHX-LOGIN` | Does the login keep a session ID that somebody else may know? Does the answer tell whether an account exists? Only with `Session.SignIn` and `Request.AccountIn`. |
 | `GHX-RULE` | Is there a route that nobody wrote a rule for? |
 
 [attacks.json](attack/attacks.json) lists every attack: what it proves, what it does not

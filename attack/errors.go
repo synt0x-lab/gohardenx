@@ -86,18 +86,19 @@ func caught(f func() error) (err error) {
 func (s Spec) caught(stopped func(error)) Spec {
 	s.Actors = slices.Clone(s.Actors)
 	for i := range s.Actors {
-		login := s.Actors[i].Login
-		if login == nil {
-			continue
-		}
-		s.Actors[i].Login = func() (Auth, error) {
-			var auth Auth
-			err := caught(func() (err error) { auth, err = login(); return err })
-			if auth == nil || err != nil {
-				return nil, err
+		s.Actors[i].Login = caughtLogin(s.Actors[i].Login)
+	}
+	s.Sessions = slices.Clone(s.Sessions)
+	for i := range s.Sessions {
+		one := &s.Sessions[i]
+		if create := one.NewUser; create != nil {
+			one.NewUser = func(name string) (a Actor, err error) {
+				err = caught(func() (err error) { a, err = create(name); return err })
+				a.Login = caughtLogin(a.Login)
+				return a, err
 			}
-			return func(r *http.Request) error { return caught(func() error { return auth(r) }) }, nil
 		}
+		one.Disable, one.TakeRole = caughtChange(one.Disable), caughtChange(one.TakeRole)
 	}
 	s.Objects = maps.Clone(s.Objects)
 	for kind, o := range s.Objects {
@@ -119,6 +120,27 @@ func (s Spec) caught(stopped func(error)) Spec {
 		}
 	}
 	return s
+}
+
+func caughtLogin(login func() (Auth, error)) func() (Auth, error) {
+	if login == nil {
+		return nil
+	}
+	return func() (Auth, error) {
+		var auth Auth
+		err := caught(func() (err error) { auth, err = login(); return err })
+		if auth == nil || err != nil {
+			return nil, err
+		}
+		return func(r *http.Request) error { return caught(func() error { return auth(r) }) }, nil
+	}
+}
+
+func caughtChange(change func(string) error) func(string) error {
+	if change == nil {
+		return nil
+	}
+	return func(user string) error { return caught(func() error { return change(user) }) }
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

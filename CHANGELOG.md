@@ -29,6 +29,23 @@ A test that reads the text of an error of `Login`, `Auth` or `New` in the report
 
 ### Added
 
+- **Four attacks on logins that should have ended.** They run only for what you set in the new
+  `Spec.Sessions`; the report lists what is not set.
+  - `GHX-SESSION-01`: a login works after the logout.
+  - `GHX-SESSION-02`: a login works after the account was disabled.
+  - `GHX-SESSION-03`: a page for a role opens after the role was taken away.
+  - `GHX-SESSION-04`: other logins work after a change that should end them, such as a new password.
+
+  They run after all other attacks, and take up to five seconds for each entry. `ProveRoutes` needs a `Proof`
+  or a reason for the routes that they attack, also for `LoginCheck`. A baseline has to be updated
+  only if you set `Sessions`.
+- **Two attacks on the login form.** Both run only if you ask for them; otherwise the report has a line.
+  - `GHX-LOGIN-01`: the login keeps a session ID that was known before. Set `Session.SignIn`. If no page gives a visitor
+    a session, the report says that this part was not tried.
+  - `GHX-LOGIN-02`: the answer tells whether an account exists. Set `Request.AccountIn`, and `Request.PasswordIn` if the
+    form has a password. It sends up to 12 wrong passwords for the account, and may lock it, so it is the last
+    attack of a run. If the login has a rate limit, raise it in the test. The time of the answers
+    and most headers are not compared.
 - `Proof.Unproven` says why no proof is needed for some attacked routes. The report always lists them
   with the reason.
 - `Prove` lists the attacked routes on which the loss of no defence was noticed.

@@ -124,7 +124,7 @@ func (r *report) useBaseline(file string, update bool, test string) {
 			", and accepts nothing any more; fix what is broken, or accept single findings with Exceptions", nil)
 		return
 	}
-	fresh := without(activeAttacks(), old.Attacks) // all, if the file is new
+	fresh := without(without(activeAttacks(), r.notTried), old.Attacks) // all, if the file is new
 	kept, stale := r.acceptOld(old.Accepted)
 	switch {
 	case doubt && update:

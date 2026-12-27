@@ -50,16 +50,20 @@ const (
 	onExtra          attackKind = "extra"
 	onLargeBody      attackKind = "large body"
 	forComparison    attackKind = "comparison" // it proves nothing by itself
+
+	// These are new in v0.3. The second one is what an attack on logins needs besides.
+	onSession     attackKind = "session"
+	besideSession attackKind = "beside a session"
 )
 
-// isNew reports whether the kind is new in v0.2. The answers to such requests are no ordinary
+// isNew reports whether the kind is new since v0.2. The answers to such requests are no ordinary
 // ones, so the older checks do not look at them.
-func (k attackKind) isNew() bool { return k == onMethod || k.byAllowed() }
+func (k attackKind) isNew() bool { return k == onMethod || k == onSession || k.byAllowed() }
 
 // byAllowed reports whether an actor who may use the route sends such requests, or whether
 // they are no attack. They say nothing about who is refused.
 func (k attackKind) byAllowed() bool {
-	return slices.Contains([]attackKind{onCORS, onRedirect, signedInOnPublic, onMethodForged, onExtra, onLargeBody, forComparison}, k)
+	return slices.Contains([]attackKind{onCORS, onRedirect, signedInOnPublic, onMethodForged, onExtra, onLargeBody, forComparison, besideSession}, k)
 }
 
 func (c cell) kind() attackKind {
@@ -804,7 +808,7 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 		if r.report.ran[r.kind] == nil {
 			r.report.ran[r.kind] = ranOn{}
 		}
-		r.report.ran[r.kind].add(cmp.Or(r.asked, p.String()), ran)
+		r.report.ran[r.kind].add(cmp.Or(r.about, r.asked, p.String()), ran)
 	}
 	out.host = host
 	if out.failed == nil && !r.kind.isNew() {

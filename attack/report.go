@@ -81,6 +81,16 @@ type report struct {
 	listNoRule      []string // kinds
 	inlineScripts   []string
 	existence       []string // not compared with a missing object
+	notWatched      []string // kinds of login without all of Session
+	roleUnseen      []string // roles that no page is for alone
+	livedOn         []string // logins that Within allowed to live on
+	noCookie        []string // logins that keep no session ID, because they have none
+	noVisitor       []string // logins that were not tried with a session from before
+	otherSession    []string // logins that were not tried with the session of another user
+	noAccountIn     []string
+	accountAlike    []string
+	accountUnsure   []string // nothing shows that the account exists
+	accountPage     []string // the page after the redirect was not seen
 	missingUnknown  []string // keys
 	missingUnsure   []string // kinds
 	nobody          []string
@@ -92,6 +102,8 @@ type report struct {
 	exceptions      []Exception
 
 	attacked  []string       // routes
+	bySession []string       // those of them that Sessions or AccountIn names
+	notTried  []string       // attacks that need an entry in Sessions or Requests
 	heldOn    map[string]int // by route
 	slowBody  bool           // a very large body took too long
 	routes    int            // registered ones
@@ -255,7 +267,13 @@ func (r *report) String() string {
 	if r.leftCount > 0 {
 		b.WriteString("\nLeft out, as LeftOut says. These attacks say nothing about them:\n")
 		for _, l := range r.leftOut {
-			fmt.Fprintf(&b, "  %s\n    %s\n", oneLine(l.Reason), strings.Join(l.Routes, "\n    "))
+			fmt.Fprintf(&b, "  %s\n", oneLine(l.Reason))
+			for _, route := range l.Routes {
+				if slices.Contains(r.bySession, route) {
+					route += " (but the attacks on logins used it, as Sessions or AccountIn says)"
+				}
+				fmt.Fprintf(&b, "    %s\n", route)
+			}
 		}
 	}
 	list := func(title string, routes []string) {
@@ -300,6 +318,16 @@ func (r *report) String() string {
 	list("Nobody may use these, as the rules say. Only one address of each was tried.\nIf such a route works for somebody, its rule is wrong", r.nobody)
 	list("What no other route serves. Only one address was tried", r.fallbacks)
 	list("Not checked whether a refused actor can tell that the object exists. Set\nMissing in Objects, or RevealsExistence in the rule", r.existence)
+	list("Not checked what happens to a login afterwards. Set it in Sessions", r.notWatched)
+	list("Not checked whether a role that was taken away still works, because no GET\nroute without an object is for this role alone", r.roleUnseen)
+	list("These did not end at once, but in time", r.livedOn)
+	list("Not tried whether a login keeps a session ID from before, because no cookie\nsigns the user in after it", r.noCookie)
+	list("Not tried whether a login keeps a session ID that the application gave before it,\nbecause no page gave a visitor one. If one does, it must be in Routes and not in\nLeftOut, and Request.Params must fill its placeholders", r.noVisitor)
+	list("Not tried whether a login keeps the session of another user", r.otherSession)
+	list("Not checked whether an answer tells that an account exists. Set\nRequest.AccountIn on the login form", r.noAccountIn)
+	list("The answers for an account and for an invented one were the same: the\nstatus, the redirect, the names of the cookies and the body. How long they took and\nthe other headers were not compared", r.accountAlike)
+	list("Without PasswordIn, nothing shows that the account in AccountIn exists, or that\nthe request got that far. If it does not exist, these answers prove nothing", r.accountUnsure)
+	list("The answers for an account and for an invented one were redirects to a page that\nRoutes does not have for GET. A message there was not seen", r.accountPage)
 	list("Read answers for Object.Missing without an error. Check that no such object exists", r.missingUnsure)
 	list("Object.Missing has keys that New does not return. They may be misspelled", r.missingUnknown)
 	list("The Content-Security-Policy allows inline scripts ('unsafe-inline'), so it does\nnot stop a script that somebody puts into the page", r.inlineScripts)

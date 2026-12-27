@@ -202,6 +202,16 @@ func TestEveryAttackSucceeds(t *testing.T) {
 		extraField:     profile{take: everyField}.spec(),
 		unlimitedBody:  taking(JSON(map[string]string{"a": "b"}), readJSON(0)),
 	}
+	for id, tt := range sessionFaults {
+		a := newLoginApp(t, false)
+		tt.fault(a)
+		faulty[id] = a.spec()
+	}
+	for id, fault := range loginFaults {
+		a := newFormApp(t, false)
+		fault(a)
+		faulty[id] = a.spec()
+	}
 	for _, e := range catalog {
 		spec, ok := faulty[e.ID]
 		if e.Retired != "" {

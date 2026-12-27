@@ -37,6 +37,12 @@ const (
 	otherMethod    = "GHX-METHOD-01"
 	extraField     = "GHX-MASS-01"
 	unlimitedBody  = "GHX-BODY-01"
+	afterLogout    = "GHX-SESSION-01"
+	afterDisable   = "GHX-SESSION-02"
+	afterTakeRole  = "GHX-SESSION-03"
+	afterOthers    = "GHX-SESSION-04"
+	keptSession    = "GHX-LOGIN-01"
+	knownAccount   = "GHX-LOGIN-02"
 )
 
 // An entry describes one attack. attacks.json is written from these.
@@ -78,6 +84,8 @@ const (
 	seenOnly     = "It says nothing about answers that the test did not see, or about headers that a proxy adds or removes."
 	firstRelease = "v0.1.0"
 	nextRelease  = "v0.2.0"
+	thirdRelease = "v0.3.0"
+	onlyLogin    = "Only LoginCheck was asked: another route that checks the login in its own way, such as an API, may still accept it. "
 	sameSiteOnly = "It does not prove that a browser sends the login. With SameSite=Lax or Strict, it does so only from a page of the same site, such as another subdomain, and that page must be allowed too."
 )
 
@@ -197,6 +205,31 @@ var catalog = []entry{
 		ASVS:         append(asvs("15.2.2"), asvsNote("5.2.1", "The requirement is about files. This attack counts bytes of any body.")...),
 		Proves:       "The application read more of one request than Request.MaxBody allows, and would have read on.",
 		DoesNotProve: "It does not prove that the application keeps what it reads in memory. Only the first actor who may use the route sent such a body. A compressed body that becomes large only when the application unpacks it was not tried. A proxy in front may have a limit of its own."},
+	{ID: afterLogout, Title: "a login works after the logout", Since: thirdRelease,
+		CWE: []string{"CWE-613"}, OWASP: []string{"A07:2025"}, ASVS: asvs("7.4.1"),
+		Proves:       "After the request in Session.Logout, the same login still opened LoginCheck as this user. So a copy of the cookie or of the token stays valid.",
+		DoesNotProve: onlyLogin + "Refresh tokens and other logins of the same user were not tried. The login was more than one second old."},
+	{ID: afterDisable, Title: "the login of a disabled account works", Since: thirdRelease,
+		CWE: []string{"CWE-613"}, OWASP: []string{"A07:2025"}, ASVS: asvs("7.4.2"),
+		Proves:       "After Session.Disable, a login from before still opened LoginCheck as this user.",
+		DoesNotProve: onlyLogin + "It says nothing about other ways to disable or delete an account, or about a new login. The login was more than one second old."},
+	{ID: afterTakeRole, Title: "a role that was taken away still works", Since: thirdRelease,
+		CWE: []string{"CWE-613"}, OWASP: []string{"A07:2025", "A01:2025"}, ASVS: asvs("8.3.2"),
+		Proves:       "After Session.TakeRole, a login from before still opened a page that the rule keeps for this role.",
+		DoesNotProve: "Only GET routes without an object that are for this role alone were tried. It says nothing about rights to single objects, or about a role that was given. The login was more than one second old."},
+	{ID: afterOthers, Title: "other logins work after a change that should end them", Since: thirdRelease,
+		CWE: []string{"CWE-613"}, OWASP: []string{"A07:2025"}, ASVS: asvs("7.4.3"),
+		Proves:       "After the request in Session.EndOthers, another login of the same user still opened LoginCheck.",
+		DoesNotProve: onlyLogin + "It does not prove that the application must end them: the requirement asks for the possibility, and the test says that this route does it. The login was more than one second old."},
+	{ID: keptSession, Title: "the login keeps a session ID that was known before", Since: thirdRelease,
+		CWE: []string{"CWE-384"}, OWASP: []string{"A07:2025"},
+		ASVS:         asvsNote("7.2.4", "The requirement also asks that a new login ends the current session of the user. This attack does not look at that half."),
+		Proves:       "After the login in Session.SignIn, a cookie with a value from before the login opened LoginCheck as this user. So somebody who put that cookie into the browser of the user is signed in too.",
+		DoesNotProve: "It does not prove that somebody else can put a cookie into the browser. It says nothing about whether the new login ends an older session of the user, about later steps of a login such as a second factor, or about a login with another provider. A login that is not in a cookie was not tried."},
+	{ID: knownAccount, Title: "the answer tells whether an account exists", Since: thirdRelease,
+		CWE: []string{"CWE-204"}, OWASP: []string{"A07:2025"}, ASVS: asvs("6.3.8"),
+		Proves:       "The answers for the account in Request.AccountIn and for an invented one of the same form differed again and again, in the status, the redirect, the names of the cookies, the body or the page after the redirect.",
+		DoesNotProve: "The time of the answers was not compared, nor were other headers, nor what the application sends by mail. Only one account was tried, and only the forms with AccountIn: a registration or a password reset may tell it too."},
 }
 
 func init() {
