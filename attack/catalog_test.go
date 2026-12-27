@@ -212,6 +212,9 @@ func TestEveryAttackSucceeds(t *testing.T) {
 		fault(a)
 		faulty[id] = a.spec()
 	}
+	badLink, liveLink := newLinkApp("query"), newLinkApp("query", liveCode)
+	badLink.opens = linkFaults["what cannot be read opens it"].opens
+	faulty[withoutRightCode], faulty[foreignCode] = badLink.spec(), liveLink.spec()
 	for _, e := range catalog {
 		spec, ok := faulty[e.ID]
 		if e.Retired != "" {

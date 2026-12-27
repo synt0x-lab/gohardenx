@@ -23,6 +23,8 @@ const (
 	WhoRole     Who = "role"
 	WhoOwner    Who = "owner"
 	WhoNobody   Who = "nobody"
+	// WhoLink lets in whoever sends the right code of the object.
+	WhoLink Who = "link"
 )
 
 // Grant is one way to be allowed. More fields may be added: use keyed literals.
@@ -30,8 +32,10 @@ type Grant struct {
 	Who Who
 	// Roles lists the accepted roles of a WhoRole grant.
 	Roles []string
-	// Object is the kind of object that a WhoOwner grant is about.
+	// Object is the kind of object that a WhoOwner or a WhoLink grant is about.
 	Object string
+	// Code is, for a WhoLink grant, the name of the value from New that is the secret.
+	Code string
 	// WithRoles narrows a WhoOwner grant to owners with one of these roles. It
 	// is not valid with any other grant. A reader must never ignore it.
 	WithRoles []string
@@ -80,6 +84,20 @@ func Roles(roles ...string) Rule {
 // placeholders of the route.
 func Owner(object string) Rule {
 	return Rule{Grants: []Grant{{Who: WhoOwner, Object: object}}, Objects: []string{object}}
+}
+
+// Link lets in everybody who knows the secret code of the object, signed in or not. The code is
+// the value that attack.Object.New returns under this name. The request says where it stands:
+// {code} in the path, in Query or in Header.
+//
+//	s.Rules["GET /drafts/{id}"] = access.Link("draft", "code")
+//	s.Requests["GET /drafts/{id}"] = attack.Request{Query: map[string]string{"code": "{code}"}}
+//
+// If somebody needs no code, say so: access.AnyOf(access.Owner("draft"), access.Link("draft", "code")).
+// With Public, a code protects nothing, so together they make the rule invalid. The object also
+// fills the placeholders of the route.
+func Link(object, code string) Rule {
+	return Rule{Grants: []Grant{{Who: WhoLink, Object: object, Code: code}}, Objects: []string{object}}
 }
 
 // WithRole narrows Owner: the actor must own the object and have one of the

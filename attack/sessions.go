@@ -155,6 +155,14 @@ func (s Spec) notTried() []string {
 	if len(s.accountForms()) == 0 {
 		out = append(out, knownAccount)
 	}
+	links := false
+	for _, rule := range s.Rules {
+		_, ok := linkOf(rule)
+		links = links || ok
+	}
+	if !links {
+		out = append(out, withoutRightCode, foreignCode)
+	}
 	return out
 }
 

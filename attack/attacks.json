@@ -784,6 +784,57 @@
       "skip": [],
       "since": "v0.3.0",
       "retired": ""
+    },
+    {
+      "id": "GHX-LINK-01",
+      "title": "opens without the right code",
+      "cwe": [
+        "CWE-863",
+        "CWE-636"
+      ],
+      "owasp_top10": [
+        "A01:2025",
+        "A10:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-8.2.2",
+          "covers": "part",
+          "note": ""
+        },
+        {
+          "id": "v5.0.0-16.5.3",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "Somebody whom only the code of a secret link lets in used the route with a wrong code, such as one that is one character short or that cannot be read. If the rule has nothing but Link, that may also be a request without a code.",
+      "does_not_prove": "It does not prove that somebody can guess the code. An object without a code was not tried, as New always returns one: if its stored code is empty, an empty code may open it, so the application must always refuse an empty stored code. Whether the code expires, whether it works only once, and whether it gets into a log or a Referer header was not tried. A code in the body of a request was not tried. Nobody was tried on an object of their own.",
+      "skip": [],
+      "since": "v0.3.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-LINK-02",
+      "title": "the code of another object opens it",
+      "cwe": [
+        "CWE-639"
+      ],
+      "owasp_top10": [
+        "A01:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-8.2.2",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "Somebody used the route for one object with the code of another one, while every other wrong code was refused. So whoever has one link can open other objects.",
+      "does_not_prove": "Both objects belonged to the same user, unless all objects of a user have one code: then the report says so, and the code of another user was tried. If a request names the object only by its code, this is not tried. Whether somebody can find out the names of other objects was not tried.",
+      "skip": [],
+      "since": "v0.3.0",
+      "retired": ""
     }
   ],
   "schema": 1,

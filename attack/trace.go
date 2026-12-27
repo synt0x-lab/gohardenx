@@ -120,6 +120,8 @@ func (f *finding) kind() attackKind {
 		return signedInOnPublic
 	case f.perRoute:
 		return ""
+	case f.id == withoutRightCode || f.id == foreignCode:
+		return withCode
 	case f.id == mixedIDs:
 		return withMix
 	case f.id == leakingList:

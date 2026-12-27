@@ -61,7 +61,8 @@ What the parts mean:
   directly, without the password. `Sees` is a text that only this user gets on `LoginCheck`.
 - **Rules** say who may use a route: `access.Public`, `SignedIn`, `Roles`, `Owner`, `Nobody`,
   or several of them with `access.AnyOf`. A route without a rule fails the test. If a route has an
-  ID and is for a role, add the kind of object: `access.Roles("admin").On("account")`.
+  ID and is for a role, add the kind of object: `access.Roles("admin").On("account")`. If a secret
+  code in the address opens an object, see [Secret links](#secret-links).
 - **Objects** say how to make a fresh note for a user. `owner` is the `Name` of an actor, and
   `marker` is a random text to store in the note. If somebody else sees it, or it changes,
   the attack succeeded. `New` returns the ID under the name that the route has in braces.
@@ -127,6 +128,24 @@ gohardenx knows it is right. For the owner of a new object, use another test use
 and a page in `Read` where users see only their own objects. If the object is then on the page of the
 other user, the report says so.
 
+## Secret links
+
+Some pages need no login, but a code that nobody can guess, such as `/drafts/7?code=9f2c…`. The rule
+for them is `access.Link`. It names the kind of object, and the value from `New` that is the code:
+
+```go
+	s.Rules["GET /drafts/{id}"] = access.AnyOf(access.Owner("draft"), access.Link("draft", "code"))
+	s.Requests["GET /drafts/{id}"] = attack.Request{Query: map[string]string{"code": "{code}"}}
+```
+
+Here, the owner needs no code. `New` of `draft` returns `code` next to `id`. The code can also be in the path
+or in `Header`, but not only in the body. gohardenx tries the page without a code, with codes that are a little
+wrong or cut off, and with the right code of another draft. Every try gets a fresh draft, so a code may work
+only once. If `Read` itself needs the code, let it be a page that the owner opens without one.
+
+`New` always returns a code, so a draft that was never shared is not tried. If its stored code is empty, an empty
+code may open it: always refuse an empty stored code.
+
 ## What it attacks
 
 | Attacks | Question |
@@ -141,6 +160,7 @@ other user, the report says so.
 | `GHX-HEADER`, `GHX-CACHE` | Do the answers have the usual security headers? May pages with personal data be stored? |
 | `GHX-COOKIE` | Does the session cookie have `HttpOnly`, `Secure` and `SameSite`? |
 | `GHX-SESSION` | Does a login still work after the logout, or after an account is disabled? Only for what you name in `Spec.Sessions`. |
+| `GHX-LINK` | Does a page open without its secret code, with a wrong one, or with that of another object? Only with `access.Link`. |
 | `GHX-LOGIN` | Does the login keep a session ID that somebody else may know? Does the answer tell whether an account exists? Only with `Session.SignIn` and `Request.AccountIn`. |
 | `GHX-RULE` | Is there a route that nobody wrote a rule for? |
 

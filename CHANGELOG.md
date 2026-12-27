@@ -46,6 +46,17 @@ A test that reads the text of an error of `Login`, `Auth` or `New` in the report
     form has a password. It sends up to 12 wrong passwords for the account, and may lock it, so it is the last
     attack of a run. If the login has a rate limit, raise it in the test. The time of the answers
     and most headers are not compared.
+- **Secret links.** The new rule `access.Link("draft", "code")` says that whoever sends the code of an object may
+  use the route, signed in or not. The code can be in the path, in `Query` or in `Header`. Nothing changes without such
+  a rule, and a baseline has to be updated only with one.
+  - `GHX-LINK-01`: the route opens without the right code: with none, an empty one, one with a wrong or an invalid character,
+    or one that was cut off.
+  - `GHX-LINK-02`: the route opens with the code of another object.
+  - `GHX-ACCESS-07` is found there too, if the answer to a wrong code tells that the object exists.
+
+  Every try gets a new object, so a code may work only once. No code gets into the report or a file, not even a wrong
+  one. The report lists the wrong codes that could not be tried, such as half of a code with one character, and the pages that open with
+  a code and may be stored by a cache. An object without a code is not tried: always refuse an empty stored code.
 - `Proof.Unproven` says why no proof is needed for some attacked routes. The report always lists them
   with the reason.
 - `Prove` lists the attacked routes on which the loss of no defence was noticed.

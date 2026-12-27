@@ -91,6 +91,12 @@ type report struct {
 	accountAlike    []string
 	accountUnsure   []string // nothing shows that the account exists
 	accountPage     []string // the page after the redirect was not seen
+	linkInPath      []string
+	linkUntried     []string // wrong codes, each with its route
+	linkShared      []string
+	linkFixed       []string
+	linkCrossSite   []string
+	linkStored      []string
 	missingUnknown  []string // keys
 	missingUnsure   []string // kinds
 	nobody          []string
@@ -103,7 +109,7 @@ type report struct {
 
 	attacked  []string       // routes
 	bySession []string       // those of them that Sessions or AccountIn names
-	notTried  []string       // attacks that need an entry in Sessions or Requests
+	notTried  []string       // attacks that need an entry in Sessions or Requests, or a Link
 	heldOn    map[string]int // by route
 	slowBody  bool           // a very large body took too long
 	routes    int            // registered ones
@@ -328,6 +334,12 @@ func (r *report) String() string {
 	list("The answers for an account and for an invented one were the same: the\nstatus, the redirect, the names of the cookies and the body. How long they took and\nthe other headers were not compared", r.accountAlike)
 	list("Without PasswordIn, nothing shows that the account in AccountIn exists, or that\nthe request got that far. If it does not exist, these answers prove nothing", r.accountUnsure)
 	list("The answers for an account and for an invented one were redirects to a page that\nRoutes does not have for GET. A message there was not seen", r.accountPage)
+	list("Not checked who gets in without the code, because it is a part of the path", r.linkInPath)
+	list("Not tried with every wrong code", r.linkUntried)
+	list("All objects of one user have the same code here, so whoever has it can open each of\nthem. Tried with the code of another user instead", r.linkShared)
+	list("All codes begin with the same name, version or header. Not tried whether another one\nis accepted there", r.linkFixed)
+	list("Not attacked from another site with the code, because whoever knows it needs no\nlogin", r.linkCrossSite)
+	list("Opened with a secret code, and a cache may store it (no Cache-Control: no-store)", r.linkStored)
 	list("Read answers for Object.Missing without an error. Check that no such object exists", r.missingUnsure)
 	list("Object.Missing has keys that New does not return. They may be misspelled", r.missingUnknown)
 	list("The Content-Security-Policy allows inline scripts ('unsafe-inline'), so it does\nnot stop a script that somebody puts into the page", r.inlineScripts)

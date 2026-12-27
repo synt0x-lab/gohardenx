@@ -54,6 +54,10 @@ type runner struct {
 	later   []func()               // attacks after which a user may keep more rights
 	about   string                 // the route that a request of an attack on logins belongs to
 	known   map[string]credentials // of a login of each actor, for the attacks on logins
+
+	links map[pattern]access.Rule // the rules with Link
+	codes map[string][]string     // every code that New returned, by kind
+	once  map[string]bool         // kinds whose Read shows an object only once
 }
 
 // problem says why an attack could not be judged.
@@ -76,6 +80,7 @@ func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 	r.spec = spec.caught(func(err error) {
 		r.report.add(finding{verdict: inconclusive, title: "Refusals did not return", evidence: explain("Refusals returned an error", err)}, "", "", 0)
 	})
+	r.findLinks()
 	if !r.validate() || !r.checkAnonymous() {
 		return r.report
 	}

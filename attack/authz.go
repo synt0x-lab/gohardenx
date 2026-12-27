@@ -28,6 +28,9 @@ type cell struct {
 	named   *naming    // sent with another method
 	large   *largeBody // in place of the body
 	as      attackKind // of a request that does not ask who may use the route
+
+	code      wrongCode // in place of the right one
+	scrambled bool      // made from a code that belongs to nothing
 }
 
 // attackKind tells the requests of attacks from each other. Those of actors who may use the
@@ -51,9 +54,11 @@ const (
 	onLargeBody      attackKind = "large body"
 	forComparison    attackKind = "comparison" // it proves nothing by itself
 
-	// These are new in v0.3. The second one is what an attack on logins needs besides.
+	// These are new in v0.3. The second one is what an attack on logins needs besides. The last one
+	// is only sent for rules that are new as well.
 	onSession     attackKind = "session"
 	besideSession attackKind = "beside a session"
+	withCode      attackKind = "wrong code"
 )
 
 // isNew reports whether the kind is new since v0.2. The answers to such requests are no ordinary
@@ -78,6 +83,8 @@ func (c cell) kind() attackKind {
 		return withMix
 	case c.link:
 		return fromLink
+	case c.code != "":
+		return withCode
 	case !c.allowed:
 		return onAccess
 	}
@@ -103,6 +110,10 @@ type plan struct {
 	owners  []string        // the users who can own an object of every kind
 	strange []string        // actors whose CSRF token may not be their own
 	filled  map[string]bool // the keys that the object of the rule fills, for mixed IDs
+
+	link  *linked // if the rule has a Link; rule is then without it
+	coded bool    // the request holds the code
+	alone bool    // and there is none without it
 }
 
 // plan works out who is attacked how, or why the rule cannot be tested.
@@ -138,6 +149,10 @@ func (r *runner) plan(p pattern, rule access.Rule) (plan, *problem) {
 		return pl, nil
 	}
 
+	if prob := pl.takeLink(); prob != nil {
+		return pl, prob
+	}
+	rule = pl.rule
 	public, signedIn := false, false
 	var ownerRoles [][]string // one list for each grant to an owner; nil is any role
 	var roles []string
@@ -242,6 +257,14 @@ func (r *runner) plan(p pattern, rule access.Rule) (plan, *problem) {
 		}
 	}
 	refused = append(refused, cell{name: Anonymous, owner: somebodyElse(""), foreign: pl.owned})
+	if pl.link != nil {
+		with, alone := pl.withLink(refused, r.userOf)
+		if alone && (len(allowed) > 0 || len(rule.Grants) == 0) {
+			return with, nil
+		}
+		pl.link.with = &with
+		pl.request = pl.request.withoutCode(pl.link.keys, false)
+	}
 	if len(allowed) == 0 {
 		return fail("nobody may use this route", "without somebody who succeeds, a refusal proves nothing")
 	}
@@ -272,9 +295,10 @@ type outcome struct {
 	path    string // as requested, not escaped
 	params  Params
 	query   string
-	marker  string // sent in the body
-	same    bool   // not sent: the own and the foreign values are equal
-	untried bool   // not sent: it may reach a route that is left out or has no rule
+	marker  string       // sent in the body
+	same    bool         // not sent: the own and the foreign values are equal
+	untried bool         // not sent: it may reach a route that is left out or has no rule, or there is no wrong code
+	other   *otherObject // whose code was sent
 
 	sawMarker   bool     // the response holds the marker of the object
 	onlyInValue bool     // it holds the marker, but only inside a value that New returned
@@ -309,6 +333,9 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 	}
 	original := created[pl.primary]
 	named := pl.named(created[pl.primaryKind()])
+	if pl.coded {
+		named = pl.link.notCode(named)
+	}
 	out.named, out.unnamed = named, len(named) == 0
 	if missing != nil {
 		if prob := r.uselessMissing(pl, named, missing, original); prob != nil {
@@ -346,6 +373,14 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 			return stop(*prob)
 		}
 		if out.same = params == nil; out.same {
+			return out
+		}
+	}
+	if c.code != "" {
+		if params, pl.request, prob = r.spoil(pl, c, params, original, &out); prob != nil {
+			return stop(*prob)
+		}
+		if out.untried {
 			return out
 		}
 	}
@@ -417,7 +452,14 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 	}
 	out.sawText = pl.request.Shows != "" && out.contains(pl.request.Shows)
 	if pl.primary != "" && missing == nil {
-		out.sawMarker = out.shows(objectMarker, original)
+		values := original
+		if c.code != "" { // an error page may repeat the wrong one, which can hold the marker too
+			values = clonedParams(original)
+			for k, v := range params {
+				values["sent "+k] = v
+			}
+		}
+		out.sawMarker = out.shows(objectMarker, values)
 		out.onlyInValue = !out.sawMarker && out.contains(objectMarker)
 	}
 	if c.allowed && s.actor != nil && r.redirectsToLogin(out) {
@@ -564,7 +606,7 @@ func (r *runner) read(s session, kind string, params Params) (exchange, *problem
 				reason: "return it from the New of the object"}
 		}
 	}
-	req := r.requestFor(p).withoutBody()
+	req := r.asReader(p, r.requestFor(p).withoutBody(), s.actor)
 	values := maps.Clone(params)
 	for k, v := range req.Params {
 		if values[k] == "" {
@@ -639,6 +681,8 @@ type session struct {
 	forged             *forged
 	formInQuery        bool // the form is sent with GET: by a browser only in the address
 	large              *largeBody
+
+	coded bool // the request held a secret code
 }
 
 // loginUse keeps the login of a reader apart from the one that attacks, also if
@@ -812,6 +856,7 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 	}
 	out.host = host
 	if out.failed == nil && !r.kind.isNew() {
+		s.coded = r.sendsCode(p, request)
 		r.observe(s, p, params, out)
 	}
 	return out, out.failed
@@ -825,6 +870,25 @@ func (r *runner) attackRoute(p pattern, rule access.Rule) {
 		r.undecided(p, *prob, "")
 		return
 	}
+	if pl.link != nil {
+		with := &pl
+		if !pl.alone {
+			with = pl.link.with
+		}
+		if prob := r.checkCode(*with); prob != nil {
+			r.undecided(p, *prob, "")
+			return
+		}
+		for _, prob := range r.unusedKeys(*with) {
+			r.undecided(p, prob, "")
+		}
+		in := map[string]bool{}
+		if !pl.alone {
+			in = r.attackCells(pl)
+		}
+		r.attackLink(*with, in)
+		return
+	}
 	for _, prob := range r.unusedKeys(pl) {
 		r.undecided(p, prob, "")
 	}
@@ -833,10 +897,17 @@ func (r *runner) attackRoute(p pattern, rule access.Rule) {
 		r.attackNobody(pl)
 		return
 	}
+	r.attackCells(pl)
+}
+
+// attackCells is attackRoute for a rule that somebody satisfies without a code. It returns the actors
+// who got in although the rule does not let them.
+func (r *runner) attackCells(pl plan) map[string]bool {
+	p := pl.pattern
 	if p.fallback {
 		note(&r.report.fallbacks, p.String())
 	}
-	if _, known := r.compared[pl.primary]; pl.owned && !rule.Reveals && !known {
+	if _, known := r.compared[pl.primary]; pl.owned && !pl.rule.Reveals && !known {
 		r.compared[pl.primary] = p
 	}
 	pl.strange = r.strangers(pl)
@@ -924,7 +995,7 @@ func (r *runner) attackRoute(p pattern, rule access.Rule) {
 		clear(r.alive)
 	}
 	if !succeeded {
-		return
+		return gotIn
 	}
 	if pl.request.CountsViews && !byLink(p) {
 		note(&r.report.countsNothing, p.String())
@@ -932,6 +1003,7 @@ func (r *runner) attackRoute(p pattern, rule access.Rule) {
 	if byLink(p) {
 		r.tryHead(pl, turnedAway)
 	}
+	return gotIn
 }
 
 // ownCells returns the actors whom the rule lets in regardless of the owner, each with
@@ -985,7 +1057,7 @@ func (r *runner) judgeAllowed(pl plan, c cell, out outcome) *problem {
 		// A list may show the object without being asked for it.
 		p.title, p.reason = "the request names no "+pl.primaryKind(), "the rule is about its owner, but no placeholder, Query, Body or Header has a value that New returned, "+
 			"and the answer does not show the object; so nothing tells which one is meant"
-	case out.proof(pl.pattern.writes()) || out.loggedOut || c.name == Anonymous:
+	case out.proof(pl.pattern.writes()) || out.loggedOut || c.name == Anonymous && !pl.coded:
 		return nil
 	case r.redirectsToLogin(out) || r.isRefusal(out, c.name):
 		p.title, p.reason = "an allowed actor got the answer of a refusal", "set Request.Shows to a text that only a successful response has"
@@ -1110,10 +1182,40 @@ func (r *runner) hidesFromRole(pl plan, c cell, out outcome) bool {
 // difference must show up in every round, so that chance does not decide. See surely.
 func (r *runner) sameAsMissing(pl plan, c cell, out outcome) bool {
 	p := pl.pattern
+	result, missingStatus, ok := r.compareInTurn(pl, c, out, func() outcome {
+		return r.request(pl, c, r.spec.Objects[pl.primary].Missing, nil)
+	})
+	switch {
+	case !ok:
+		return false
+	case result == alike:
+		return true
+	case result != different:
+		r.undecided(p, problem{title: "a foreign object cannot be compared with a missing one", status: out.status,
+			reason: "the answers to the same request are different each time; leave out what changes, such as a text that is chosen by chance, or give a list a fixed order"}, c.name)
+		return false
+	}
+	f := proven(foreignShows, p.String())
+	f.evidence = fmt.Sprintf("a missing object is answered with %d, and the answers always differ in status, body or redirect", missingStatus)
+	f.repeat = fmt.Sprintf("%s as %s, first on a fresh %s of %s, then on a missing one", p, c.name, pl.primary, c.owner)
+	if c.code != "" {
+		f.by = withCode
+		f.repeat += ", both with a wrong code"
+	}
+	r.report.add(f, c.name, "", out.status)
+	return false
+}
+
+// compareInTurn repeats the request in turn with one for something that does not exist. If ok is
+// false, that was reported.
+func (r *runner) compareInTurn(pl plan, c cell, out outcome, missed func() outcome) (result comparison, missingStatus int, ok bool) {
+	p := pl.pattern
 	foreign, missing := []outcome{out}, []outcome{}
-	missingStatus := 0
-	ask := func(params Params) (outcome, bool) {
-		res := r.request(pl, c, params, nil)
+	ask := func(send func() outcome) (outcome, bool) {
+		res := send()
+		if res.problem == nil && res.untried {
+			res.problem = &problem{title: "a foreign object cannot be compared with a missing one", reason: "in a later round, no wrong code could be made; let New return longer codes"}
+		}
 		if res.problem != nil {
 			r.undecided(p, *res.problem, c.name)
 			return res, false
@@ -1123,25 +1225,22 @@ func (r *runner) sameAsMissing(pl plan, c cell, out outcome) bool {
 				reason: "a repeated request ended in an error"}, c.name)
 			return res, false
 		}
-		if params != nil {
-			missingStatus = res.status
-		}
 		return res, true
 	}
-	result := unclear
+	result = unclear
 	for round := 1; round <= surely; round++ {
 		for i := range 2 {
 			// The order alternates, so that nothing with a period of two fits.
 			if (i+round)%2 == 0 {
-				a, ok := ask(r.spec.Objects[pl.primary].Missing)
+				a, ok := ask(missed)
 				if !ok {
-					return false
+					return result, 0, false
 				}
-				missing = append(missing, a)
+				missing, missingStatus = append(missing, a), a.status
 			} else if round > 1 { // the first answer is there already
-				a, ok := ask(nil)
+				a, ok := ask(func() outcome { return r.request(pl, c, nil, nil) })
 				if !ok {
-					return false
+					return result, 0, false
 				}
 				foreign = append(foreign, a)
 			}
@@ -1149,21 +1248,11 @@ func (r *runner) sameAsMissing(pl plan, c cell, out outcome) bool {
 		if round%2 != 0 {
 			continue
 		}
-		result = compareAnswers(foreign, missing)
-		if result == alike {
-			return true
+		if result = compareAnswers(foreign, missing); result == alike {
+			break
 		}
 	}
-	if result != different {
-		r.undecided(p, problem{title: "a foreign object cannot be compared with a missing one", status: out.status,
-			reason: "the answers to the same request are different each time; leave out what changes, such as a text that is chosen by chance, or give a list a fixed order"}, c.name)
-		return false
-	}
-	f := proven(foreignShows, p.String())
-	f.evidence = fmt.Sprintf("a missing object is answered with %d, and the answers always differ in status, body or redirect", missingStatus)
-	f.repeat = fmt.Sprintf("%s as %s, first on a fresh %s of %s, then on a missing one", p, c.name, pl.primary, c.owner)
-	r.report.add(f, c.name, "", out.status)
-	return false
+	return result, missingStatus, true
 }
 
 // cannotJudge reports statuses that say nothing about access.

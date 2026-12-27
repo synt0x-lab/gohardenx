@@ -170,6 +170,13 @@ func changed(delta []string) bool {
 // attempt makes one request and says whether the object changed.
 func (r *runner) attempt(pl plan, c cell) outcome {
 	watched := pl.primary != "" && r.spec.Objects[pl.primary].Read != ""
+	if watched && r.opensOnce(pl.primary) {
+		if pl.pattern.writes() {
+			return outcome{problem: &problem{title: "Read of " + pl.primary + " shows it only once", global: true,
+				reason: "its code is used up then, so Read cannot tell whether an attack changed something; name another Read, or let somebody in who needs no code"}}
+		}
+		watched = false // for a page, the marker is enough
+	}
 	if !watched || c.allowed && !pl.pattern.writes() {
 		out := r.request(pl, c, nil, nil)
 		if !watched || out.problem != nil || out.same || out.untried || out.status >= 400 || out.proof(false) {
@@ -314,6 +321,9 @@ func (r *runner) repeat(pl plan, c cell, first *watch, pause time.Duration) (res
 			if out.same {
 				return decided(false, &problem{title: "the attack with an own and a foreign ID cannot be repeated",
 					reason: "New returned the same value for both users in a later round"})
+			}
+			if out.untried && c.code != "" {
+				return decided(false, &problem{title: "the attack with a wrong code cannot be repeated", reason: "in a later round, no wrong code could be made; let New return longer codes"})
 			}
 			if side == 0 && w.changedForSure(out) {
 				return decided(true, nil)

@@ -121,7 +121,8 @@ func storable(status int, h http.Header) bool {
 
 var anyMarker = regexp.MustCompile(`ghx[0-9a-f]{24}`)
 
-// observe looks at every answer that the application gives.
+// observe looks at every answer that the application gives. If the request was coded, storedWithCode
+// looks for personal data: whoever knows the code may read the object.
 func (r *runner) observe(s session, p pattern, params Params, out exchange) {
 	route, a := p.String(), &r.answers
 	if out.body != "" {
@@ -140,7 +141,7 @@ func (r *runner) observe(s session, p pattern, params Params, out exchange) {
 			note(&r.report.inlineScripts, route)
 		}
 	}
-	if s.actor != nil && p.method == http.MethodGet && storable(out.status, out.header) {
+	if s.actor != nil && !s.coded && p.method == http.MethodGet && storable(out.status, out.header) {
 		body := out.body
 		for _, v := range params { // the page may repeat the address
 			if anyMarker.MatchString(v) || out.status >= 300 && strings.Contains(v, s.actor.Sees) {

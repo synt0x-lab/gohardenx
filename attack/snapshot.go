@@ -64,6 +64,12 @@ func (r *runner) measured(pl plan, c cell, result string) {
 			u.Object = "own"
 		}
 	}
+	switch {
+	case c.code != "":
+		u.Object += ", with a wrong code"
+	case pl.coded:
+		u.Object += ", with the right code"
+	}
 	name := pl.pattern.String()
 	r.report.access[name] = append(r.report.access[name], u)
 }
@@ -148,6 +154,8 @@ func inWords(rule access.Rule) []string {
 			for _, role := range g.Roles {
 				out = append(out, "role "+role)
 			}
+		case access.WhoLink:
+			out = append(out, "whoever knows the code of "+g.Object)
 		case access.WhoOwner:
 			s := "owner of " + g.Object
 			if g.WithRoles != nil {
