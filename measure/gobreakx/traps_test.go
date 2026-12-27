@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func trapsOf(t *testing.T) []trap {
+func trapsOf(t testing.TB) []trap {
 	t.Helper()
 	b, err := os.ReadFile("traps.json")
 	if err != nil {

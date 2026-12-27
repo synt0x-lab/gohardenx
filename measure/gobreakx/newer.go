@@ -30,10 +30,10 @@ const (
 )
 
 // apart separates the findings of the new attacks from the others.
-func apart(expected []newer, findings []finding) (older, fresh []finding) {
+func apart(attacks []string, findings []finding) (older, fresh []finding) {
 	older, fresh = []finding{}, []finding{}
 	for _, f := range findings {
-		if slices.ContainsFunc(expected, func(n newer) bool { return n.Attack == f.Attack }) {
+		if slices.Contains(attacks, f.Attack) {
 			fresh = append(fresh, f)
 		} else {
 			older = append(older, f)

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func expectations(t *testing.T) []expectation {
+func expectations(t testing.TB) []expectation {
 	t.Helper()
 	b, err := os.ReadFile("expected.json")
 	if err != nil {
