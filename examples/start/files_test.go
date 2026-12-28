@@ -90,6 +90,17 @@ func TestFilesStepByStep(t *testing.T) {
 		}
 	}
 
+	// The line in the summary of GitHub Actions works too, from the folder of any package of the module.
+	f.Write("summary.md", "")
+	if out, ok := f.Shell("GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY=\"$PWD/summary.md\" go test " + tags + " -run '^TestSecurity$' ."); ok {
+		t.Fatalf("not red:\n%s", out)
+	}
+	_, line, _ := strings.Cut(f.Read("summary.md"), "\nrun again: ")
+	line, _, _ = strings.Cut(line, "\n")
+	if out, ok := f.Shell("mkdir empty; cd empty; " + line + " -v"); ok || !strings.Contains(out, "--- FAIL: TestSecurity/my_app/") || strings.Contains(out, "another test ran") {
+		t.Fatalf("this line does not run the test: %q\n%s", line, out)
+	}
+
 	out := run(false, "2 broken, 2 inconclusive", "the baseline does not exist", "the snapshot does not exist")
 	copied(out, "baseline")
 	copied(run(false, "0 broken, 1 inconclusive", "2 accepted by the baseline"), "snapshot")

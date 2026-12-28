@@ -94,8 +94,8 @@ needs `attack.Handler`, and the images run behind a network.
 
 In the secure image, the new attacks report nothing, also with that field. The older cases are judged
 without the new attacks, and their result is the same as below. The full result is
-[gobreakx-0.1.7-v0.2.json](results/gobreakx-0.1.7-v0.2.json), which was measured again for v0.3 with the same result. The [first
-one](results/gobreakx-0.1.7-v0.2-first.json) is from before the last three attacks existed, and
+[gobreakx-0.1.7-v0.2.json](results/gobreakx-0.1.7-v0.2.json), which was measured again for v0.3 and v0.4 with the same
+result. The [first one](results/gobreakx-0.1.7-v0.2-first.json) is from before the last three attacks existed, and
 the [second one](results/gobreakx-0.1.7-v0.2-second.json) has the same result as the last.
 
 ## Result for gobreakx 0.1.7, 2026-12-25
@@ -120,7 +120,7 @@ they say nothing about false alarms. The secure image does.
 Of the other 48 cases, 35 are out of scope and 13 are traps, as in 0.1.6. Three of the 35 are in the
 section about v0.2, and three others in the one about v0.3, because the new attacks are about them.
 
-The full result is [gobreakx-0.1.7.json](results/gobreakx-0.1.7.json), which was measured again for v0.3. The
+The full result is [gobreakx-0.1.7.json](results/gobreakx-0.1.7.json), which was measured again for v0.3 and v0.4. The
 [first one](results/gobreakx-0.1.7-first.json) has the same result.
 
 ## Result for gobreakx 0.1.6, 2026-12-23

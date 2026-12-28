@@ -7,6 +7,7 @@
 # Dependencies come from the module cache of this computer, or else from GOPROXY.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+unset GITHUB_STEP_SUMMARY # see test.sh
 
 version=${1:-v0.0.0-try}
 root=$PWD

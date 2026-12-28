@@ -39,7 +39,7 @@ func Prove(t *testing.T, build func(t *testing.T, off string) Spec, defences ...
 		seen[d] = true
 	}
 
-	full := proveComplete(t, build, func(*report) string { return "" })
+	full := proveComplete(t, build, func(*report) []string { return nil })
 	if full == nil {
 		return
 	}
@@ -58,17 +58,24 @@ func Prove(t *testing.T, build func(t *testing.T, off string) Spec, defences ...
 			for _, f := range r.proving(full) {
 				note(&noticed, f.route)
 			}
+			unproven := func(why string) {
+				t.Helper()
+				t.Errorf("\nUNPROVEN  %s: %s\n\n%s", d, why, r)
+				summarize(t, wholeTest(t), r, r.briefWithout("UNPROVEN  "+shortLine(d, mostInName)+": "+why)...)
+			}
 			switch by := r.proofs(full); {
 			case len(by) > 0:
 				t.Logf("\nGUARDED  %s: without it, these are broken\n  %s", d, strings.Join(by, "\n  "))
 			case slices.ContainsFunc(r.findings, func(f *finding) bool { return f.lacks() && !r.known(f) }):
-				t.Errorf("\nUNPROVEN  %s: %s\n\n%s", d, onlyAnswers, r)
+				unproven(onlyAnswers)
 			case slices.ContainsFunc(slices.Concat(r.findings, r.accepted), func(f *finding) bool { return f.verdict == broken && !f.coverage }):
-				t.Errorf("\nUNPROVEN  %s: %s\n\n%s", d, r.onlyAccepted(), r)
+				unproven(r.onlyAccepted())
 			case r.count(inconclusive) > 0 || r.held == 0:
-				t.Errorf("\nUNPROVEN  %s: %s\n\n%s", d, notJudged, r)
+				unproven(notJudged)
 			default:
-				t.Errorf("\nUNGUARDED  %s: %s", d, unguarded(trace, r.ranInAttacks().all()))
+				why := unguarded(trace, r.ranInAttacks().all())
+				t.Errorf("\nUNGUARDED  %s: %s", d, why)
+				summarize(t, wholeTest(t), r, "UNGUARDED  "+shortLine(d, mostInName)+": "+why)
 			}
 		})
 	}
@@ -104,8 +111,8 @@ func unguarded(trace *Trace, ran []string) string {
 }
 
 // proveComplete attacks the complete application. It returns nil, after failing the test, if
-// that is not green, or if wrong finds a mistake in the proofs.
-func proveComplete(t *testing.T, build func(*testing.T, string) Spec, wrong func(*report) string) *report {
+// that is not green, or if wrong finds mistakes in the proofs.
+func proveComplete(t *testing.T, build func(*testing.T, string) Spec, wrong func(*report) []string) *report {
 	t.Helper()
 	var full *report
 	ok := t.Run("complete", func(t *testing.T) {
@@ -115,15 +122,24 @@ func proveComplete(t *testing.T, build func(*testing.T, string) Spec, wrong func
 			return
 		}
 		if !r.green() {
-			t.Errorf("\nUNPROVEN  the complete application is not green, so removing a defence would say nothing\n\n%s", r)
+			const why = "UNPROVEN  the complete application is not green, so removing a defence would say nothing"
+			t.Errorf("\n%s\n\n%s", why, r)
+			summarize(t, wholeTest(t), r, slices.Concat([]string{why}, r.brief())...)
 			return
 		}
 		if names := trace.names(); len(names) > 0 {
-			t.Errorf("\nUNPROVEN  the complete application runs code that takes the place of a defence %s, so it is not complete", inParens(names))
+			why := "UNPROVEN  the complete application runs code that takes the place of a defence " + inParens(names) + ", so it is not complete"
+			t.Error("\n" + why)
+			summarize(t, wholeTest(t), r, why)
 			return
 		}
-		if why := wrong(r); why != "" {
-			t.Error("\nUNPROVEN  " + why)
+		if why := wrong(r); len(why) > 0 {
+			t.Error("\nUNPROVEN  " + strings.Join(why, "\nUNPROVEN  "))
+			var problems []string
+			for _, s := range why {
+				problems = append(problems, "UNPROVEN  "+shortLine(s, mostInText))
+			}
+			summarize(t, wholeTest(t), r, problems...)
 			return
 		}
 		// What was left out, skipped or accepted must show here too: there may be no other test.
@@ -141,20 +157,25 @@ func proveComplete(t *testing.T, build func(*testing.T, string) Spec, wrong func
 // that a build cannot forget it.
 func buildAndCheck(t *testing.T, build func(*testing.T, string) Spec, off string, only map[string]bool, full *report) (*report, *Trace) {
 	t.Helper()
+	what := "the complete application"
+	if off != "" {
+		what = off
+	}
+	unproven := func(why string) {
+		t.Helper()
+		t.Errorf("\nUNPROVEN  %s: %s", what, why)
+		summarize(t, wholeTest(t), nil, "UNPROVEN  "+shortLine(what, mostInName)+": "+why)
+	}
 	spec, ok := func() (spec Spec, ok bool) {
 		defer func() {
 			if ok {
 				return
 			}
-			what := "the complete application"
-			if off != "" {
-				what = off
-			}
 			detail := "the build stopped the test"
 			if v := recover(); v != nil {
 				detail = fmt.Sprintf("the build panicked with a %T; its text is withheld, because it may hold secrets", v)
 			}
-			t.Errorf("\nUNPROVEN  %s: the application did not start (%s)", what, detail)
+			unproven("the application did not start (" + detail + ")")
 		}()
 		return build(t, off), true
 	}()
@@ -162,11 +183,7 @@ func buildAndCheck(t *testing.T, build func(*testing.T, string) Spec, off string
 		return nil, nil
 	}
 	if t.Failed() {
-		what := "the complete application"
-		if off != "" {
-			what = off
-		}
-		t.Errorf("\nUNPROVEN  %s: the build reported an error, so the attacks were not run", what)
+		unproven("the build reported an error, so the attacks were not run")
 		return nil, nil
 	}
 	r := checkOnly(spec, only, full != nil && full.slowBody)

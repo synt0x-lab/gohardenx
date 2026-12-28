@@ -218,6 +218,18 @@ Use other tools and reviews for these.
 Only `held` is green. BROKEN and INCONCLUSIVE both fail the test. The report also lists what
 was not checked, so read it once even when it is green.
 
+## In GitHub Actions
+
+If a test fails there, the summary page of the run shows it too: the test with its package, and for each finding
+the [lines that you know from the report](#3-read-the-report). There is nothing to set.
+
+- A green test writes nothing. The lists of what was not checked are only in the log, with the complete report.
+- If the test runs in a container that does not get the variables `GITHUB_ACTIONS` and `GITHUB_STEP_SUMMARY`,
+  nothing is written.
+- To switch it off, empty the variable in the command: `run: GITHUB_STEP_SUMMARY= go test ./...` (for bash). `env` in
+  the workflow cannot do that, because GitHub [ignores it](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)
+  for its own variables.
+
 ## Would the test notice?
 
 `attack.Prove` builds your application again without one defence, and expects an attack to

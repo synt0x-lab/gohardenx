@@ -246,10 +246,10 @@ func (r *report) proving(complete *report) []*finding {
 	return out
 }
 
-func (r *report) String() string {
+// counts is the first line of the report.
+func (r *report) counts() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "gohardenx: %d broken, %d inconclusive, %d checks held",
-		r.count(broken), r.count(inconclusive), r.held)
+	fmt.Fprintf(&b, "%d broken, %d inconclusive, %d checks held", r.count(broken), r.count(inconclusive), r.held)
 	if n := len(r.accepted); n > 0 {
 		fmt.Fprintf(&b, ", %d accepted by an exception", n)
 	}
@@ -259,7 +259,12 @@ func (r *report) String() string {
 	if r.leftCount > 0 {
 		fmt.Fprintf(&b, ", %d of %d routes left out", r.leftCount, r.routes)
 	}
-	b.WriteString("\n")
+	return b.String()
+}
+
+func (r *report) String() string {
+	var b strings.Builder
+	b.WriteString("gohardenx: " + r.counts() + "\n")
 	for _, v := range []verdict{broken, inconclusive} {
 		for _, f := range r.shown(v) {
 			f.write(&b)
