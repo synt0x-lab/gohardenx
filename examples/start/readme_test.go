@@ -1,15 +1,19 @@
 package start
 
 import (
+	"context"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/synt0x-lab/gohardenx/attack"
 	"github.com/synt0x-lab/gohardenx/examples/internal/sampletest"
+	"github.com/synt0x-lab/gohardenx/guard"
 )
 
 // The README shows parts of files that compile and run, and output that is real.
@@ -38,16 +42,20 @@ func TestReadme(t *testing.T) {
 			t.Errorf("no sample has this %q part of the README:\n%s", kind, text)
 		}
 	}
-	if seen["go"] != 10 || seen["text"] != 2 {
+	if seen["go"] != 13 || seen["text"] != 2 {
 		t.Errorf("the README has other parts than this test knows: %v", seen)
+	}
+	rec := httptest.NewRecorder()
+	guarded(t, newApp()).ServeHTTP(rec, httptest.NewRequest("GET", "/account", nil))
+	if policy := rec.Header().Get("Content-Security-Policy"); policy == "" || !strings.Contains(readme, "`"+policy+"`") {
+		t.Errorf("the README does not have this policy: %q", policy)
 	}
 }
 
 func TestFaulty(t *testing.T) {
 	sampletest.Faulty(t)
 	a := newApp()
-	a.ownsNote = func(user, note) bool { return true }
-	attack.Run(t, spec(a))
+	attack.Run(t, spec(a, attack.Without(t, guarded(t, a), nil, "owner")))
 }
 
 func accepted() attack.Exception {
@@ -59,8 +67,18 @@ func accepted() attack.Exception {
 
 func TestException(t *testing.T) {
 	a := newApp()
-	a.ownsNote = func(u user, n note) bool { return n.owner == u.name || u.role == "admin" }
-	s := spec(a)
+	c := a.config()
+	owns := c.Owns["note"]
+	c.Owns["note"] = func(ctx context.Context, u guard.User, id map[string]string) (bool, error) {
+		own, err := owns(ctx, u, id)
+		return own || slices.Contains(u.Roles, "admin"), err
+	}
+	h, err := guard.WithRules(&a.mux, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := spec(a, h)
+	s.Snapshot = "testdata/exception.json"
 	e := accepted()
 	e.Until = time.Now().AddDate(0, 0, 7).UTC().Format(time.DateOnly)
 	write := e

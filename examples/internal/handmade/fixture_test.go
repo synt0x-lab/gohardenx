@@ -1,4 +1,4 @@
-package notes
+package handmade
 
 import (
 	"errors"
@@ -20,7 +20,7 @@ import (
 // The TestFixture tests are meant to fail: each one attacks a faulty
 // application or uses a faulty setup. They are skipped unless asked for:
 //
-//	go test ./examples/notes -run TestFixtureVulnerable -fixture
+//	go test ./examples/internal/handmade -run TestFixtureVulnerable -fixture
 //
 // The other tests run them in a child process and check the real output.
 var fixture = flag.Bool("fixture", false, "run the tests that are meant to fail")

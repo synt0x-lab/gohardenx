@@ -11,15 +11,20 @@ import (
 
 	"github.com/synt0x-lab/gohardenx/access"
 	"github.com/synt0x-lab/gohardenx/attack"
+	"github.com/synt0x-lab/gohardenx/guard"
 )
 
 // The application with a page where users change their own profile. The two parameters are its defences.
-func withProfile(maySet func(field string) bool, limit func(http.ResponseWriter, *http.Request)) attack.Spec {
+func withProfile(t *testing.T, maySet func(field string) bool, limit func(http.ResponseWriter, *http.Request)) attack.Spec {
+	t.Helper()
 	a, shown := newApp(), map[string]string{}
-	a.mux.HandleFunc("GET /profile", a.signedIn(func(w http.ResponseWriter, _ *http.Request, u user) {
+	a.mux.HandleFunc("GET /profile", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		u := a.users[guard.UserOf(r).ID]
 		page(w, shown[u.name]+", Role: "+u.role)
-	}))
-	a.mux.HandleFunc("POST /profile", a.signedIn(func(w http.ResponseWriter, r *http.Request, u user) {
+	})
+	a.mux.HandleFunc("POST /profile", func(w http.ResponseWriter, r *http.Request) {
 		limit(w, r)
 		body, err := io.ReadAll(r.Body)
 		form, wrong := url.ParseQuery(string(body))
@@ -27,6 +32,9 @@ func withProfile(maySet func(field string) bool, limit func(http.ResponseWriter,
 			http.Error(w, "not a form that is short enough", http.StatusBadRequest)
 			return
 		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		u := a.users[guard.UserOf(r).ID]
 		for field := range form {
 			switch {
 			case !maySet(field):
@@ -38,8 +46,8 @@ func withProfile(maySet func(field string) bool, limit func(http.ResponseWriter,
 		}
 		a.users[u.name] = u
 		page(w, "saved")
-	}))
-	s := spec(a)
+	})
+	s := spec(a, nil)
 	s.Rules["GET /profile"], s.Rules["POST /profile"] = access.SignedIn, access.SignedIn
 	s.Requests["POST /profile"] = attack.Request{
 		Body: attack.Form(url.Values{"name": {attack.Marker}}),
@@ -48,15 +56,17 @@ func withProfile(maySet func(field string) bool, limit func(http.ResponseWriter,
 		// More than any form of this page has, in bytes.
 		MaxBody: 64 << 10,
 	}
+	s.Target = attack.Handler(guarded(t, a))
 	return s
 }
 
 // The fields in Extra are really tried: none is on the list of those that prove little.
 func TestProfileIsJudged(t *testing.T) {
 	out, err := exec.Command(os.Args[0], "-test.run=^TestProfile$", "-test.v").CombinedOutput() // #nosec G204
-	_, limits, ok := strings.Cut(trim(string(out)), "Set Request.MaxBody:")
-	limits, _, _ = strings.Cut(limits, "\n\n")
-	if err != nil || !ok || strings.Contains(limits, "/profile") || strings.Contains(string(out), "A field in Extra had no effect") {
+	_, untried, ok := strings.Cut(trim(string(out)), "Name one in Request.Extra:")
+	untried, _, _ = strings.Cut(untried, "\n\n")
+	if err != nil || !ok || strings.Contains(untried, "/profile") || strings.Contains(string(out), "Set Request.MaxBody:") ||
+		strings.Contains(string(out), "A field in Extra had no effect") {
 		t.Errorf("%v:\n%s", err, out)
 	}
 }
@@ -75,6 +85,6 @@ func TestProfile(t *testing.T) {
 		default:
 			t.Fatalf("unknown defence %q", off)
 		}
-		return withProfile(maySet, limit)
+		return withProfile(t, maySet, limit)
 	}, "allowed-fields", "body-limit")
 }

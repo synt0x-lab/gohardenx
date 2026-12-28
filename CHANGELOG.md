@@ -8,6 +8,33 @@ Each adapter has a version of its own. Its changes are listed here too, under it
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-28
+
+### Added
+
+- **Package `guard`: defences for the application itself.** There are two ways:
+  - `guard.WithoutRules` goes around any `http.Handler`, with any framework. It sets security headers and `no-store`,
+    refuses requests from other websites that could change something, and limits the size of a body. Who may open a
+    page is still up to your application.
+  - `guard.WithRules` has the same and needs a `route.Mux`. For each request, it also checks whether the rule of the route
+    allows it. A route without a rule is an error at the start.
+
+  `guard.Cookie` makes a session cookie with `HttpOnly`, `Secure` and `SameSite`. Your login has to call it.
+- **`attack.Without`** takes one defence of `guard` out in a test, for `Prove` and `ProveRoutes`.
+- With `guard.WithRules` and `attack.Handler`, the test fails if `Spec.Routes` lacks a route that the guard serves.
+- With `guard.WithRules`, a route in `LeftOut` may have a rule. The report and the snapshot show it as a rule that no
+  attack checked.
+- The report and the snapshot list what is switched off in `guard`, with the reason.
+
+### Changed
+
+- **With `guard.WithRules`, `attack.Run` needs `Spec.Snapshot`.** The application and the test read the same rules, so
+  no attack notices a wrong one. The file shows each change. It does not show what was wrong from the start.
+- A `route.Mux` that was given to `guard.WithRules` takes no new routes and serves nothing itself.
+- The examples `start` and `notes` use `guard.WithRules`, and `chi` uses `guard.WithoutRules`.
+
+Nothing changes if you do not use `guard`. A snapshot that you have stays valid, and an update writes the same file.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

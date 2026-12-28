@@ -29,7 +29,8 @@ const Anonymous = "anonymous"
 type Spec struct {
 	Target Target
 	// Routes lists every route of the application, for example from
-	// route.Mux. A route that is missing here is not noticed.
+	// route.Mux. A route that is missing here is not noticed, except with guard.WithRules: that knows
+	// its routes, and the test fails if one is missing here. Only Handler can see it.
 	Routes []string
 	Actors []Actor
 	// LoginCheck is a route without placeholders that shows each signed-in
@@ -58,6 +59,10 @@ type Spec struct {
 	// LeftOut names routes that are not attacked on purpose, and why. Each must be in
 	// Routes and must not have a rule. The report always lists them, also when it is green.
 	//
+	// With guard.WithRules, every route needs a rule. If this test reads the same rules, a route here may
+	// have one, and the report and the Snapshot show it as a rule that nothing checked. For that, the
+	// guard must also serve the LoginCheck, because the attacks must know it before they begin.
+	//
 	// Write the list by hand. If it is computed, a new route may be left out and nobody notices.
 	// Then set Snapshot: it reports each new route, also one that is left out.
 	LeftOut []LeftOut
@@ -69,6 +74,11 @@ type Spec struct {
 	// difference. So a rule and the code that become wrong together do not go unnoticed.
 	// Only a run with GOHARDENX_UPDATE=snapshot writes it, and only if nothing else is wrong.
 	// Read it line by line the first time: what is wrong in it stays unnoticed.
+	//
+	// It also shows what is switched off in package guard. With guard.WithRules in front of the
+	// application, or of a part of it, Run fails without a Snapshot. It cannot see the guard with
+	// Loopback, or behind a handler that gives the request a new context. Set it there yourself. Prove
+	// and ProveRoutes do not ask for it.
 	Snapshot string
 	// Baseline is a file with findings that an application has already, such as
 	// "testdata/baseline.json". The report still counts them, and the test only fails for

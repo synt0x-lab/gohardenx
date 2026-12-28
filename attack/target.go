@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/synt0x-lab/gohardenx/internal/seam"
 )
 
 // Target is the application under attack. Handler and Loopback return one.
@@ -31,8 +33,9 @@ type exchange struct {
 	status int
 	header http.Header
 	body   string
-	host   string   // the request was sent to
-	failed *problem // no usable answer came
+	host   string    // the request was sent to
+	failed *problem  // no usable answer came
+	guard  *seam.Met // nil over a network
 }
 
 // Handler attacks a handler in memory, without a network.
@@ -41,12 +44,14 @@ func Handler(h http.Handler) Target {
 		return Target{}
 	}
 	return Target{do: func(req *http.Request) (out exchange) {
+		ctx, guard := seam.Listen(req.Context())
 		// A server turns a panic into a broken connection. Here it counts as
 		// a server error. The value may hold secrets, so it is dropped.
 		defer func() {
 			if recover() != nil {
 				out = exchange{status: http.StatusInternalServerError, header: http.Header{}}
 			}
+			out.guard = guard
 		}()
 		req.RequestURI = req.URL.RequestURI()
 		req.RemoteAddr = "192.0.2.1:1234"
@@ -54,7 +59,7 @@ func Handler(h http.Handler) Target {
 			req.TLS = &tls.ConnectionState{Version: tls.VersionTLS13, HandshakeComplete: true, ServerName: req.URL.Hostname()}
 		}
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
+		h.ServeHTTP(rec, req.WithContext(ctx))
 		res := rec.Result()
 		return exchange{status: res.StatusCode, header: res.Header, body: rec.Body.String()}
 	}}
@@ -74,6 +79,10 @@ var (
 // the question to the name server may leave the computer. Redirects are not
 // followed and proxy settings are ignored. An answer that takes longer than ten
 // seconds or is larger than 10 MiB makes the result inconclusive.
+//
+// If the server uses package guard, nothing here notices it. The report does not list which of its
+// defences are switched off. With guard.WithRules, the test does not fail if Spec.Snapshot is missing,
+// or if Spec.Routes lacks a route that the guard serves. Only Handler can see that.
 func Loopback(address string) Target {
 	u, err := url.Parse(address)
 	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" ||

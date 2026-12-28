@@ -6,6 +6,9 @@ You write down who may use which route. gohardenx then signs in as each of your 
 tries what they may not do, and looks whether it worked. It runs with `go test`, needs no
 other program, and its core uses only the standard library.
 
+Package [guard](#guard-defences-for-your-application) has the usual defences for the application itself,
+if you want them.
+
 **A green run is no proof that your application is secure.** It says that these attacks did
 not succeed, on the routes you listed, with the rules you wrote.
 
@@ -34,10 +37,10 @@ because gohardenx has to know every one. With `net/http`, replace `http.ServeMux
 It works the same and remembers what was registered:
 
 ```go
-	a.mux.HandleFunc("GET /account", a.signedIn(a.account))
-	a.mux.HandleFunc("GET /notes/{id}", a.signedIn(a.readNote))
-	a.mux.HandleFunc("POST /notes/{id}", a.signedIn(a.editNote))
-	a.mux.HandleFunc("GET /admin/users", a.signedIn(a.listUsers))
+	a.mux.HandleFunc("GET /account", a.account)
+	a.mux.HandleFunc("GET /notes/{id}", a.readNote)
+	a.mux.HandleFunc("POST /notes/{id}", a.editNote)
+	a.mux.HandleFunc("GET /admin/users", a.listUsers)
 ```
 
 For other frameworks, there are [adapters](#frameworks).
@@ -69,6 +72,8 @@ What the parts mean:
   `Missing` is an ID that no note has. A file without routes that name an ID has no step for this.
 - **Requests** add what a route needs, such as a body. `Shows` is a text that only a
   successful answer has.
+- **Snapshot** is a file with what each user can do. The example needs it because it uses
+  [`guard.WithRules`](#withrules). The report says how to create it.
 
 For an API with tokens and JSON, two things differ:
 
@@ -79,7 +84,7 @@ For an API with tokens and JSON, two things differ:
 ### 3. Read the report
 
 Read it to its end once, even if the test is green: it lists what was not checked. If the check
-of the owner is missing in `readNote`, the report says:
+of the owner is missing, the report says:
 
 ```text
 BROKEN  GHX-ACCESS-04  GET /notes/{id}: somebody gets at an object of another user [CWE-639]
@@ -97,10 +102,94 @@ INCONCLUSIVE. The first run is often not green for another reason:
 | `an allowed actor was turned away` | The rule is wrong, or the route needs a body in `Requests`. A login form needs the name and password of a test user. |
 | `the login of … is not alive` | `LoginCheck` does not show the text in `Sees`, or `Login` does not work. If it worked before in this run, a request may have ended the account. The report names the last route that wrote. |
 | `cannot tell whether the attack changed the object` | The page in `Read` changes by itself. Choose one that shows only this object, or give its list a fixed order. |
-| `an answer has no X-Content-Type-Options`, `… may be stored`, … | Set the header in the application, for all routes at once. `ServeHTTP` in [app.go](examples/start/app.go) shows how. |
+| `an answer has no X-Content-Type-Options`, `… may be stored`, … | Set the header in the application, for all routes at once. Package [guard](#guard-defences-for-your-application) does that. |
 | `cannot tell success from refusal` | Give the route a text in `Shows` that only a successful answer has. |
 | `1 route has no rule` | Write one. Copy the name of the route from the report. If another test covers the route, put it into `Spec.LeftOut` with the reason. The report always lists it. |
 | `1 route has no rule` together with `the rule has no route` | The rule has another name than the route. Copy the line from the report. With chi, for example, `Get("/")` inside `Route("/notes/{id}")` is `GET /notes/{id}/{$}`. |
+
+## Guard: defences for your application
+
+Your application may have all its defences already. Then you do not need this package. If something is missing,
+`guard` has two ways to add it:
+
+| | `guard.WithoutRules` | `guard.WithRules` |
+|---|---|---|
+| Works with | every `http.Handler`, with any framework | `net/http`, with `route.Mux` |
+| Take it if | your application already checks who may do what, or you want to keep your router | you want one list that says who may use which route |
+| Security headers, and `no-store` | yes | yes |
+| Refuses `POST`, `PUT`, `PATCH` and `DELETE` from other websites | yes | yes |
+| Limits the size of a body | yes, to 1 MiB if you set nothing | yes, the same |
+| Checks login, role and owner | no, your application does | yes, before the handler runs |
+| `Spec.Snapshot` | if you want it | needed |
+
+With both, serve the handler that you get back, and give the same one to `attack.Handler`. The test can then
+[take each defence out](#would-the-test-notice) and show that an attack notices it.
+
+### WithoutRules
+
+The [chi sample](examples/chi/app.go) puts it around its router:
+
+```go
+// Handler is what a server and the tests use. Who may open a page is still up to the router.
+func (a *App) Handler() (http.Handler, error) {
+	return guard.WithoutRules(a.Router, guard.Basics{MaxBody: maxBody})
+}
+```
+
+### WithRules
+
+[examples/start](examples/start/app.go) has one list of rules. The application obeys it, and the test reads the same one:
+
+```go
+	a.rules = access.Rules{
+		"GET /account":     access.SignedIn,
+		"GET /notes/{id}":  access.Owner("note"),
+		"POST /notes/{id}": access.Owner("note"),
+		"GET /admin/users": access.Roles("admin"),
+	}
+```
+
+`User` says who sent the request, and `Owns` whether the object in the address is theirs:
+
+```go
+func (a *app) handler() (http.Handler, error) {
+	return guard.WithRules(&a.mux, a.config())
+}
+
+func (a *app) config() guard.Config {
+	return guard.Config{
+		Rules: a.rules,
+		Roles: []string{"user", "admin"},
+		User:  a.whoSent,
+		Owns:  guard.Owns{"note": a.ownsNote},
+	}
+}
+```
+
+A route without a rule is an error when the program starts. If `User` or `Owns` returns an error, the request is
+refused.
+
+### What stays your task
+
+- **Read the list of rules, line by line.** `WithRules` does what a rule says, also if the rule is wrong, and then no
+  attack fails. The snapshot shows each later change. It does not show what was wrong from the start.
+- **Your login must call `guard.Cookie`.** It makes a session cookie with `HttpOnly`, `Secure` and `SameSite`. `guard`
+  changes no cookie by itself. Without the call, only an attack shows it, if the test names the login.
+- **A list must show only what the user may see.** `guard` looks at the address, and not at what is on the page. An attack
+  looks for this too.
+- **The default Content-Security-Policy is strict, and can break the pages that you have.** It blocks scripts and styles
+  inside a page, `onclick`, and files from other sites. To see that before, let your application send the
+  same policy as `Content-Security-Policy-Report-Only`, and open your pages. The browser blocks nothing, and its
+  console says what it would block. Then change the pages, or set `Basics.CSP`. The default is
+  `default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'`.
+- **Safari may not store a `Secure` cookie from `http://localhost`** ([WebKit 232088](https://bugs.webkit.org/show_bug.cgi?id=232088)).
+  Use HTTPS or another browser there.
+- **Use Go 1.26.11, Go 1.27.4 or a later version.** In older ones, a body that is too large can crash the server if a handler
+  reads it and writes the answer at the same time ([GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859)). The limit of
+  `guard` uses that part of Go.
+
+The [documentation of the package](https://pkg.go.dev/github.com/synt0x-lab/gohardenx/guard) has the rest, such as
+exceptions with a reason and other limits for single routes.
 
 ## Fields and sizes that only you know
 
@@ -203,7 +292,7 @@ prove, and its CWE, OWASP Top 10 and ASVS numbers.
 - Passwords, rate limits, race conditions, encryption, dependencies.
 - The rest of the login. gohardenx asks only the two questions at `GHX-LOGIN`.
 - Mistakes in your rules. If a rule lets everybody in, that is what gohardenx expects.
-- Routes that are missing from the list you give it.
+- Routes that are missing from the list you give it. Only with `guard.WithRules`, the test fails if one is missing.
 
 Use other tools and reviews for these.
 
@@ -235,42 +324,45 @@ the [lines that you know from the report](#3-read-the-report). There is nothing 
 `attack.Prove` builds your application again without one defence, and expects an attack to
 succeed. So you know that the test would notice if somebody removed it.
 
-For that, a test must be able to replace the decision. In the example, `ownsNote` and
-`isAdmin` are fields that hold a function. Middleware that is passed in works as well.
+`attack.Without` takes one defence of package [guard](#guard-defences-for-your-application) out. For a defence of your
+own, the test must be able to replace the decision. In the [chi sample](examples/chi/app.go), `mayRead` and `isAdmin` are
+fields that hold a function. Middleware that is passed in works as well.
+
+This is the whole test of the example:
 
 ```go
 func TestDefences(t *testing.T) {
-	attack.Prove(t, func(t *testing.T, off string) attack.Spec {
-		a := newApp()
-		switch off {
-		case "":
-		case "owner-check":
-			a.ownsNote = func(user, note) bool { return true }
-		case "admin-only":
-			a.isAdmin = func(user) bool { return true }
-		default:
-			t.Fatalf("unknown defence %q", off)
-		}
-		return spec(a)
-	}, "owner-check", "admin-only")
+	attack.Prove(t, without, "headers", "cache", "csrf", "body", "sign-in", "roles", "owner")
+}
+
+// without builds the application, and takes the defence out that off names.
+func without(t *testing.T, off string) attack.Spec {
+	a, trace := newApp(), &attack.Trace{}
+	h := guarded(t, a)
+	if off != "" {
+		h = attack.Without(t, h, trace, off)
+	}
+	s := spec(a, h)
+	s.Trace = trace
+	return s
 }
 ```
 
 ```text
-GUARDED  owner-check: without it, these are broken
+GUARDED  owner: without it, these are broken
   GHX-ACCESS-04  GET /notes/{id}: somebody gets at an object of another user
   GHX-ACCESS-04  POST /notes/{id}: somebody gets at an object of another user
 ```
 
 `Prove` is content if one route shows the loss, and lists the routes that showed none.
-`attack.ProveRoutes` asks for every route that is attacked. If a route needs no proof, say why. `without`
+`attack.ProveRoutes` asks for every route that is attacked. If a route needs no proof, say why in `Unproven`. `without`
 is the function that the call of `Prove` above gets:
 
 ```go
 	attack.ProveRoutes(t, without,
-		attack.Proof{Defence: "owner-check", Routes: []string{"GET /notes/{id}", "POST /notes/{id}"}},
-		attack.Proof{Defence: "admin-only", Routes: []string{"GET /admin/users"}},
-		attack.Proof{Unproven: "only shows who is signed in", Routes: []string{"GET /account"}},
+		attack.Proof{Defence: "owner", Routes: []string{"GET /notes/{id}", "POST /notes/{id}"}, Runs: []string{"owner"}},
+		attack.Proof{Defence: "roles", Routes: []string{"GET /admin/users"}, Runs: []string{"roles"}},
+		attack.Proof{Defence: "sign-in", Routes: []string{"GET /account"}, Runs: []string{"sign-in"}},
 	)
 ```
 
@@ -281,15 +373,15 @@ test fails. Then this test would not notice the loss. No attack may try what the
 prevents, a second check may refuse the same request, or the application does not use what
 you took out.
 
-If the application has no place to take a defence out, these do it from the outside. `DropHeaders` removes
+If your application has no place to take a defence out, these do it from the outside. `DropHeaders` removes
 headers of the answers. `ChangeRequests` edits each request before the application gets it. `ReplaceQueries` sends
 another text for a query, through `database/sql`:
 
 ```go
 		case "no-store":
-			s.Target = attack.Handler(attack.DropHeaders(t, a, "Cache-Control"))
+			s.Target = attack.Handler(attack.DropHeaders(t, h, "Cache-Control"))
 		case "cross-origin":
-			s.Target = attack.Handler(attack.ChangeRequests(t, a, func(r *http.Request) {
+			s.Target = attack.Handler(attack.ChangeRequests(t, h, func(r *http.Request) {
 				r.Header.Del("Sec-Fetch-Site")
 				r.Header.Del("Origin")
 			}))
@@ -379,7 +471,8 @@ Without it, the test fails and shows the line to copy. So nothing else on the sa
 
 ## Keep the permissions, and begin with an old application
 
-Two files can stand next to the test. Both are optional.
+Two files can stand next to the test. With `guard.WithRules`, the test needs the first one. Otherwise, both are
+optional.
 
 - `Spec.Snapshot` is a file with what each user can do. If a rule and the code become wrong
   together, the test is still green. With this file it fails, and the commit shows the change.
@@ -400,28 +493,27 @@ GOHARDENX_UPDATE=snapshot go test -run '^TestSecurity$' .
 We ran gohardenx against [gobreakx](https://github.com/synt0x-lab/gobreakx-vulnerable-go-web-app)
 0.1.7, an application that is insecure on purpose, and its secure twin.
 
-- In the first measurement, gohardenx found **3 of the 5** cases that it was made for. After we
-  changed it because of the two it missed, it finds **5 of 5**.
+- gohardenx finds **5 of the 5** cases that it was made for.
 - One of the attacks that are new in v0.2 finds one more case, an API that every website may read.
 - One case was only found because we named the field in the test. **We do not count it.**
-- The attacks that are new in v0.3 find three more cases, in the first and in the last measurement: a login that
-  tells which accounts exist, a login that keeps a known session ID, and a draft that opens with a broken code.
+- The attacks that are new in v0.3 find three more cases: a login that tells which accounts exist, a login that
+  keeps a known session ID, and a draft that opens with a broken code.
   **We knew these three when we designed the attacks,** and our test names the form and the page.
 - The other 43 cases are out of scope (30) or traps (13). A trap is safe code that looks insecure.
   gohardenx does not test what these 13 are about yet, so they say nothing about false alarms.
   The secure twin does: see the next line.
 - In the secure twin, nothing was broken. There is one route that gohardenx cannot judge.
 
-**The same authors wrote both programs and knew the cases.** So this shows whether gohardenx
-gets worse from one version to the next. It does not show what it finds in your application.
-[The full result](measure/gobreakx/README.md) says what was missed and why.
+**The same authors wrote both programs, knew the cases, and used them to develop gohardenx.** So this shows
+whether gohardenx gets worse from one version to the next. It does not show what it finds in your application.
+[The full result](measure/gobreakx/README.md) also says what cannot be measured there, and why.
 
 ## Limits
 
 - It is as good as your list of routes and your rules.
 - An attack sends one request after another. It does not look for races.
-- It cannot see data that turns into other data later. The [Fiber page](docs/frameworks.md#fiber-in-memory-or-over-the-network)
-  has an example that it did not notice.
+- It does not check whether stored data turns into other data later. The
+  [Fiber page](docs/frameworks.md#fiber-in-memory-or-over-the-network) shows where that can happen, and what prevents it.
 - Text that is chosen by chance, or that changes every millisecond, can make a result INCONCLUSIVE.
   An example is a page that shows the exact time with fractions of a second. This can happen more often on
   Windows.

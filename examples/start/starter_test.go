@@ -7,10 +7,19 @@ import (
 	"github.com/synt0x-lab/gohardenx/examples/internal/sampletest"
 )
 
+// guardedApp is TODO 1.
+const guardedApp = `	app := newApp()
+	h, err := app.handler()
+	if err != nil {
+		t.Fatal(err)
+	}`
+
 // What a beginner does, from the call of WriteStarter to a green test that read everything.
 func TestStarterStepByStep(t *testing.T) {
 	f := sampletest.Copy(t)
 	const file = "security_test.go"
+	// The rules in the new file are written by hand, and not read from the application. So the attacks
+	// can notice a wrong rule there.
 	if src := f.Start(); src != sampletest.Stored(t, "testdata/security_test.go.txt") {
 		t.Errorf("testdata/security_test.go.txt is not this file:\n%s", src)
 	}
@@ -20,8 +29,8 @@ func TestStarterStepByStep(t *testing.T) {
 	f.Fails("only the lines with Fatal deleted", "no Target", "no Routes", "no usable LoginCheck", "actor anna has no unique Sees")
 	f.Write(file, src)
 
-	f.Replace(file, `	t.Fatal("TODO 1: build your application here, set handler and routes, then delete this line")`, `	app := newApp()`,
-		"var handler http.Handler ", "var handler http.Handler = app ", "var routes []string ", "var routes = app.mux.Routes() ")
+	f.Replace(file, `	t.Fatal("TODO 1: build your application here, set handler and routes, then delete this line")`, guardedApp,
+		"var handler http.Handler ", "var handler http.Handler = h ", "var routes []string ", "var routes = app.mux.Routes() ")
 	f.Fails("TODO 1", "TODO 2: create this user in the test database")
 	f.Replace(file, `		t.Fatal("TODO 2: create this user in the test database, fill in Sees and Login, then delete this line")`, `		app.addUser(name, role)`,
 		`Sees: "",`, `Sees: name + "@example.test",`, `session := ""`, `session := app.startSession(name)`,
@@ -38,6 +47,7 @@ func TestStarterStepByStep(t *testing.T) {
 	f.Uncomment(file, `// "note": {`, "\t\t\t// },\n")
 	f.Replace(file, `id := ""`, `id := strconv.Itoa(app.addNote(owner, marker))`, `	"testing"`, `	"strconv"`+"\n"+`	"testing"`)
 	const byStatus = "Held by a 4xx alone, no proof text to look for (see Request.Shows):\n          GET /account\n          GET /admin/users\n"
+	addSnapshot(f)
 	if out := f.Passes("TODO 6"); !strings.Contains(out, byStatus) {
 		t.Errorf("the report does not say what TODO 7 is for:\n%s", out)
 	}
@@ -52,13 +62,21 @@ func TestStarterStepByStep(t *testing.T) {
 	mustNotice(f, "TODO 7", "BROKEN  GHX-ACCESS-02  GET /admin/users")
 }
 
-// mustNotice checks that the filled-in file notices what is wrong in an application.
+// addSnapshot does what the report asks for, because the application uses guard.WithRules.
+func addSnapshot(f *sampletest.Folder) {
+	f.Fails("no snapshot is set", "INCONCLUSIVE  the spec is incomplete: no Snapshot")
+	f.Replace("security_test.go", `LoginCheck: "GET /account",`, `LoginCheck: "GET /account", Snapshot: "testdata/permissions.json",`)
+	const line = `GOHARDENX_UPDATE=snapshot go test -run '^TestSecurity$' .`
+	f.Fails("the snapshot is new", "the snapshot does not exist", line)
+	f.Shell(line) // it always fails, and the next run shows whether it wrote the file
+}
+
+// mustNotice checks that the filled-in file notices a wrong rule in the application.
 func mustNotice(f *sampletest.Folder, step, admin string) {
-	const refuse = " {\n\t\thttp.NotFound(w, r)\n\t\treturn\n\t}\n\t"
 	for name, c := range map[string]struct{ right, wrong, want string }{
-		"everybody is an administrator": {`return u.role == "admin"`, `return true`, admin},
-		"everybody reads every note":    {"!a.ownsNote(u, n)" + refuse + "page", "false" + refuse + "page", "BROKEN  GHX-ACCESS-04  GET /notes/{id}"},
-		"everybody changes every note":  {"!a.ownsNote(u, n)" + refuse + "n.text", "false" + refuse + "n.text", "BROKEN  GHX-ACCESS-04  POST /notes/{id}"},
+		"everybody sees the users":     {`"GET /admin/users": access.Roles("admin")`, `"GET /admin/users": access.SignedIn`, admin},
+		"everybody reads every note":   {`"GET /notes/{id}":  access.Owner("note")`, `"GET /notes/{id}":  access.SignedIn`, "BROKEN  GHX-ACCESS-04  GET /notes/{id}"},
+		"everybody changes every note": {`"POST /notes/{id}": access.Owner("note")`, `"POST /notes/{id}": access.SignedIn`, "BROKEN  GHX-ACCESS-04  POST /notes/{id}"},
 	} {
 		app := f.Read("app.go")
 		f.Replace("app.go", c.right, c.wrong)
@@ -72,29 +90,35 @@ func mustNotice(f *sampletest.Folder, step, admin string) {
 func TestStarterWithComments(t *testing.T) {
 	f := sampletest.Copy(t)
 	const file = "security_test.go"
-	f.Replace("app.go", `	a.mux.HandleFunc("GET /admin/users", a.signedIn(a.listUsers))
-`, `	a.mux.HandleFunc("/export", a.signedIn(func(w http.ResponseWriter, r *http.Request, u user) {
+	f.Replace("app.go", `	a.mux.HandleFunc("GET /admin/users", a.listUsers)
+`, `	a.mux.HandleFunc("/export", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "only GET", http.StatusMethodNotAllowed)
 			return
 		}
-		page(w, u.email)
-	}))
-`, "Handler(&a.mux)", "Handler(a.withFrontPage())", "type user struct", `func (a *app) routes() []string { return append(a.mux.Routes(), route.Fallback) }
+		a.account(w, r)
+	})
+`, `"GET /admin/users": access.Roles("admin")`, `"GET /export":      access.SignedIn`,
+		"	return guard.WithRules(&a.mux, a.config())", `	h, err := guard.WithRules(&a.mux, a.config())
+	if err != nil {
+		return nil, err
+	}
+	return a.withFrontPage(h)`, "type user struct", `func (a *app) routes() []string { return append(a.mux.Routes(), route.Fallback) }
 
-func (a *app) withFrontPage() http.Handler {
+func (a *app) withFrontPage(guarded http.Handler) (http.Handler, error) {
 	m := http.NewServeMux()
 	for _, r := range a.mux.Routes() {
-		m.Handle(r, &a.mux)
+		m.Handle(r, guarded)
 	}
-	m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	front, err := guard.WithoutRules(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.NotFound(w, r)
 			return
 		}
 		page(w, "front page")
-	})
-	return m
+	}), guard.Basics{})
+	m.Handle("/", front)
+	return m, err
 }
 
 type user struct`)
@@ -102,8 +126,8 @@ type user struct`)
 	f.Start()
 	export := `// "/export" serves every method: write one entry for each, such as "GET /export"`
 	fallback := `// "/ (fallback)" serves every method: write one entry for each, such as "GET / (fallback)"`
-	f.Replace(file, `	t.Fatal("TODO 1: build your application here, set handler and routes, then delete this line")`, `	app := newApp()`,
-		"var handler http.Handler ", "var handler http.Handler = app ", "var routes []string ", "var routes = app.routes() ",
+	f.Replace(file, `	t.Fatal("TODO 1: build your application here, set handler and routes, then delete this line")`, guardedApp,
+		"var handler http.Handler ", "var handler http.Handler = h ", "var routes []string ", "var routes = app.routes() ",
 		`		t.Fatal("TODO 2: create this user in the test database, fill in Sees and Login, then delete this line")`, `		app.addUser(name, role)`,
 		`Sees: "",`, `Sees: name + "@example.test",`, `session := ""`, `session := app.startSession(name)`,
 		`r.AddCookie(&http.Cookie{Name: "session", Value: session})`, `r.AddCookie(session)`,
@@ -119,6 +143,7 @@ type user struct`)
 	f.Replace(file, export, `"GET /export": access.SignedIn,`)
 	f.Fails("one comment is left", "GHX-RULE-01  1 route has no rule", fallback)
 	f.Replace(file, fallback, `"GET / (fallback)": access.Public,`)
+	addSnapshot(f)
 	if out := f.Passes("filled in"); !strings.Contains(out, "1 of 5 routes left out") {
 		t.Errorf("the route is not left out:\n%s", out)
 	}

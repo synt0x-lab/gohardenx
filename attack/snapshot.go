@@ -17,7 +17,21 @@ type snapshot struct {
 	Schema  int             `json:"schema"`
 	Skipped []skippedCheck  `json:"skipped_checks"`
 	LeftOut []leftOutRoutes `json:"left_out"`
-	Routes  []routeAccess   `json:"routes"`
+	// Only an application with package guard has these two.
+	LeftRules []uncheckedRule `json:"rules_not_checked"`
+	Off       []offInGuard    `json:"switched_off_in_guard"`
+	Routes    []routeAccess   `json:"routes"`
+}
+
+// uncheckedRule is the rule of a route in LeftOut.
+type uncheckedRule struct {
+	Route string   `json:"route"`
+	Rule  []string `json:"rule"`
+}
+
+type offInGuard struct {
+	What   string `json:"what"`
+	Reason string `json:"reason"`
 }
 
 type skippedCheck struct {
@@ -109,6 +123,16 @@ func (r *report) snapshot(spec Spec) snapshot {
 	slices.SortFunc(out.LeftOut, func(a, b leftOutRoutes) int {
 		return cmp.Or(strings.Compare(a.Reason, b.Reason), slices.Compare(a.Routes, b.Routes))
 	})
+	for _, l := range r.leftRules {
+		out.LeftRules = append(out.LeftRules, uncheckedRule{l.route, inWords(l.rule)})
+	}
+	slices.SortFunc(out.LeftRules, func(a, b uncheckedRule) int { return byPath(a.Route, b.Route) })
+	for _, o := range r.switchedOff() {
+		out.Off = append(out.Off, offInGuard{offInWords(o), o.Reason})
+	}
+	slices.SortFunc(out.Off, func(a, b offInGuard) int {
+		return cmp.Or(strings.Compare(a.What, b.What), strings.Compare(a.Reason, b.Reason))
+	})
 	accepted := map[string][]string{} // by route
 	for _, f := range slices.Concat(r.accepted, r.inBaseline) {
 		accepted[f.route] = append(accepted[f.route], cmp.Or(f.id, f.title))
@@ -198,8 +222,23 @@ func (s snapshot) String() string {
 		}
 		routes = append(routes, object(field("route", a.Route), field("rule", a.Rule), field("accepted", a.Accepted), `"access": `+lines("    ", users)))
 	}
+	guard := ""
+	if len(s.LeftRules) > 0 {
+		var rules []string
+		for _, l := range s.LeftRules {
+			rules = append(rules, object(field("route", l.Route), field("rule", l.Rule)))
+		}
+		guard += ",\n  \"rules_not_checked\": " + lines("  ", rules)
+	}
+	if len(s.Off) > 0 {
+		var offs []string
+		for _, o := range s.Off {
+			offs = append(offs, object(field("what", o.What), field("reason", o.Reason)))
+		}
+		guard += ",\n  \"switched_off_in_guard\": " + lines("  ", offs)
+	}
 	return "{\n  \"about\": " + inJSON(s.About) + ",\n  \"schema\": 1,\n  \"skipped_checks\": " + lines("  ", skipped) +
-		",\n  \"left_out\": " + lines("  ", left) + ",\n  \"routes\": " + lines("  ", routes) + "\n}\n"
+		",\n  \"left_out\": " + lines("  ", left) + guard + ",\n  \"routes\": " + lines("  ", routes) + "\n}\n"
 }
 
 // facts lists what the snapshot says about each route, and about all of them under "".
@@ -213,6 +252,14 @@ func (s snapshot) facts() map[string][]fact {
 		for _, name := range l.Routes {
 			add(name, "left out", l.Reason)
 		}
+	}
+	for _, l := range s.LeftRules {
+		for _, x := range l.Rule {
+			add(l.Route, "rule that no attack checked: "+x, "")
+		}
+	}
+	for _, o := range s.Off {
+		add(offFacts, o.What, o.Reason)
 	}
 	for _, a := range s.Routes {
 		add(a.Route, "attacked", "")
@@ -235,6 +282,9 @@ func (s snapshot) facts() map[string][]fact {
 	}
 	return out
 }
+
+// offFacts stands in place of a route for what is switched off in guard. No route has this name.
+const offFacts = "guard"
 
 type fact struct{ what, value string }
 
@@ -272,6 +322,8 @@ func (r *report) compareSnapshot(old, now snapshot, test string) {
 		case len(list) == 0:
 		case route == "":
 			differ("", "SkipChecks differs from the snapshot", list)
+		case route == offFacts:
+			differ("", "what is switched off in guard differs from the snapshot", list)
 		case before[route] == nil:
 			differ(route, "the snapshot does not have this route", list)
 		case after[route] == nil:

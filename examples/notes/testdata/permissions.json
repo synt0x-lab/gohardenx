@@ -1,0 +1,80 @@
+{
+  "about": "What each user can do, as gohardenx measured it. Read the difference before you commit it: each changed line is a change of permissions.",
+  "schema": 1,
+  "skipped_checks": [],
+  "left_out": [],
+  "routes": [
+    {"route": "GET /account", "rule": ["every signed-in user"], "access": [
+      {"actor": "admin", "role": "admin", "result": "allowed"},
+      {"actor": "anna", "role": "user", "result": "allowed"},
+      {"actor": "anonymous", "result": "refused"},
+      {"actor": "ben", "role": "user", "result": "allowed"}
+    ]},
+    {"route": "GET /admin/users", "rule": ["role admin", "works on user"], "access": [
+      {"actor": "admin", "role": "admin", "object": "of another user", "result": "allowed"},
+      {"actor": "anna", "role": "user", "object": "of another user", "result": "refused"},
+      {"actor": "anna", "role": "user", "object": "own", "result": "refused"},
+      {"actor": "anonymous", "object": "of another user", "result": "refused"},
+      {"actor": "ben", "role": "user", "object": "of another user", "result": "refused"},
+      {"actor": "ben", "role": "user", "object": "own", "result": "refused"}
+    ]},
+    {"route": "DELETE /admin/users/{id}", "rule": ["role admin", "works on user"], "access": [
+      {"actor": "admin", "role": "admin", "object": "of another user", "result": "allowed"},
+      {"actor": "anna", "role": "user", "object": "of another user", "result": "refused"},
+      {"actor": "anna", "role": "user", "object": "own", "result": "refused"},
+      {"actor": "anonymous", "object": "of another user", "result": "refused"},
+      {"actor": "ben", "role": "user", "object": "of another user", "result": "refused"},
+      {"actor": "ben", "role": "user", "object": "own", "result": "refused"}
+    ]},
+    {"route": "GET /login", "rule": ["anyone"], "access": [
+      {"actor": "anonymous", "result": "allowed"}
+    ]},
+    {"route": "POST /login", "rule": ["anyone"], "access": [
+      {"actor": "anonymous", "result": "allowed"}
+    ]},
+    {"route": "POST /logout", "rule": ["every signed-in user"], "access": [
+      {"actor": "admin", "role": "admin", "result": "allowed"},
+      {"actor": "anna", "role": "user", "result": "allowed"},
+      {"actor": "anonymous", "result": "refused"},
+      {"actor": "ben", "role": "user", "result": "allowed"}
+    ]},
+    {"route": "GET /mine", "rule": ["every signed-in user"], "access": [
+      {"actor": "admin", "role": "admin", "result": "allowed"},
+      {"actor": "anna", "role": "user", "result": "allowed"},
+      {"actor": "anonymous", "result": "refused"},
+      {"actor": "ben", "role": "user", "result": "allowed"}
+    ]},
+    {"route": "DELETE /notes/{id}", "rule": ["owner of note"], "access": [
+      {"actor": "admin", "role": "admin", "object": "of another user", "result": "refused"},
+      {"actor": "admin", "role": "admin", "object": "own", "result": "allowed"},
+      {"actor": "anna", "role": "user", "object": "of another user", "result": "refused"},
+      {"actor": "anna", "role": "user", "object": "own", "result": "allowed"},
+      {"actor": "anonymous", "object": "of another user", "result": "refused"},
+      {"actor": "ben", "role": "user", "object": "of another user", "result": "refused"},
+      {"actor": "ben", "role": "user", "object": "own", "result": "allowed"}
+    ]},
+    {"route": "GET /notes/{id}", "rule": ["owner of note", "role admin"], "access": [
+      {"actor": "admin", "role": "admin", "object": "of another user", "result": "allowed"},
+      {"actor": "anna", "role": "user", "object": "of another user", "result": "refused"},
+      {"actor": "anna", "role": "user", "object": "own", "result": "allowed"},
+      {"actor": "anonymous", "object": "of another user", "result": "refused"},
+      {"actor": "ben", "role": "user", "object": "of another user", "result": "refused"},
+      {"actor": "ben", "role": "user", "object": "own", "result": "allowed"}
+    ]},
+    {"route": "POST /notes/{id}", "rule": ["owner of note"], "access": [
+      {"actor": "admin", "role": "admin", "object": "of another user", "result": "refused"},
+      {"actor": "admin", "role": "admin", "object": "own", "result": "allowed"},
+      {"actor": "anna", "role": "user", "object": "of another user", "result": "refused"},
+      {"actor": "anna", "role": "user", "object": "own", "result": "allowed"},
+      {"actor": "anonymous", "object": "of another user", "result": "refused"},
+      {"actor": "ben", "role": "user", "object": "of another user", "result": "refused"},
+      {"actor": "ben", "role": "user", "object": "own", "result": "allowed"}
+    ]},
+    {"route": "POST /password", "rule": ["every signed-in user"], "access": [
+      {"actor": "admin", "role": "admin", "result": "allowed"},
+      {"actor": "anna", "role": "user", "result": "allowed"},
+      {"actor": "anonymous", "result": "refused"},
+      {"actor": "ben", "role": "user", "result": "allowed"}
+    ]}
+  ]
+}

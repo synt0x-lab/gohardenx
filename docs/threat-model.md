@@ -6,9 +6,11 @@ What can go wrong when gohardenx runs, what it does against it, and which test p
 gohardenx runs inside `go test`, with the rights of the developer or of the CI job. Whoever can
 change the tests can do everything that this user can. gohardenx does not change that.
 
+Package `guard` is different: it is a part of your real program. It has [a table of its own](#package-guard).
+
 | Danger | Protection | Proof |
 |---|---|---|
-| The report shows a cookie, a token, a password or personal data, and the CI log is public. | A report has names from your `Spec`, the names of session cookies, status codes and fixed sentences. It never has the content of an answer, nor the account or the passwords that an attack sends. | `TestHostileAnswers`, `TestLogin` and `TestAccounts` in `attack`, `TestFixtures` in `examples/notes` |
+| The report shows a cookie, a token, a password or personal data, and the CI log is public. | A report has names from your `Spec`, the names of session cookies, status codes and fixed sentences. It never has the content of an answer, nor the account or the passwords that an attack sends. | `TestHostileAnswers`, `TestLogin` and `TestAccounts` in `attack`, `TestFixtures` in `examples/internal/handmade` |
 | A name in your `Spec` or the name of a test has Markdown or HTML in it, and puts an image, a link or a forged heading on the summary page of GitHub Actions. | There, names are only inside a code block, each on one line, without control characters, and shortened. No line can end the block. The page has nothing that the log does not have. | `TestSummaryHostileNames`, `TestSummaryHostileFinding`, `TestSummaryAfterOtherText`, `FuzzSummary` |
 | The summary of a step gets too large, and GitHub drops all of it. | GitHub allows 1 MiB. gohardenx writes 32 KiB for a test at most, and nothing once the file has nearly 512 KiB. The page says how many findings were left out. The tests of one package wait for each other. Several packages do not: each of them that writes at the same moment can add 32 KiB more. You are **not protected** if more than 16 do so just before the file is full, or if the step itself writes more than what is left. | `TestSummarySize`, `TestSummaryTogether`, `TestSummaryBelowTheLimitOfGitHub`, `TestSummaryAtOnce`, `TestSummaryNotWritten` |
 | An error of `Login`, `Auth`, `New` or a function in `Sessions` has a password in it. | Its text is withheld, except if it comes from `attack.Printable`. The report has the names of the types of the error and of those in it. | `TestPrintableErrors`, `TestSessionsUndecided` |
@@ -33,8 +35,8 @@ change the tests can do everything that this user can. gohardenx does not change
 | Objects that were never shared have an empty code, and the application compares it with the empty one in the request. Then all of them are open, and the run is green. | **Not protected.** `New` always returns a code, so no such object is tried. Always refuse an empty stored code. | |
 | A server on this computer passes requests on to the real system, for example through a tunnel. | **Not protected.** gohardenx sees only the local address. | |
 | The test uses the real database, mail server or payment provider. | **Not protected.** The attacks create, change and delete objects. Use a test database. | |
-| The code of an attack becomes part of the real program. | `Run`, `Prove`, `ProveRoutes`, `WriteStarter`, `DropHeaders`, `ChangeRequests` and `ReplaceQueries` stop with a panic outside a test binary. | `TestOnlyInTests`, `TestProveRoutesOnlyInTests`, `TestStarterOnlyInTests`, `TestToolsOnlyInTests` |
-| A defence is switched off in the real program. | gohardenx has no setting or environment variable for that, and its tools for it work only in a test. Other code that removes a defence is yours: keep it in a `_test.go` file. If you do not, you are **not protected**. | `TestToolsOnlyInTests` |
+| The code of an attack becomes part of the real program. | `Run`, `Prove`, `ProveRoutes`, `WriteStarter`, `Without`, `DropHeaders`, `ChangeRequests` and `ReplaceQueries` stop with a panic outside a test binary. | `TestOnlyInTests`, `TestProveRoutesOnlyInTests`, `TestStarterOnlyInTests`, `TestToolsOnlyInTests` |
+| A defence is switched off in the real program. | Package `attack` has no setting or environment variable for that, and its tools for it work only in a test. For `Off` in `guard`, see [below](#package-guard). Other code that removes a defence is yours: keep it in a `_test.go` file. If you do not, you are **not protected**. | `TestToolsOnlyInTests` |
 | A tool finds nothing to take out, for example because of a typing mistake. Then a good defence looks unguarded. | The test says so at its end. If only some of several queries were not sent, only `Runs` in a `Proof` shows it. | `TestToolsWithNothingToDo`, `TestReplaceQueriesHints` |
 | A tool breaks something else too, and that looks like a defence that works. | What a handler or a driver can do, it can do behind the tool as well. If `change` or `New` is what breaks the application, the result is UNPROVEN, as long as the allowed requests fail too. Take out only one defence at a time. | `TestDropHeaders`, `TestDropHeadersKeepsAbilities`, `TestChangeRequests`, `TestReplaceQueriesLikeThePool`, `TestProofCases` |
 | The text or an argument of a query gets into the output. | `ReplaceQueries` prints only `Name`. If the database refuses `New`, its error goes only to the application. | `TestReplaceQueriesHints`, `TestReplaceQueriesMisused` |
@@ -44,7 +46,9 @@ change the tests can do everything that this user can. gohardenx does not change
 | A page changes by chance, and that looks like a successful attack. | A difference that nothing else proves must show in twelve rounds, and in none without the attack. Text that is chosen by chance can still make a result INCONCLUSIVE. | `TestChance`, `TestChanceWithMissing`, `TestSurely` |
 | A page shows a clock that moves in steps, in time with the attack. | gohardenx watches such a page without an attack, and waits between the rounds for longer than a step. | `TestClockInTimeWithAttack`, `TestSlowClock` |
 | A clock on the page hides what an attack changed. | Only what the clock explains is left out, also inside a word such as `10-1700000000123`. If gohardenx cannot tell, the result is INCONCLUSIVE. You are **not protected** if an attack works only once and changes only a part of a word with a time in it. | `TestClockHidesNoAttack`, `TestClockInWords`, `TestClockAndNewestOnly` |
-| A route is missing from the list, or a rule is wrong. | **Not protected.** gohardenx cannot know. | |
+| A route is missing from the list. | **Not protected**, because gohardenx cannot know. Only with `guard.WithRules` and `attack.Handler`, the test fails if the list lacks a route that the guard serves. If the addresses cannot be compared, for example because the same guard is there twice, the report only lists these routes. | `TestMissingRoutes` |
+| The list has `/{org}/a` and `/{org}/b`, but the guard is only in front of `/admin/a` and `/admin/b`. | **Not protected** if the test fills in `org` so that only one of the two reaches the guard: then the test can be green, although the other one misses it. The report lists the routes of the guard. Compare them with your list. | |
+| A rule is wrong. | **Not protected.** gohardenx cannot know. | |
 | The name of a route becomes code in the file that `WriteStarter` writes. | It is only in the file as a quoted string. | `TestStarter`, `FuzzStarter` |
 | `WriteStarter` replaces a file, or writes somewhere else. | It creates one new file, in the folder of the test that calls it. A file that exists is not changed, and a link is not followed. | `TestStarter`, `TestStarterWriteFails` |
 | The file of `WriteStarter` is taken for a finished test. | It fails at least until every route has a rule, and it suggests none. The call itself always fails. After that, the test can be green although a step is missing: you are **not protected** against that. The report lists what was not checked. | `TestStarter`, `TestStarterStepByStep` |
@@ -57,3 +61,29 @@ change the tests can do everything that this user can. gohardenx does not change
 | A run is stopped while it writes a file. | The new file takes the place of the old one only when it is complete. | `TestInterruptedWrite`, `TestWritingAtOnce` |
 | A dependency is malicious. | The core has none. Each adapter depends on its framework and what that brings along. | `TestCoreHasNoDependencies` |
 | A release is replaced by something else. | `go` compares modules with the public checksum database. The files of a release have signed checksums. | Not a test: [SECURITY.md](../SECURITY.md#check-a-release) says how to check them. |
+
+## Package guard
+
+What it does when the real program runs, and what it leaves to you.
+
+| Danger | Protection | Proof |
+|---|---|---|
+| A route has no rule, or a rule has a mistake in it, and the page is open. | `WithRules` returns an error with all mistakes, and no handler. | `TestStartErrorsOfRules`, `FuzzRules` |
+| A route is added later, or the server serves the bare `route.Mux`. | After `WithRules`, the mux panics for a new route, and answers every request with 500. | `TestMuxIsTaken` |
+| The server starts the router inside, as `Run` of Gin does. | With `WithoutRules` you are **not protected**, and no test notices it. | |
+| The rule itself is wrong, such as `SignedIn` on a page for administrators. | **Not protected.** If the test reads the same rules, no attack notices it. `Spec.Snapshot` is needed there and shows each change, but not what was wrong from the start. Read the list. | `TestWrongSharedRule`, `TestSnapshotRequired` |
+| `User` or `Owns` fails or panics, and the request gets through. | The handler does not run. After an error, the answer is 500. | `TestErrorsRefuse`, `TestPanicRefuses` |
+| The answer tells whether an object of somebody else exists. | It is the same as for an object that does not exist. You are **not protected** if one of the two takes longer. | `TestForeignLikeMissing` |
+| An object gets another owner between the check and the write. | **Not protected.** Name the owner in the query that writes, too. | |
+| A list shows objects of others. | **Not protected.** `guard` looks at the address, and not at the page. `GHX-ACCESS-06` tries it. | |
+| A role lets a request in, and the handler takes for granted that the object exists. | **Not protected.** The handler must look. | `TestAllowedButMissing` |
+| A login before the second factor counts as a complete one. | If `Limited` has a role, `SignedIn` is an error at the start. You are **not protected** if `User` returns such a login without a role. | `TestLimitedRoles` |
+| `WithoutRules` is taken for a check of permissions. | Its documentation and the report of the test say that it is none. You are **not protected** if nobody reads them. | `TestReportWithoutRules` |
+| The login sets a cookie of its own, without `guard.Cookie`. | **Not protected.** `guard` changes no cookie. Only `GHX-COOKIE` shows it, if the test names the login. | `TestDefences` in `examples/chi` |
+| A handler removes or replaces a header. | **Not protected.** `GHX-HEADER` and `GHX-CACHE` try it. | `TestHeaders` |
+| A browser sends neither `Sec-Fetch-Site` nor `Origin`, such as Firefox before version 70. | **Not protected** against requests from other sites. The `SameSite` flag of the cookie is the second layer. | `TestOldBrowser` |
+| Another site opens a WebSocket with the login of the user. | **Not protected.** It begins with a GET, and those pass. Check `Origin` in your application. | `TestWebSocketPasses` |
+| `MaxBodyOn` with a placeholder also fits a more exact route of the router inside. | With `WithoutRules`, that route gets the same limit. No other defence changes. | `TestLimitOnRoutes` |
+| A body that is too large crashes the server, because a handler reads it and writes the answer at the same time. | **Not protected** with Go before 1.26.11, or 1.27 before 1.27.4. Later versions [have the repair](https://pkg.go.dev/vuln/GO-2026-6859). | |
+| A defence is switched off in the real program. | Only `Off` in the code does that, and it needs a reason. The report lists it, and the snapshot shows a change. No environment variable is read. | `TestOffIsShown`, `TestOffInSnapshot`, `TestNoSwitch` |
+| The test does not see the guard, and nothing says so. | **Not protected** with `attack.Loopback`, or if something in front gives the request a new context. Then the report does not list `Off`, and nothing asks for a snapshot. Set `Spec.Snapshot` yourself. | |

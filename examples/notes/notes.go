@@ -1,8 +1,9 @@
-// Package notes is a small application with real cookie sessions. The attacks
-// of gohardenx are tried on it. It keeps everything in memory.
+// Package notes is a small application with a login form and real cookie sessions. guard.WithRules
+// decides who gets in, and gohardenx attacks it. It keeps everything in memory.
 package notes
 
 import (
+	"context"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -15,14 +16,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/synt0x-lab/gohardenx/access"
+	"github.com/synt0x-lab/gohardenx/guard"
 	"github.com/synt0x-lab/gohardenx/route"
 )
 
 const (
-	cookieName   = "session"
-	sessionLife  = time.Hour
-	hashRounds   = 600_000
-	maxBodyBytes = 64 << 10
+	cookieName  = "session"
+	sessionLife = time.Hour
+	hashRounds  = 600_000
+	maxBody     = 64 << 10
 )
 
 type user struct {
@@ -48,8 +51,11 @@ type session struct {
 // App is the application.
 type App struct {
 	mux    route.Mux
-	guards guards
+	rules  access.Rules
 	rounds int
+	// listed says whether a note is in the list of a user. guard does not check what a list shows, so
+	// this is a defence of the application itself. Only a test replaces it.
+	listed func(n *note, userID string) bool
 
 	mu       sync.Mutex
 	users    map[int]*user
@@ -58,72 +64,99 @@ type App struct {
 	lastID   int
 }
 
-// guards are the decisions that keep people out. Tests replace single ones to
-// see whether anything notices; this package itself has no way to do that.
-type guards struct {
-	ownsNote func(*user, *note) bool
-	isAdmin  func(*user) bool
-	// refuse answers somebody who may not see a page or an object.
-	refuse func(http.ResponseWriter, *http.Request)
-	// askLogin answers somebody without a login.
-	askLogin func(http.ResponseWriter, *http.Request)
-	// headers are set on every answer.
-	headers func(http.Header)
-	// sameOrigin refuses requests that write and come from other sites.
-	sameOrigin func(http.Handler) http.Handler
-	// flags protect the session cookie.
-	flags func(*http.Cookie)
-}
+// New returns the application.
+func New() *App { return newApp(hashRounds) }
 
-func defaultGuards() guards {
-	return guards{
-		ownsNote: func(u *user, n *note) bool { return n.owner == u.id },
-		isAdmin:  func(u *user) bool { return u.role == "admin" },
-		refuse:   http.NotFound,
-		askLogin: func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-		},
-		headers: func(h http.Header) {
-			h.Set("X-Content-Type-Options", "nosniff")
-			h.Set("Referrer-Policy", "same-origin")
-			h.Set("Content-Security-Policy", "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
-		},
-		sameOrigin: func(h http.Handler) http.Handler { return http.NewCrossOriginProtection().Handler(h) },
-		flags: func(c *http.Cookie) {
-			c.Secure, c.HttpOnly, c.SameSite = true, true, http.SameSiteLaxMode
-		},
-	}
-}
-
-// New returns the application with every guard in place.
-func New() *App { return newApp(defaultGuards(), hashRounds) }
-
-func newApp(g guards, rounds int) *App {
+func newApp(rounds int) *App {
 	a := &App{
-		guards: g, rounds: rounds,
+		rounds: rounds, listed: belongsTo,
 		users: map[int]*user{}, notes: map[int]*note{}, sessions: map[[sha256.Size]byte]session{},
 	}
 	a.mux.HandleFunc("GET /login", a.showLogin)
 	a.mux.HandleFunc("POST /login", a.login)
-	a.mux.HandleFunc("POST /logout", a.signedIn(a.logout))
-	a.mux.HandleFunc("GET /account", a.signedIn(a.account))
-	a.mux.HandleFunc("POST /password", a.signedIn(a.changePassword))
-	a.mux.HandleFunc("GET /mine", a.signedIn(a.listNotes))
-	a.mux.HandleFunc("GET /notes/{id}", a.signedIn(a.showNote))
-	a.mux.HandleFunc("POST /notes/{id}", a.signedIn(a.editNote))
-	a.mux.HandleFunc("DELETE /notes/{id}", a.signedIn(a.deleteNote))
-	a.mux.HandleFunc("GET /admin/users", a.signedIn(a.listUsers))
-	a.mux.HandleFunc("DELETE /admin/users/{id}", a.signedIn(a.deleteUser))
+	a.mux.HandleFunc("POST /logout", a.logout)
+	a.mux.HandleFunc("GET /account", a.account)
+	a.mux.HandleFunc("POST /password", a.changePassword)
+	a.mux.HandleFunc("GET /mine", a.listNotes)
+	a.mux.HandleFunc("GET /notes/{id}", a.showNote)
+	a.mux.HandleFunc("POST /notes/{id}", a.editNote)
+	a.mux.HandleFunc("DELETE /notes/{id}", a.deleteNote)
+	a.mux.HandleFunc("GET /admin/users", a.listUsers)
+	a.mux.HandleFunc("DELETE /admin/users/{id}", a.deleteUser)
+
+	// The application obeys this list, and the test reads the same one.
+	a.rules = access.Rules{
+		"GET /login":               access.Public,
+		"POST /login":              access.Public,
+		"POST /logout":             access.SignedIn,
+		"GET /account":             access.SignedIn,
+		"POST /password":           access.SignedIn,
+		"GET /mine":                access.SignedIn,
+		"GET /notes/{id}":          access.AnyOf(access.Owner("note"), access.Roles("admin")),
+		"POST /notes/{id}":         access.Owner("note"),
+		"DELETE /notes/{id}":       access.Owner("note"),
+		"GET /admin/users":         access.Roles("admin").On("user"),
+		"DELETE /admin/users/{id}": access.Roles("admin").On("user"),
+	}
 	return a
 }
 
-// Handler returns the whole application.
-func (a *App) Handler() http.Handler {
-	h := a.guards.sameOrigin(http.MaxBytesHandler(&a.mux, maxBodyBytes))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		a.guards.headers(w.Header()) // first, so that errors have them too
-		h.ServeHTTP(w, r)
+// Handler returns the whole application. It can be called once.
+func (a *App) Handler() (http.Handler, error) {
+	return guard.WithRules(&a.mux, guard.Config{
+		Basics: guard.Basics{MaxBody: maxBody, Refuse: refuse},
+		Rules:  a.rules,
+		Roles:  []string{"user", "admin"},
+		User:   a.whoSent,
+		Owns:   guard.Owns{"note": a.ownsNote},
 	})
+}
+
+// refuse sends somebody without a login to the form.
+func refuse(w http.ResponseWriter, r *http.Request, status int) {
+	if status == http.StatusUnauthorized {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	http.Error(w, http.StatusText(status), status)
+}
+
+// whoSent finds the user of a session. The zero User is a visitor.
+func (a *App) whoSent(r *http.Request) (guard.User, error) {
+	c, err := r.Cookie(cookieName)
+	if err != nil {
+		return guard.User{}, nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s, ok := a.sessions[sha256.Sum256([]byte(c.Value))]
+	if !ok || !time.Now().Before(s.expires) {
+		return guard.User{}, nil
+	}
+	u := a.users[s.user]
+	if u == nil {
+		return guard.User{}, nil
+	}
+	return guard.User{ID: strconv.Itoa(u.id), Roles: []string{u.role}}, nil
+}
+
+func (a *App) ownsNote(_ context.Context, u guard.User, id map[string]string) (bool, error) {
+	n := a.findNote(id["id"])
+	return n != nil && belongsTo(n, u.ID), nil
+}
+
+func belongsTo(n *note, userID string) bool { return strconv.Itoa(n.owner) == userID }
+
+// user returns a copy of the user who sent the request, as guard found out. It is empty if somebody
+// has deleted the account since then.
+func (a *App) user(r *http.Request) user {
+	id, _ := strconv.Atoi(guard.UserOf(r).ID)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if u := a.users[id]; u != nil {
+		return *u
+	}
+	return user{}
 }
 
 // Routes lists every route.
@@ -158,43 +191,12 @@ func (a *App) AddNote(owner int, text string) int {
 	return a.lastID
 }
 
-func (a *App) signedIn(next func(http.ResponseWriter, *http.Request, *user)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		u := a.currentUser(r)
-		if u == nil {
-			a.guards.askLogin(w, r)
-			return
-		}
-		next(w, r, u)
-	}
-}
-
-func (a *App) currentUser(r *http.Request) *user {
-	c, err := r.Cookie(cookieName)
-	if err != nil {
-		return nil
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	s, ok := a.sessions[sha256.Sum256([]byte(c.Value))]
-	if !ok || !time.Now().Before(s.expires) {
-		return nil
-	}
-	u := a.users[s.user]
-	if u == nil {
-		return nil
-	}
-	c2 := *u
-	return &c2
-}
-
 var pages = template.Must(template.New("").Parse(`
 {{define "login"}}<!doctype html><title>Sign in</title>
 <form method="post" action="/login"><input name="name"><input name="password" type="password"><button>Sign in</button></form>{{end}}
-{{define "account"}}<!doctype html><title>Account</title><p>{{.}}</p>{{end}}
+{{define "account"}}<!doctype html><title>Account</title><p>Your account: {{.}}</p>{{end}}
 {{define "note"}}<!doctype html><title>Note</title><p>{{.}}</p>{{end}}
-{{define "notes"}}<!doctype html><title>Notes</title><ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{define "notes"}}<!doctype html><title>Notes</title><h1>Your notes</h1><ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
 {{define "users"}}<!doctype html><title>Users</title><ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
 `))
 
@@ -203,10 +205,23 @@ func render(w http.ResponseWriter, page string, data any) {
 	_ = pages.ExecuteTemplate(w, page, data)
 }
 
+// readForm reads the form of a request. PostFormValue would not say that a body is too large, and
+// return an empty text.
+func readForm(w http.ResponseWriter, r *http.Request) bool {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "this is not a form, or it is too large", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
 func (a *App) showLogin(w http.ResponseWriter, _ *http.Request) { render(w, "login", nil) }
 
 func (a *App) login(w http.ResponseWriter, r *http.Request) {
-	name, password := r.PostFormValue("name"), r.PostFormValue("password")
+	if !readForm(w, r) {
+		return
+	}
+	name, password := r.PostForm.Get("name"), r.PostForm.Get("password")
 	a.mu.Lock()
 	var found user
 	for _, u := range a.users {
@@ -225,31 +240,33 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	a.sessions[sha256.Sum256([]byte(token))] = session{user: found.id, expires: time.Now().Add(sessionLife)}
 	a.mu.Unlock()
-	c := &http.Cookie{Name: cookieName, Value: token, Path: "/", MaxAge: int(sessionLife.Seconds())}
-	a.guards.flags(c)
-	http.SetCookie(w, c)
+	http.SetCookie(w, guard.Cookie(cookieName, token, sessionLife))
 	http.Redirect(w, r, "/account", http.StatusSeeOther)
 }
 
-func (a *App) logout(w http.ResponseWriter, r *http.Request, _ *user) {
+func (a *App) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(cookieName); err == nil {
 		a.mu.Lock()
 		delete(a.sessions, sha256.Sum256([]byte(c.Value)))
 		a.mu.Unlock()
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, guard.Cookie(cookieName, "", -1))
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-func (a *App) account(w http.ResponseWriter, _ *http.Request, u *user) { render(w, "account", u.email) }
+func (a *App) account(w http.ResponseWriter, r *http.Request) { render(w, "account", a.user(r).email) }
 
 // changePassword ends every session of the user.
-func (a *App) changePassword(w http.ResponseWriter, r *http.Request, u *user) {
-	if subtle.ConstantTimeCompare(a.hash(r.PostFormValue("current"), u.salt), u.hash) != 1 {
+func (a *App) changePassword(w http.ResponseWriter, r *http.Request) {
+	if !readForm(w, r) {
+		return
+	}
+	u := a.user(r)
+	if subtle.ConstantTimeCompare(a.hash(r.PostForm.Get("current"), u.salt), u.hash) != 1 {
 		http.Error(w, "wrong password", http.StatusUnprocessableEntity)
 		return
 	}
-	next := r.PostFormValue("new")
+	next := r.PostForm.Get("new")
 	if len(next) < 12 {
 		http.Error(w, "the new password is too short", http.StatusUnprocessableEntity)
 		return
@@ -275,9 +292,9 @@ func (a *App) endSessions(userID int) {
 	}
 }
 
-// findNote returns a copy of the note in the path, or nil.
-func (a *App) findNote(r *http.Request) *note {
-	id, err := strconv.Atoi(r.PathValue("id"))
+// findNote returns a copy of the note with the number in the address, or nil.
+func (a *App) findNote(number string) *note {
+	id, err := strconv.Atoi(number)
 	if err != nil {
 		return nil
 	}
@@ -291,24 +308,21 @@ func (a *App) findNote(r *http.Request) *note {
 	return &c
 }
 
-func (a *App) showNote(w http.ResponseWriter, r *http.Request, u *user) {
-	n := a.findNote(r)
+func (a *App) showNote(w http.ResponseWriter, r *http.Request) {
+	n := a.findNote(r.PathValue("id"))
 	if n == nil {
-		http.NotFound(w, r)
-		return
-	}
-	if !a.guards.ownsNote(u, n) && !a.guards.isAdmin(u) {
-		a.guards.refuse(w, r)
+		refuse(w, r, http.StatusNotFound)
 		return
 	}
 	render(w, "note", n.text)
 }
 
-func (a *App) listNotes(w http.ResponseWriter, _ *http.Request, u *user) {
+func (a *App) listNotes(w http.ResponseWriter, r *http.Request) {
+	id := guard.UserOf(r).ID
 	a.mu.Lock()
 	var texts []string
 	for _, n := range a.notes {
-		if a.guards.ownsNote(u, n) {
+		if a.listed(n, id) {
 			texts = append(texts, n.text)
 		}
 	}
@@ -317,17 +331,16 @@ func (a *App) listNotes(w http.ResponseWriter, _ *http.Request, u *user) {
 	render(w, "notes", texts)
 }
 
-func (a *App) editNote(w http.ResponseWriter, r *http.Request, u *user) {
-	n := a.findNote(r)
+func (a *App) editNote(w http.ResponseWriter, r *http.Request) {
+	if !readForm(w, r) {
+		return
+	}
+	n := a.findNote(r.PathValue("id"))
 	if n == nil {
-		http.NotFound(w, r)
+		refuse(w, r, http.StatusNotFound)
 		return
 	}
-	if !a.guards.ownsNote(u, n) {
-		a.guards.refuse(w, r)
-		return
-	}
-	text := r.PostFormValue("text")
+	text := r.PostForm.Get("text")
 	if text == "" {
 		http.Error(w, "text is required", http.StatusUnprocessableEntity)
 		return
@@ -340,14 +353,10 @@ func (a *App) editNote(w http.ResponseWriter, r *http.Request, u *user) {
 	http.Redirect(w, r, fmt.Sprintf("/notes/%d", n.id), http.StatusSeeOther)
 }
 
-func (a *App) deleteNote(w http.ResponseWriter, r *http.Request, u *user) {
-	n := a.findNote(r)
+func (a *App) deleteNote(w http.ResponseWriter, r *http.Request) {
+	n := a.findNote(r.PathValue("id"))
 	if n == nil {
-		http.NotFound(w, r)
-		return
-	}
-	if !a.guards.ownsNote(u, n) {
-		a.guards.refuse(w, r)
+		refuse(w, r, http.StatusNotFound)
 		return
 	}
 	a.mu.Lock()
@@ -356,11 +365,7 @@ func (a *App) deleteNote(w http.ResponseWriter, r *http.Request, u *user) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (a *App) listUsers(w http.ResponseWriter, r *http.Request, u *user) {
-	if !a.guards.isAdmin(u) {
-		a.guards.refuse(w, r)
-		return
-	}
+func (a *App) listUsers(w http.ResponseWriter, _ *http.Request) {
 	a.mu.Lock()
 	names := make([]string, 0, len(a.users))
 	for _, x := range a.users {
@@ -371,16 +376,12 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request, u *user) {
 	render(w, "users", names)
 }
 
-func (a *App) deleteUser(w http.ResponseWriter, r *http.Request, u *user) {
-	if !a.guards.isAdmin(u) {
-		a.guards.refuse(w, r)
-		return
-	}
+func (a *App) deleteUser(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err != nil || a.users[id] == nil {
-		http.NotFound(w, r)
+		refuse(w, r, http.StatusNotFound)
 		return
 	}
 	delete(a.users, id)

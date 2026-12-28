@@ -49,10 +49,14 @@ func (f *Folder) Read(name string) string {
 	return readFile(f.t, filepath.Join(f.dir, name))
 }
 
-// Write writes a file of the copy.
+// Write writes a file of the copy, and its folder if there is none.
 func (f *Folder) Write(name, text string) {
 	f.t.Helper()
-	if err := os.WriteFile(filepath.Join(f.dir, name), []byte(text), 0o600); err != nil {
+	path := filepath.Join(f.dir, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		f.t.Fatal(err)
 	}
 }

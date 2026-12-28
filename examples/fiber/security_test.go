@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/synt0x-lab/gohardenx/attack"
 	"github.com/synt0x-lab/gohardenx/examples/internal/sampletest"
 	"github.com/synt0x-lab/gohardenx/examples/internal/store"
+	"github.com/synt0x-lab/gohardenx/guard"
 )
 
 func TestSecurity(t *testing.T) { attack.Run(t, newSpec(t, "")) }
@@ -88,6 +90,57 @@ func spec(t *testing.T, a *App) attack.Spec {
 				return attack.Params{"id": strconv.Itoa(a.Store.AddUser(marker, "", "user", ""))}, nil
 			}},
 		},
+	}
+}
+
+// guard.WithoutRules around an application that has none of these defences itself.
+//
+// The guard works only with a server of net/http. app.Listen starts another one, where nothing is in
+// front of the application.
+func TestWithoutRules(t *testing.T) {
+	sampletest.Guarded(t, "", func(t *testing.T) (http.Handler, attack.Spec) {
+		g := defaultGuards()
+		g.csrf.Next = func(c fiber.Ctx) bool { return c.Method() != fiber.MethodGet }
+		a := build(g)
+		return adaptor.FiberApp(a.Fiber), spec(t, a)
+	})
+}
+
+// The adaptor adds the headers of the application to those of the guard, so its own policy cannot allow
+// more than that of the guard. Off is the way out.
+func TestBothHeaders(t *testing.T) {
+	headers := func(b guard.Basics) http.Header {
+		h, err := guard.WithoutRules(adaptor.FiberApp(New().Fiber), b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/login", nil))
+		return rec.Header()
+	}
+	const own = "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+	if got := headers(guard.Basics{CSP: "default-src 'self'"})["Content-Security-Policy"]; !slices.Equal(got, []string{"default-src 'self'", own}) {
+		t.Errorf("got %q", got)
+	}
+	off := guard.Basics{Off: []guard.Off{{Defence: "headers", Route: "GET /login", Reason: "the application sets its own"}}}
+	if got := headers(off)["Content-Security-Policy"]; !slices.Equal(got, []string{own}) {
+		t.Errorf("with Off: got %q", got)
+	}
+}
+
+// A body without a length is too large only while the adaptor reads it. The adaptor answers 500 then.
+func TestLargeBody(t *testing.T) {
+	h, err := guard.WithoutRules(adaptor.FiberApp(New().Fiber), guard.Basics{MaxBody: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for length, want := range map[int64]int{5000: http.StatusRequestEntityTooLarge, -1: http.StatusInternalServerError} {
+		r := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(strings.Repeat("a", 5000)))
+		r.ContentLength = length
+		rec := httptest.NewRecorder()
+		if h.ServeHTTP(rec, r); rec.Code != want {
+			t.Errorf("length %d: %d, want %d", length, rec.Code, want)
+		}
 	}
 }
 

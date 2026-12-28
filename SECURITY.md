@@ -13,6 +13,8 @@ Please report these privately:
 - A way to make `attack.WriteStarter`, a snapshot or a baseline replace another file, or write one
   outside the folder of the test.
 - A way to run an attack, or to switch off a defence of an application, outside a test.
+- A way past package `guard`: a request that reaches a handler although the documentation says that it is refused,
+  or a defence that is off without an `Off`.
 - A weakness in the release: the published files, their checksums and signatures, or the
   workflows.
 
@@ -42,9 +44,9 @@ other computers. Please do not change that to attack a system that is not yours.
 ```sh
 sha256sum --check SHA256SUMS
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity="https://github.com/synt0x-lab/gohardenx/.github/workflows/release.yml@refs/tags/v0.4.0" \
+  --certificate-identity="https://github.com/synt0x-lab/gohardenx/.github/workflows/release.yml@refs/tags/v0.5.0" \
   --certificate-oidc-issuer=https://token.actions.githubusercontent.com SHA256SUMS
-gh attestation verify gohardenx-0.4.0-attacks.json --repo synt0x-lab/gohardenx
+gh attestation verify gohardenx-0.5.0-attacks.json --repo synt0x-lab/gohardenx
 ```
 
 The modules themselves are checked by `go`, with the public checksum database.

@@ -51,8 +51,8 @@ func (r *runner) leaveOut(registered map[string]bool, rules map[string]access.Ru
 				wrong("LeftOut names a route that does not exist", "Routes does not list exactly this pattern; remove it, or copy the pattern from there")
 			case seen[name]:
 				wrong("LeftOut names a route twice", "one reason is enough")
-			case ruled(p, registered, rules):
-				wrong("LeftOut names a route that has a rule", "a route is either attacked or left out; remove one of the two")
+			case len(rulesFor(p, registered, rules)) > 0:
+				wrong(leftWithRule, "a route is either attacked or left out; remove one of the two")
 			default:
 				out[name] = true
 				group.Routes = append(group.Routes, name)
@@ -67,19 +67,17 @@ func (r *runner) leaveOut(registered map[string]bool, rules map[string]access.Ru
 	return out
 }
 
-// ruled reports whether a rule is about the route. For a pattern without a method, that is
-// one for any method, unless a route of its own has this method.
-func ruled(p pattern, registered map[string]bool, rules map[string]access.Rule) bool {
-	if _, ok := rules[p.String()]; ok {
-		return true
-	}
-	for key := range rules {
-		q, _ := parsePattern(key)
-		if p.method == "" && q.withMethod("") == p && !registered[key] {
-			return true
+// rulesFor returns the keys of the rules about a route. For a pattern without a method, those are the
+// rules for any method, unless a route of its own has this method.
+func rulesFor(p pattern, registered map[string]bool, rules map[string]access.Rule) []string {
+	var out []string
+	for _, key := range sortedKeys(rules) {
+		q, err := parsePattern(key)
+		if err == nil && (q == p || p.method == "" && q.withMethod("") == p && !registered[q.String()]) {
+			out = append(out, key)
 		}
 	}
-	return false
+	return out
 }
 
 // pages lists the routes that the attacks open besides those that they attack.
