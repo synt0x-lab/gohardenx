@@ -918,7 +918,13 @@ func TestAccountsAlike(t *testing.T) {
 			mathrand.Shuffle(len(list), func(i, j int) { list[i], list[j] = list[j], list[i] })
 			return strings.Join(list, ", ")
 		}),
-		"random length": in(func(string) string { return strings.Repeat("a, ", 1+mathrand.IntN(2)) }),
+		// As if by chance, but given here: each account gets answers of both lengths in any twelve tries.
+		"random length": func(a *formApp) answer {
+			return func(w http.ResponseWriter, _ *http.Request, name string, n int) {
+				long := map[bool]string{true: "011010011001", false: "001101011100"}[name == a.account]
+				_, _ = io.WriteString(w, strings.Repeat("a, ", 1+int(long[n%len(long)]-'0')))
+			}
+		},
 		"cookie value": func(*formApp) answer {
 			return func(w http.ResponseWriter, _ *http.Request, _ string, _ int) {
 				http.SetCookie(w, &http.Cookie{Name: "tried", Value: rand.Text()})
@@ -1079,6 +1085,21 @@ func TestAccountsUndecided(t *testing.T) {
 				sent++
 				yes := sent == 0 || sent == 3 || sent > 5 && sent%4 < 2
 				_, _ = io.WriteString(w, map[bool]string{true: "good day", false: "welcome back"}[yes])
+			}
+		}), signingIn, unproven},
+		"no such account, and tokens that begin alike": {left(func(a *formApp, _ *Spec) { // two for the right password, and two others for a wrong one
+			a.account = "somebody@example.test"
+			sent := -1
+			a.fails = func(w http.ResponseWriter, _ *http.Request, _ string, _ int) {
+				sent++
+				row, n := 0, sent
+				switch sent {
+				case 0, 3:
+					n = sent / 3
+				case 1, 5:
+					row, n = 1, sent/5
+				}
+				_, _ = io.WriteString(w, "no "+tokenAt(row, n))
 			}
 		}), signingIn, unproven},
 		"rate limit for the right password": {left(func(a *formApp, s *Spec) {
@@ -1687,6 +1708,40 @@ func TestDiffersInTurnByChance(t *testing.T) {
 	}
 	if wrong > 5 || unsure > runs/500 {
 		t.Errorf("%d of %d are a difference, and %d unclear", wrong, runs, unsure)
+	}
+}
+
+// Whether the right password got another answer. All lists the answers to every wrong one.
+func TestAnswersApart(t *testing.T) {
+	type answers = func(n int) string
+	same := func(s string) answers { return func(int) string { return s } }
+	glued := func(row int, s string) answers { return func(n int) string { return s + tokenAt(row, n) } }
+	for name, tt := range map[string]struct {
+		good, wrong answers
+		want        bool
+	}{
+		"the same":                  {same("no"), same("no"), false},
+		"another text":              {same("welcome"), same("no"), true},
+		"another length":            {same("welcome back"), same("no"), true},
+		"tokens that begin alike":   {glued(0, ""), glued(1, ""), false},
+		"another text and a token":  {glued(0, "welcome "), glued(1, "no "), true},
+		"another text in the token": {glued(0, "welcome-"), glued(1, "no-"), true},
+		"the same text in it":       {glued(0, "no-"), glued(1, "no-"), false},
+		"both locked afterwards":    {same("welcome"), func(n int) string { return map[bool]string{true: "locked", false: "no"}[n > 5] }, true},
+		"locked with a longer text": {glued(0, "welcome-"), func(n int) string {
+			return map[bool]string{true: "too many tries", false: "no-" + tokenAt(1, n)}[n > 5]
+		}, true},
+	} {
+		var good, wrong [][]string
+		for n := range 2 {
+			good = append(good, piece.FindAllString(tt.good(n), -1))
+		}
+		for n := range 2 * surely {
+			wrong = append(wrong, piece.FindAllString(tt.wrong(n), -1))
+		}
+		if got := answersApart(good, wrong[:2], wrong); got != tt.want {
+			t.Errorf("%s: got %v", name, got)
+		}
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -1308,6 +1309,13 @@ func TestWrongCodes(t *testing.T) {
 			return decoded(a1, b1) && decoded(a2, b2)
 		}}
 	}
+	// Only the last character is left to change if both codes begin with the same names, and nothing else
+	// comes before it, as in "e_8" and "e_5".
+	names := regexp.MustCompile(`^((([a-z]+|[A-Z]+)[0-9]{0,2})?[-_.])+$`)
+	onlyLast := func(code, other string) bool {
+		start := code[:len(code)-1]
+		return names.MatchString(start) && strings.HasPrefix(other, start)
+	}
 	for name, f := range formats {
 		none := map[wrongCode]int{}
 		for range 300 {
@@ -1325,7 +1333,7 @@ func TestWrongCodes(t *testing.T) {
 					if f.same(code, wrong) {
 						t.Errorf("%s: %s is as good as %s (%s)", name, wrong, code, w)
 					}
-					if (w == garbledStart || w == garbledMiddle || w == invalidCode) != (len(wrong) == len(code)) || wrong[len(wrong)-1] != code[len(code)-1] && len(wrong) == len(code) && len(code) > 2 && name != "decimal" {
+					if (w == garbledStart || w == garbledMiddle || w == invalidCode) != (len(wrong) == len(code)) || wrong[len(wrong)-1] != code[len(code)-1] && len(wrong) == len(code) && !onlyLast(code, codes[0]) && name != "decimal" {
 						t.Errorf("%s: %s is not %s of %s", name, wrong, w, code)
 					}
 				}
@@ -1351,6 +1359,7 @@ func TestWrongCodes(t *testing.T) {
 		{"Zq9", nil, garbledStart, []string{"Aq9", "Bq9", "Cq9", "Dq9", "Eq9", "Fq9"}},
 		{"in_xyz", []string{"in_xyz", "in_xab"}, garbledStart, []string{"in_ayz", "in_byz", "in_cyz", "in_dyz", "in_eyz", "in_fyz"}},
 		{"a!bc", nil, invalidCode, []string{"a!*c"}}, {"abcd==", nil, shortCode, []string{"abc"}}, {"abcdef==", nil, halfCode, []string{"abc"}},
+		{"e_8", []string{"e_5", "e_8"}, invalidCode, []string{"e_!"}}, {"e68", []string{"e65", "e68"}, invalidCode, []string{"e!8"}}, {"6_8", []string{"6_5", "6_8"}, invalidCode, []string{"!_8"}},
 		{"in_7", []string{"in_7", "in_8"}, invalidCode, []string{"in_!"}}, {"in_7", []string{"in_7", "in_8"}, garbledStart, nil},
 		{"--", nil, garbledStart, nil}, {"--", nil, invalidCode, []string{"!-"}},
 	} {
