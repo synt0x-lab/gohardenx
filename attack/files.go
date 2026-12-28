@@ -75,19 +75,25 @@ func inCI() bool {
 
 // updateCommand is a line to copy. It runs only this test, in a shell such as bash or fish.
 func updateCommand(kind, test string) string {
+	info, _ := debug.ReadBuildInfo()
+	return updateVar + "=" + kind + " " + testCommand(info, test) + " ."
+}
+
+// testCommand runs only this test, with the build tags of this test binary. The package is missing.
+func testCommand(info *debug.BuildInfo, test string) string {
 	parts := strings.Split(test, "/")
 	for i, p := range parts {
 		parts[i] = "^" + regexp.QuoteMeta(p) + "$"
 	}
 	tags := ""
-	if info, ok := debug.ReadBuildInfo(); ok {
+	if info != nil {
 		for _, s := range info.Settings {
 			if s.Key == "-tags" && s.Value != "" {
 				tags = " -tags " + inShell(s.Value)
 			}
 		}
 	}
-	return updateVar + "=" + kind + " go test" + tags + " -run " + inShell(strings.Join(parts, "/")) + " ."
+	return "go test" + tags + " -run " + inShell(strings.Join(parts, "/"))
 }
 
 func inShell(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

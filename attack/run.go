@@ -12,7 +12,8 @@ import (
 )
 
 // Run attacks the application and fails the test unless every attack ran and
-// none succeeded.
+// none succeeded. In GitHub Actions, the summary page of the run shows a failure too, also one of
+// Prove and ProveRoutes.
 func Run(t testing.TB, spec Spec) {
 	t.Helper()
 	onlyInTests()
@@ -23,6 +24,7 @@ func Run(t testing.TB, spec Spec) {
 		return
 	}
 	t.Errorf("\n%s\nRun again: go test -run '^%s$'", r, t.Name())
+	summarize(t, t.Name(), r, r.brief()...)
 }
 
 func onlyInTests() {

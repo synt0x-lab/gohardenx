@@ -8,6 +8,15 @@ Each adapter has a version of its own. Its changes are listed here too, under it
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
+### Added
+
+- **A test that fails in GitHub Actions also shows on the summary page of the run:** what is BROKEN, INCONCLUSIVE,
+  UNPROVEN or UNGUARDED, on which route, for whom, and how to repeat it. This is so for `Run`, `Prove` and
+  `ProveRoutes`, and there is nothing to set. The log and the results of the tests stay as they were. The README says
+  how to switch it off.
+
 ## [0.3.0] - 2026-12-27
 
 ### Read this before you update from v0.2.0

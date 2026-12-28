@@ -235,6 +235,8 @@ var proofCases = map[string]struct {
 	// Every route is named, also if the text is the same.
 	"unguarded on both": {proving(func(*proofApp, *Trace) {}, false, Proof{Defence: "owner", Routes: []string{readDoc, writeDoc}}), false,
 		[]string{"UNGUARDED  owner:", "on:  " + readDoc + "\n" + writeDoc + "\n"}, []string{"\nGUARDED"}},
+	"red for two reasons": {proving(func(*proofApp, *Trace) {}, true, Proof{Defence: "owner", Routes: []string{readDoc}, Runs: []string{"owns"}}, owner(writeDoc)), false,
+		[]string{"UNPROVEN  owner: no attack reached", "on:  " + readDoc + "\n", "UNGUARDED  owner:", "on:  " + writeDoc + "\n"}, []string{"\nGUARDED"}},
 	"unproven on both": {proving(func(a *proofApp, tr *Trace) {
 		a.mayRead, a.mayWrite, a.early = traced(tr, "owns"), traced(tr, "owns"), ownerOnly
 	}, true, Proof{Defence: "owner", Routes: []string{readDoc, writeDoc}, Runs: []string{"owns"}}), false,
@@ -437,7 +439,10 @@ func TestProofCases(t *testing.T) {
 	for name, tt := range proofCases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			out, err := exec.Command(os.Args[0], "-test.run=^TestProofCase$", "-test.v", "-proof-case="+name).CombinedOutput()
+			file := emptyFile(t)
+			cmd := exec.Command(os.Args[0], "-test.run=^TestProofCase$", "-test.v", "-proof-case="+name) // #nosec G204
+			cmd.Env = onGitHub(file)
+			out, err := cmd.CombinedOutput()
 			var exit *exec.ExitError
 			if err != nil && !errors.As(err, &exit) {
 				t.Fatal(err)
@@ -455,10 +460,40 @@ func TestProofCases(t *testing.T) {
 					t.Errorf("unexpected %q", s)
 				}
 			}
+			checkProofSummary(t, unindented(out), readText(t, file))
 			if t.Failed() {
 				t.Logf("output:\n%s", out)
 			}
 		})
+	}
+}
+
+// checkProofSummary compares the summary of GitHub Actions with the log: it has each result that made
+// the test red, and nothing if there is none.
+func checkProofSummary(t *testing.T, log, summary string) {
+	t.Helper()
+	red := 0
+	for line := range strings.SplitSeq(log, "\n") {
+		if strings.HasPrefix(line, "UNPROVEN  ") || strings.HasPrefix(line, "UNGUARDED  ") {
+			red++
+			line, _, _ = strings.Cut(line, ". Prove that the") // only the log has the lines to copy
+			if !strings.Contains(summary, "\n"+line) {
+				t.Errorf("the summary does not have %q", line)
+			}
+		}
+	}
+	if red == 0 && summary != "" || strings.Contains(summary, "\nGUARDED") {
+		t.Errorf("%d results are red, and the summary is\n%s", red, summary)
+	}
+	if red > 0 {
+		checkHarmless(t, summary)
+		if strings.Contains(summary, "\nBROKEN  ") && !strings.Contains(summary, "UNPROVEN  the complete application is not green") &&
+			!strings.Contains(summary, "\n  The findings below are about the application without this defence.\n\n") {
+			t.Errorf("a finding looks like a hole of the real application:\n%s", summary)
+		}
+		if !strings.Contains(summary, "\nrun again: go test -run '^TestProofCase$' "+thisPackage+"\n") {
+			t.Errorf("the summary is\n%s", summary)
+		}
 	}
 }
 

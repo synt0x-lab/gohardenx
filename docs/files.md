@@ -48,6 +48,8 @@ If it is wanted, the commit shows the same lines, and a reviewer sees them.
 [This is the file](../examples/start/testdata/permissions.json) of the example.
 
 - **Read it line by line the first time.** What is wrong in it stays unnoticed.
+- **With many users, look at the change with `git diff -U25`.** Otherwise, the name of the route can be outside of the
+  lines that Git shows, and the next route is easily taken for it.
 - It has one line for each user on each route. The same application always gives the same file.
 - Routes in `LeftOut`, checks in `SkipChecks` and accepted findings are in it too. A finding that
   you accept shows as `BROKEN: gets in`.

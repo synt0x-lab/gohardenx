@@ -56,7 +56,7 @@ func ProveRoutes(t *testing.T, build func(t *testing.T, off string) Spec, proofs
 		t.Error("gohardenx: " + wrong)
 		return
 	}
-	full := proveComplete(t, build, func(r *report) string {
+	full := proveComplete(t, build, func(r *report) []string {
 		var out []string
 		for _, d := range defences {
 			for _, w := range wanted[d] {
@@ -70,7 +70,7 @@ func ProveRoutes(t *testing.T, build func(t *testing.T, off string) Spec, proofs
 				out = append(out, "a Proof with Unproven names "+route+", which "+r.whyNotAttacked(route))
 			}
 		}
-		return strings.Join(out, "\nUNPROVEN  ")
+		return out
 	})
 	if full == nil {
 		return
@@ -102,6 +102,8 @@ func ProveRoutes(t *testing.T, build func(t *testing.T, off string) Spec, proofs
 	if len(unproven) > 0 {
 		t.Errorf("\nUNPROVEN  %s attacked, but no Proof names %s. Prove that the\nattacks notice a missing defence there, or say why not:\n\n"+
 			"\tattack.Proof{Unproven: \"\", Routes: []string{\n\t\t%s,\n\t}},\n", counted(len(unproven)), them(len(unproven)), strings.Join(quoted(unproven), ",\n\t\t"))
+		summarize(t, wholeTest(t), nil, "UNPROVEN  "+counted(len(unproven))+" attacked, but no Proof names "+them(len(unproven))+
+			"\n\n    "+strings.Join(few(unproven, mostInList), "\n    "))
 	}
 }
 
@@ -227,7 +229,9 @@ func proveLoss(t *testing.T, build func(*testing.T, string) Spec, full *report, 
 		return
 	}
 	if trace == nil && slices.ContainsFunc(wanted, func(w wantedLoss) bool { return len(w.runs) > 0 }) {
-		t.Errorf("\nUNPROVEN  %s: its Proof has Runs, and that needs Spec.Trace", defence)
+		const why = "its Proof has Runs, and that needs Spec.Trace"
+		t.Errorf("\nUNPROVEN  %s: %s", defence, why)
+		summarize(t, wholeTest(t), r, "UNPROVEN  "+shortLine(defence, mostInName)+": "+why)
 		return
 	}
 	var guardedBy, texts []string
@@ -247,13 +251,20 @@ func proveLoss(t *testing.T, build func(*testing.T, string) Spec, full *report, 
 	if len(guardedBy) > 0 {
 		t.Logf("\nGUARDED  %s: without it, these are broken\n  %s", defence, strings.Join(guardedBy, "\n  "))
 	}
+	var problems []string
 	for _, text := range texts {
 		word, rest, _ := strings.Cut(text, "  ")
 		first, more, _ := strings.Cut(rest, "\n")
 		t.Errorf("\n%s  %s: %s\n  on:  %s\n%s", word, defence, first, strings.Join(routes[text], "\n       "), more)
+		problems = append(problems, word+"  "+shortLine(defence, mostInName)+": "+first+
+			"\n  on:  "+strings.Join(few(routes[text], mostInList), "\n       ")+"\n"+more)
 	}
 	if whole {
 		t.Logf("\nWithout %s:\n%s", defence, r)
+		problems = r.briefWithout(problems...)
+	}
+	if len(problems) > 0 {
+		summarize(t, wholeTest(t), r, problems...)
 	}
 }
 
