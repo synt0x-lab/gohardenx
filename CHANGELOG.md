@@ -17,6 +17,11 @@ Each adapter has a version of its own. Its changes are listed here too, under it
   `ProveRoutes`, and there is nothing to set. The log and the results of the tests stay as they were. The README says
   how to switch it off.
 
+### Fixed
+
+- **`GHX-SESSION-03` and `GHX-LOGIN-02` could judge wrongly, by chance, if the page has random text.** They now compare
+  more answers. For `GHX-SESSION-03`, a page is opened up to 24 times before `TakeRole` if `Shows` is not set.
+
 ## [0.3.0] - 2026-12-27
 
 ### Read this before you update from v0.2.0

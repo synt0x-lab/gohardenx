@@ -1134,6 +1134,143 @@ func TestSessionsRolePages(t *testing.T) {
 	}
 }
 
+// tokenAt returns the n-th token of a row. The first two begin with the same letter, which is another one in
+// each row, as chance does it now and then. The later ones begin with any letter.
+func tokenAt(row, n int) string {
+	letter := row
+	if n > 1 {
+		letter += n
+	}
+	return string(rune('a'+letter%26)) + mac(fmt.Sprint("token ", row, " ", n))[:12]
+}
+
+// What changes by chance on a page for a role does not decide. Each answer to the new user is given here,
+// so that the unlikely ones come in every run.
+func TestSessionsRolePageByChance(t *testing.T) {
+	const second = "GET /admin/log"
+	type answers = func(n int) string // the n-th, from 0; "" is a refusal
+	always := func(s string) answers { return func(int) string { return s } }
+	// words gives these texts, and then the same ones again in another order.
+	words := func(first ...string) answers {
+		return func(n int) string {
+			if n < len(first) {
+				return "log " + first[n]
+			}
+			return "log " + first[(n+n/3)%len(first)]
+		}
+	}
+	tokens := func(row int, text string) answers {
+		return func(n int) string { return text + " " + tokenAt(row, n) }
+	}
+	until := func(end int, f answers, then string) answers {
+		return func(n int) string {
+			if n >= end {
+				return then
+			}
+			return f(n)
+		}
+	}
+	const all, least = roleAnswers, surely
+	for name, tt := range map[string]struct {
+		before, after answers
+		want          verdict
+		asked, again  int // before and after TakeRole
+	}{
+		"nothing changes":                     {always("log"), always("log"), broken, all, 2},
+		"two tokens begin alike on each side": {tokens(0, "log"), tokens(3, "log"), broken, all, least},
+		"one of two texts, the same at first": {words("x", "x", "x", "y"), words("x", "y", "y"), broken, all, least},
+		"and another one the same afterwards": {words("x", "x", "x", "y"), words("y", "y", "y", "x"), broken, all, least},
+		"the same one for long afterwards":    {words("x", "y"), until(least+3, always("log x"), "log y"), broken, all, least + 4},
+		"a token and one of two texts": {func(n int) string { return tokens(0, "log")(n) + words("x", "x", "y")(n) },
+			func(n int) string { return tokens(3, "log")(n) + words("y", "y", "x")(n) }, broken, all, least},
+		"a counter": {func(n int) string { return fmt.Sprint("log ", 5+n) }, func(n int) string { return fmt.Sprint("log ", 5+all+n) }, broken, all, least},
+
+		"a friendly page":                        {always("log"), always("sorry"), inconclusive, all, 1},
+		"a friendly page with a token":           {tokens(0, "log"), tokens(3, "sorry"), inconclusive, all, 1},
+		"a friendly page with one of two texts":  {words("x", "y"), words("no", "sorry"), inconclusive, all, all},
+		"other texts, once the same":             {words("x", "y"), words("no", "no", "sorry"), inconclusive, all, all},
+		"a token, and then one of two texts":     {tokens(0, "log"), words("no", "sorry"), inconclusive, all, all},
+		"one of two texts, and then a token":     {words("x", "y"), tokens(3, "log"), inconclusive, all, all},
+		"a text that changed, and then does not": {words("x", "y"), always("log x"), inconclusive, all, all},
+		"a text that changes only afterwards":    {always("log x"), words("x", "y"), inconclusive, all, 2},
+		"a clock that has moved on":              {always("log 12:00"), always("log 12:01"), inconclusive, all, 1},
+		"a clock that moves on both sides": {func(n int) string { return fmt.Sprint("log 12:0", n/20) },
+			func(n int) string { return fmt.Sprint("log 12:0", 2+n/10) }, inconclusive, all, all},
+		"another length each time": {func(n int) string { return "log" + strings.Repeat(" x", n%2) }, always("log"), inconclusive, 2, 1},
+
+		"a refusal":                         {tokens(0, "log"), always(""), held, all, 1},
+		"a refusal after some more answers": {tokens(0, "log"), until(5, tokens(3, "log"), ""), held, all, 6},
+		"and one that the Spec knows":       {tokens(0, "log"), until(5, tokens(3, "log"), "only for administrators"), held, all, 6},
+		"a refusal that the Spec knows":     {tokens(0, "log"), always("only for administrators"), held, all, 1},
+	} {
+		a := newLoginApp(t, false)
+		var asked [2]int
+		a.HandleFunc(second, func(w http.ResponseWriter, r *http.Request) {
+			who, ok := a.signedIn(a.secretOf(r))
+			text := ""
+			switch {
+			case ok && strings.HasPrefix(who.Sub, "ghx"):
+				side := min(a.count("TakeRole"), 1)
+				text = []answers{tt.before, tt.after}[side](asked[side])
+				asked[side]++
+			case ok && who.Role == "admin":
+				text = "log"
+			}
+			if text == "" {
+				w.WriteHeader(http.StatusForbidden)
+			}
+			_, _ = io.WriteString(w, text)
+		})
+		s := a.spec()
+		s.Rules[second] = access.Roles("admin")
+		s.Sessions[0].EndOthers, s.Sessions[0].Disable, s.Sessions[0].Logout = "", nil, ""
+		s.Refusals = func(string) []Page { return []Page{{Body: "only for administrators"}} }
+		r := check(s)
+		if tt.want == held && !r.green() || tt.want != held && (len(r.findings) != 1 || r.findings[0].verdict != tt.want || r.findings[0].route != second) {
+			t.Errorf("%s: want the verdict %v, got\n%s", name, tt.want, r)
+		}
+		if tt.want == inconclusive && !strings.Contains(r.String(), cannotTellRole) {
+			t.Errorf("%s: got\n%s", name, r)
+		}
+		if asked != [2]int{tt.asked, tt.again} {
+			t.Errorf("%s: the page was opened %d times before and after TakeRole, want %d and %d", name, asked, tt.asked, tt.again)
+		}
+		// Not every answer is compared with that to a visitor, which would be another request each time.
+		calls := a.calls[slices.Index(a.calls, "NewUser"):slices.Index(a.calls, "TakeRole")]
+		if n := len(slices.DeleteFunc(slices.Clone(calls), func(s string) bool { return s != account })); n > 10 {
+			t.Errorf("%s: LoginCheck was opened %d times before TakeRole", name, n)
+		}
+
+		// With Shows, two answers before and one after it are enough.
+		if !strings.HasPrefix(tt.after(0), "log") {
+			continue
+		}
+		asked, a.calls = [2]int{}, nil
+		s.Requests[second] = Request{Shows: "log"}
+		if r := check(s); len(r.findings) != 1 || r.findings[0].verdict != broken || asked != [2]int{2, 1} {
+			t.Errorf("%s, with Shows: opened %d times, got\n%s", name, asked, r)
+		}
+	}
+}
+
+// After TakeRole, somebody who still has the role must get in, or the application is broken for everybody. A
+// page that the Spec knows as a refusal is no success.
+func TestSessionsRolePageForNobody(t *testing.T) {
+	const second = "GET /admin/log"
+	a := newLoginApp(t, false)
+	a.HandleFunc(second, func(w http.ResponseWriter, r *http.Request) {
+		if who, ok := a.signedIn(a.secretOf(r)); !ok || who.Role != "admin" || a.count("TakeRole") > 0 {
+			_, _ = io.WriteString(w, "only for administrators")
+			return
+		}
+		_, _ = io.WriteString(w, "log")
+	})
+	s := a.spec()
+	s.Rules[second] = access.Roles("admin")
+	s.Refusals = func(string) []Page { return []Page{{Body: "only for administrators"}} }
+	wantOnly(t, s, inconclusive, "nobody gets in after TakeRole")
+}
+
 // Which rules make a page one for a role. What must not be opened would end a login, or needs an object.
 func TestSessionsRoutesOfRole(t *testing.T) {
 	const list, all, bye = "GET /admin/notes", "GET /everything", "GET /bye"

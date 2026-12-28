@@ -821,7 +821,7 @@ func (r *runner) attackDisable(s Session, like *Actor) {
 type roleRoute struct {
 	plan   plan
 	params Params
-	before []outcome // the answers to somebody who had the role
+	before [][]string // the answers to somebody who had the role, in pieces, if Shows does not tell
 }
 
 // routesOfRole returns the GET routes that need no object and that a rule keeps for this role
@@ -882,8 +882,8 @@ func (s Session) names(p pattern) bool {
 }
 
 // open opens the page, and says whether the answer looks like a success. If Shows is set, that is
-// proof.
-func (r *runner) open(at roleRoute, s session) (outcome, bool, *problem) {
+// proof. With again, it was opened before, and the answer is not compared with that to a visitor.
+func (r *runner) open(at roleRoute, s session, again bool) (outcome, bool, *problem) {
 	q, marker := at.plan.request, newMarker()
 	out := outcome{path: decode(at.plan.pattern.fill(at.params)), params: at.params, query: q.query(at.params, marker), marker: marker}
 	var prob *problem
@@ -899,13 +899,22 @@ func (r *runner) open(at roleRoute, s session) (outcome, bool, *problem) {
 	case q.Shows != "":
 		return out, out.contains(q.Shows), nil
 	}
-	return out, !r.turnsAway(out, s.actor.Name), nil
+	return out, again || !r.turnsAway(out, s.actor.Name), nil
 }
 
-// opens is open for somebody who has the role. Two answers are kept, to compare with.
+// roleAnswers is how many answers from before TakeRole are kept, and the most that are asked for
+// after it. Nobody can get more of the first kind later, so these must already show each text of the page
+// that changes by chance. One of two texts may stay the same on one side only: see likeVisitor.
+const roleAnswers = 2 * surely
+
+// opens is open for somebody who has the role. Without Shows, the answers are kept, to compare with.
 func (r *runner) opens(at *roleRoute, s session) *problem {
-	for range 2 {
-		out, in, prob := r.open(*at, s)
+	shows, times := at.plan.request.Shows != "", roleAnswers
+	if shows {
+		times = 2
+	}
+	for n := range times {
+		out, in, prob := r.open(*at, s, n > 1)
 		if prob != nil {
 			return prob
 		}
@@ -913,7 +922,13 @@ func (r *runner) opens(at *roleRoute, s session) *problem {
 			return &problem{title: "a page for the role did not open before TakeRole", status: out.status,
 				reason: "the new user has the role, but was turned away, or the page lacks the text in Shows; so a refusal afterwards would prove nothing"}
 		}
-		at.before = append(at.before, out)
+		if shows {
+			continue
+		}
+		at.before = append(at.before, rawPieces(out))
+		if _, ok := sameLen(at.before); !ok {
+			break // nothing can be compared with these
+		}
 	}
 	return nil
 }
@@ -923,9 +938,10 @@ const cannotTellRole = "cannot tell whether a role that was taken away still ope
 // stillOpen opens the page after TakeRole. Without Shows, only the same page as before proves that
 // somebody got in.
 func (r *runner) stillOpen(at roleRoute, s session) (bool, int, *problem) {
-	var after []outcome
-	for range 2 {
-		out, in, prob := r.open(at, s)
+	var after [][]string
+	status := 0
+	for n := range roleAnswers {
+		out, in, prob := r.open(at, s, n > 1)
 		if prob == nil && !in && !r.turnsAway(out, s.actor.Name) {
 			prob = &problem{title: cannotTellRole, status: out.status,
 				reason: "the answer is not an error, and lacks the text in Shows; if this page turns somebody away, name it in Spec.Refusals"}
@@ -933,13 +949,50 @@ func (r *runner) stillOpen(at roleRoute, s session) (bool, int, *problem) {
 		if prob != nil || !in || at.plan.request.Shows != "" {
 			return in, out.status, prob
 		}
-		after = append(after, out)
+		if n == 0 {
+			status = out.status
+		}
+		after = append(after, rawPieces(out))
+		if !matches(after[n], at.before) {
+			if n > 1 && r.turnsAway(out, s.actor.Name) { // the role ended in the meantime
+				return false, out.status, nil
+			}
+			break // more answers would not change that
+		}
+		if n > 0 && samePage(at.before, after) {
+			return true, status, nil
+		}
 	}
-	if compareAnswers(at.before, after) != alike {
-		return false, after[0].status, &problem{title: cannotTellRole, status: after[0].status,
-			reason: "the answer is not an error, and differs from the one before; set Request.Shows to a text that only a successful answer has"}
+	return false, status, &problem{title: cannotTellRole, status: status,
+		reason: "the answer is not an error, and differs from the one before; set Request.Shows to a text that only a successful answer has"}
+}
+
+// samePage reports whether two groups of answers come from the same page. Here that is evidence of an attack,
+// and the second group is later than the first. So compare is not enough: to it, two texts that both
+// change are alike, whatever they say.
+func samePage(before, after [][]string) bool {
+	if compare(before, after) != alike {
+		return false
 	}
-	return true, after[0].status, nil
+	for i := range before[0] {
+		if !varies(before, i) {
+			continue
+		}
+		if len(after) < surely {
+			return false
+		}
+		// A token is another one each time. But if there are only a few texts, one of them comes back.
+		x, y := texts(before, i), texts(after, i)
+		if (2*len(x) <= len(before) || 2*len(y) <= len(after)) && !slices.ContainsFunc(x, func(s string) bool { return slices.Contains(y, s) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// texts returns each text that piece i has in the answers, once.
+func texts(group [][]string, i int) []string {
+	return slices.Compact(slices.Sorted(slices.Values(column(group, i))))
 }
 
 // attackTakeRole looks whether an old login still opens pages for a role that was taken away.
@@ -1015,7 +1068,7 @@ func (r *runner) attackTakeRole(s Session, like *Actor) {
 			if prob != nil {
 				return false
 			}
-			_, in, prob := r.open(at, c.session)
+			_, in, prob := r.open(at, c.session, false)
 			return prob == nil && in
 		})
 	}

@@ -2,7 +2,7 @@
   "about": "What the attacks that are new in v0.3 find in gobreakx, compared with expected-0.3.json, and what else was not there before. What gohardenx finds in gobreakx. The same authors wrote both, so this is a regression measurement and no independent evidence.",
   "date": "2026-12-28",
   "gohardenx": "unreleased",
-  "gohardenx_source_sha256": "9665b9fab2ed0b14e50386af96ca6f34a58047a89aae2a921c38e09cab079a4c",
+  "gohardenx_source_sha256": "8ffb6a79579bd9a3e9ee5e791ffc5036441cea297d403df1bef425100427eb0e",
   "gobreakx": "0.1.7",
   "images": {
     "secure": "ghcr.io/synt0x-lab/gobreakx-secure@sha256:db6420b8e006fe023d8a0164da0314546e6238124afc2d84c468a682b0f8e83c",

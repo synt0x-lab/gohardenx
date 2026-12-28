@@ -884,7 +884,8 @@ func rows(x []string) [][]string {
 }
 
 // answersApart reports whether the right password was answered in another way than every wrong one. The
-// first two answers of each came in turn, so that a clock is no difference.
+// first two answers of each came in turn, so that a clock is no difference. Two tokens can begin alike by
+// chance, so what a text begins or ends with is compared with that of every answer in all.
 func answersApart(good, wrong, all [][]string) bool {
 	n, ok := sameLen(good)
 	m, okWrong := sameLen(wrong)
@@ -894,8 +895,13 @@ func answersApart(good, wrong, all [][]string) bool {
 	if n != m {
 		return !slices.ContainsFunc(all, func(g []string) bool { return len(g) == n })
 	}
+	sameLength := slices.DeleteFunc(slices.Clone(all), func(g []string) bool { return len(g) != n })
 	for i := range n {
-		if comparePiece(good, wrong, i) == different && !slices.ContainsFunc(all, func(g []string) bool {
+		others := wrong
+		if varies(good, i) && varies(wrong, i) {
+			others = sameLength
+		}
+		if comparePiece(good, others, i) == different && !slices.ContainsFunc(all, func(g []string) bool {
 			return len(g) == n && slices.ContainsFunc(good, func(x []string) bool { return x[i] == g[i] })
 		}) {
 			return true
