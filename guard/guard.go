@@ -1,13 +1,18 @@
 // Package guard puts defences around an application. The attacks of package attack show whether they do
-// their work. There are two ways in, with the same [Basics]:
+// their work. [Server] has the time limits of the server. There are two ways in for the rest, with the same
+// [Basics]:
 //
 //   - [WithoutRules] has headers, no-store, a check against requests from other sites, and a limit for
 //     bodies. It works with every http.Handler, also with a router of chi, Gin, Echo and others.
 //   - [WithRules] has all of that, and checks for each request whether the rule of the route allows it. It
 //     needs a route.Mux.
 //
-// Serve the handler that they return, and give the same one to the test. A server that starts the router
-// inside, as Run of Gin and Start of Echo do, has none of these defences, and no test notices it.
+// Both refuse foreign host names if Basics.Hosts is set, and let other sites of yours send requests if
+// Basics.TrustedOrigins has them.
+//
+// Serve the handler that they return with Server, and give the same server to the test, with
+// attack.Server. A server that starts the router inside, as Run of Gin and Start of Echo do, has none of
+// these defences, and no test notices it.
 //
 // These are not protected:
 //
@@ -18,14 +23,16 @@
 //   - Old browsers. If a browser sends neither Sec-Fetch-Site nor Origin, a request from another site
 //     looks like one that does not come from a browser, and passes. Firefox before version 70 is
 //     one. The SameSite flag of [Cookie] is the second layer.
-//   - Time. A client that sends or reads slowly keeps a connection busy. Set the time limits of
-//     http.Server, at least ReadHeaderTimeout.
+//   - Many connections. Server ends those that wait too long, but one client can open many. Use a proxy
+//     or a firewall for that. With HTTP/2, Go does not end a connection whose headers are never finished
+//     while another request is open: https://go.dev/issue/83432.
 //
 // The package reads no environment variable, and a defence can only be switched off in the code, with
 // a reason. See [Off].
 package guard
 
 import (
+	"log/slog"
 	"math"
 	"net/http"
 	"time"
@@ -48,9 +55,9 @@ import (
 //
 // Requests from other sites are refused with 403 if they use a method other than GET, HEAD and
 // OPTIONS, so a GET must not change anything. Another subdomain, port or scheme of your own site counts
-// as another site: a page on app.example.com cannot send a form to api.example.com. Only for a browser
-// that does not send Sec-Fetch-Site, another scheme alone makes no difference. If a proxy is in front,
-// it must keep the Host header.
+// as another site: a page on app.example.com cannot send a form to api.example.com, unless
+// Basics.TrustedOrigins has it. Only for a browser that does not send Sec-Fetch-Site, another scheme
+// alone makes no difference. If a proxy is in front, it must keep the Host header.
 //
 // A body that is larger than the limit is refused with 413, before h runs. If the client does not say
 // how long the body is, h runs, and gets an *http.MaxBytesError while it reads. So look at the error of
@@ -100,22 +107,62 @@ type Basics struct {
 	// With WithRules, these are routes from Rules, of every form, and nothing else fits.
 	MaxBodyOn map[string]int64
 
-	// Refuse writes the answer to a request that a defence refuses: 403 or 413, and for WithRules also
-	// 401, 404, 405 or 500. By default that is a short text. It must write the status: without that, the
-	// client gets 200, although your handler did not run. It does not get the reason, which is in
+	// Refuse writes the answer to a request that a defence refuses: 403, 413 or 421, and for WithRules
+	// also 401, 404, 405 or 500. By default that is a short text. It must write the status: without that,
+	// the client gets 200, although your handler did not run. It does not get the reason, which is in
 	// Config.Log. For an address that no route has, http.ServeMux writes the answer.
 	Refuse func(w http.ResponseWriter, r *http.Request, status int)
+
+	// Hosts are the names under which browsers open the application, such as "app.example.com". A
+	// request for any other host gets 421 and does not reach your handler. This stops pages that point
+	// their own name at your server (DNS rebinding), and foreign names in links that you build from
+	// Request.Host. Without Hosts, every host is answered.
+	//
+	// Write names without a scheme and a port, and an IPv6 address in brackets. Upper and lower case, a
+	// port in the request and a dot at the end make no difference. There are no patterns, and localhost
+	// is not in the list by itself. X-Forwarded-Host is not read: a proxy must pass on the host that the
+	// browser asked for, or you must list the name that the proxy sends. The log shows the hosts that were
+	// refused, each once an hour and at most ten an hour: Config.Log, or slog.Default for WithoutRules.
+	//
+	// It is no login: a program that is not a browser can send any host.
+	Hosts []string
+
+	// TrustedOrigins are other sites whose pages may send requests that change something, such as
+	// "https://app.example.com" for an API on another subdomain. Write them as a browser sends them: in
+	// lower case, and without a path or the usual port. There are no patterns.
+	//
+	// Such a page can do everything that the user can do, on every route. If somebody can run a script
+	// there, they can do the same. All other sites stay refused, also other subdomains.
+	//
+	// This is not CORS. The page cannot read the answers, and the browser asks before it sends JSON. If
+	// you need that, your application must answer with CORS headers itself. The cookie of Cookie is only
+	// sent from the same site, such as another subdomain, and not from another domain.
+	TrustedOrigins []string
+
+	// TimeOn gives single routes another time than the server, such as 10 minutes for
+	// "POST /projects/{id}/upload". It is for reading the body and for writing the answer, and starts
+	// when all checks have let the request in. Routes are written as in MaxBodyOn. A route that must
+	// never end, such as one that sends events, needs Off with "time" instead. When the time is over, the
+	// context of the request can end too, so a handler that watches it stops.
+	//
+	// It has no effect if something between the server and guard hides the connection.
+	TimeOn map[string]time.Duration
 
 	// Off switches defences off, each with a reason.
 	Off []Off
 }
 
 // Off switches one defence off, on one route or everywhere. The report of attack.Run lists it, also if
-// the test is green, but only with attack.Handler: over a network, as with attack.Loopback, it does not
-// know about it.
+// the test is green, but only with attack.Handler and attack.Server: over a network, as with
+// attack.Loopback, it does not know about it.
 type Off struct {
-	// Defence is "headers", "cache", "csrf" or "body". "cache" is the header Cache-Control: no-store, and
-	// "headers" are all others.
+	// Defence is "headers", "cache", "host", "csrf", "body" or "time". "cache" is the header Cache-Control:
+	// no-store, and "headers" are all others.
+	//
+	// "host" is the check of Hosts, for example for a health check that asks by an IP address. "time"
+	// lifts the time limits of the server, and needs a Route: a client can then hold the connection for
+	// as long as it wants, but only after all checks have let it in. For both, a Route with GET is also
+	// valid for HEAD. "host" needs a Route too: to answer for every host, leave Hosts out.
 	//
 	// For WithRules, there are two more, only with a Route, for what is not in the address. "owner" leaves
 	// the check of the owner to the handler: guard still checks the login and the roles. "link" leaves the
@@ -165,8 +212,10 @@ func maxAge(life time.Duration) int {
 const (
 	headers = "headers"
 	cache   = "cache"
+	host    = "host"
 	csrf    = "csrf"
 	body    = "body"
+	timing  = "time"
 )
 
 const (
@@ -179,10 +228,12 @@ type handler struct {
 	next    http.Handler   // nil with rules
 	routes  *http.ServeMux // with rules: each handler is a *guarded
 	policy  string
-	hsts    string // empty if it is not sent
+	hsts    string          // empty if it is not sent
+	hosts   map[string]bool // nil if every host is answered
 	sites   *http.CrossOriginProtection
 	maxBody int64
 	limits  *http.ServeMux // other limits, each as a handler of type limit
+	times   *http.ServeMux // the same with a time in place of a size
 	refuse  func(http.ResponseWriter, *http.Request, int)
 
 	offEverywhere map[string]bool
@@ -191,6 +242,9 @@ type handler struct {
 
 	restores bool            // with rules: a route has no headers or no-store
 	asksFor  map[string]bool // with rules: the parts of a rule that some route needs
+
+	log     *slog.Logger // slog.Default if nil
+	strange *strangeHosts
 
 	taken map[string]func() // by a test, see without
 }
@@ -211,9 +265,22 @@ func (g *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if g.uses(cache, off(cache)) {
 		w.Header().Set("Cache-Control", "no-store")
 	}
-	if g.passes(w, r, off(csrf), off(body), g.limit) {
+	if g.answers(w, r, g.offLikeGet(host, r.Method, r.URL.EscapedPath())) && g.passes(w, r, off(csrf), off(body), g.limit) {
+		g.timesFor(r).start(w)
 		g.next.ServeHTTP(w, r)
 	}
+}
+
+// offLikeGet reports whether "host" or "time" is off on a route. For these two, GET stands for HEAD too.
+func (g *handler) offLikeGet(defence, method, address string) bool {
+	return g.offOn[place{defence, method, address}] || method == http.MethodHead && g.offOn[place{defence, http.MethodGet, address}]
+}
+
+func (g *handler) timesFor(r *http.Request) times {
+	if g.offLikeGet(timing, r.Method, r.URL.EscapedPath()) {
+		return times{none: true}
+	}
+	return times{limit: time.Duration(at(g.times, r))}
 }
 
 func (g *handler) setHeaders(h http.Header) {
@@ -260,21 +327,27 @@ func (g *handler) uses(defence string, off bool) bool {
 	return true
 }
 
-// limit is the largest body for a request. As a handler, it only takes a place in a ServeMux.
+// limit is what one route has, such as the largest body. As a handler, it only takes a place in a ServeMux.
 type limit int64
 
 func (limit) ServeHTTP(http.ResponseWriter, *http.Request) {}
 
 func (g *handler) limit(r *http.Request) int64 {
-	if g.limits != nil {
-		// For an address that ServeMux would clean first, this is a redirect, and not a limit.
-		if h, _ := g.limits.Handler(r); h != nil {
-			if most, ok := h.(limit); ok {
-				return int64(most)
-			}
-		}
+	if most := at(g.limits, r); most > 0 {
+		return most
 	}
 	return g.maxBody
+}
+
+// at returns the limit for a request, or 0. mux may be nil.
+func at(mux *http.ServeMux, r *http.Request) int64 {
+	if mux == nil {
+		return 0
+	}
+	// For an address that ServeMux would clean first, this is a redirect, and not a limit.
+	h, _ := mux.Handler(r)
+	one, _ := h.(limit)
+	return int64(one)
 }
 
 func refuse(w http.ResponseWriter, _ *http.Request, status int) {

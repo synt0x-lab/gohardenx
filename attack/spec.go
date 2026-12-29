@@ -38,6 +38,11 @@ type Spec struct {
 	// empty if every actor has their own.
 	LoginCheck string
 	Rules      access.Rules
+	// Hosts are the names under which the application is opened. With them, the attacks also ask for
+	// other hosts, and expect that these are refused. The first one is the host of all other requests,
+	// unless the Target has one. Leave it out if the application answers for every host on purpose, for
+	// example because a proxy checks it.
+	Hosts []string
 	// Requests adds bodies and other details to single routes.
 	Requests map[string]Request
 	// Objects says how to create each kind of object named in the rules.
@@ -49,10 +54,13 @@ type Spec struct {
 	// with a new random token each time if the real one has one.
 	Refusals func(actor string) []Page
 	// SkipChecks leaves out checks of the answers, for example because a proxy in
-	// front of the application adds a header. The key is Headers, Cookies, NoStore or
-	// the name of a header: X-Content-Type-Options, X-Frame-Options (which also stands
-	// for frame-ancestors), Content-Security-Policy or Referrer-Policy. The value is
-	// the reason. The report always lists what was skipped.
+	// front of the application adds a header. The key is Headers, Cookies, NoStore,
+	// SlowClients or the name of a header: X-Content-Type-Options, X-Frame-Options (which
+	// also stands for frame-ancestors), Content-Security-Policy or Referrer-Policy. The value
+	// is the reason. The report always lists what was skipped.
+	//
+	// SlowClients: whether the server ends connections of slow clients. Skip it if a proxy in front of
+	// the server waits for them, or if the server cannot use connections in memory.
 	SkipChecks map[string]string
 	// Exceptions accept single findings for a limited time.
 	Exceptions []Exception
@@ -84,7 +92,7 @@ type Spec struct {
 	// "testdata/baseline.json". The report still counts them, and the test only fails for
 	// others. GOHARDENX_UPDATE=baseline creates it, for a year at most. After that, the same
 	// removes what was fixed, and never adds a finding, except for attacks that are new in a
-	// version of gohardenx. A finding that is not found any more fails the test until then.
+	// version of GoHardenX. A finding that is not found any more fails the test until then.
 	Baseline string
 	// Trace records whether code that took the place of a defence was reached. Only Prove
 	// and ProveRoutes use it. In the complete application, it must stay empty.
@@ -201,7 +209,7 @@ type Request struct {
 	RedirectIn []string
 	// Extra lists fields that this request must not be able to set, such as the role of the
 	// user or the owner of a new object. Each is added to the Body, and Read shows whether it
-	// was stored. gohardenx does not guess such fields, so without Extra this is not tried.
+	// was stored. GoHardenX does not guess such fields, so without Extra this is not tried.
 	Extra []Extra
 	// AccountIn is the field of Body that holds the name of an account, such as an e-mail
 	// address. The answer must then not tell whether the account exists. Body must be a form or a

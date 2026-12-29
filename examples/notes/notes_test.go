@@ -21,7 +21,7 @@ func TestApplication(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := func(method, body string, length int64) *http.Request {
-		r := httptest.NewRequest(method, "/notes/"+id, strings.NewReader(body))
+		r := httptest.NewRequest(method, "http://"+hosts[0]+"/notes/"+id, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.ContentLength = length
 		if err := signIn(r); err != nil {
@@ -106,7 +106,7 @@ func TestForms(t *testing.T) {
 		{"delete the user", "admin", "DELETE", "/admin/users/" + strconv.Itoa(a.ids["anna"]), nil, 204, ""},
 		{"the note of a deleted user", "admin", "GET", note, nil, 404, ""},
 	} {
-		r := httptest.NewRequest(step.method, step.path, strings.NewReader(step.form.Encode()))
+		r := httptest.NewRequest(step.method, "http://"+hosts[0]+step.path, strings.NewReader(step.form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		if step.who != "" {
 			r.AddCookie(as(step.who))

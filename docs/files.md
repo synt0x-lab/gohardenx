@@ -6,7 +6,7 @@ a JSON file next to your test that you commit.
 | Field of `Spec` | The file says | The test fails if |
 |---|---|---|
 | `Snapshot: "testdata/permissions.json"` | what each user can do on each route | anything of that changes |
-| `Baseline: "testdata/baseline.json"` | what gohardenx found already when you began | it finds something else |
+| `Baseline: "testdata/baseline.json"` | what GoHardenX found already when you began | it finds something else |
 
 A normal run only reads them. To write one, run the line that the report shows, for example:
 
@@ -42,7 +42,7 @@ INCONCLUSIVE  GET /notes/{id}: the permissions differ from the snapshot
 	+ rule: role admin
 ```
 
-`own` is missing afterwards because an administrator now gets in with any note, so gohardenx no
+`own` is missing afterwards because an administrator now gets in with any note, so GoHardenX no
 longer tries one of their own.
 
 If it is wanted, the commit shows the same lines, and a reviewer sees them.
@@ -55,8 +55,9 @@ If it is wanted, the commit shows the same lines, and a reviewer sees them.
 - It has one line for each user on each route. The same application always gives the same file.
 - Routes in `LeftOut`, checks in `SkipChecks` and accepted findings are in it too. A finding that
   you accept shows as `BROKEN: gets in`.
-- With package `guard`, it can have two more parts. A file without them stays valid, and does not change.
+- With package `guard`, it can have three more parts. A file without them stays valid, and does not change.
   - `switched_off_in_guard` lists each defence in `Off`, with its reason.
+  - `trusted_origins_in_guard` lists the other sites in `TrustedOrigins`.
   - `rules_not_checked` lists the rule of each route that is in `LeftOut` and has one. No attack checked it.
 - It is about who gets in. Headers, cookies and requests from other sites are not in it, and neither are
   the attacks on logins.
@@ -67,7 +68,7 @@ An old application may have more findings than you can repair today. With a base
 green with these, and fails for each new one. The report still counts them:
 
 ```text
-gohardenx: 0 broken, 0 inconclusive, 26 checks held, 2 accepted by the baseline
+gohardenx: 0 broken, 0 inconclusive, 34 checks held, 2 accepted by the baseline
 ```
 
 - **It can only get shorter.** An update removes what was repaired. It never adds a finding.
@@ -85,8 +86,8 @@ gohardenx: 0 broken, 0 inconclusive, 26 checks held, 2 accepted by the baseline
 
   If the request can later also store `admin`, that is a new finding. If somebody could see an object
   and can now change it, that is one too. If less succeeds than before, the test fails until you update the file.
-- **New attacks can begin to run,** with a new version of gohardenx, or because you set `Sessions`, `AccountIn` or
-  `access.Link`. The test then fails once and asks for an update. That update accepts what these attacks find,
+- **New attacks can begin to run,** with a new version of GoHardenX, or because you set `Hosts`, `Sessions`,
+  `AccountIn` or `access.Link`, or give the test an `attack.Server`. The test then fails once and asks for an update. That update accepts what these attacks find,
   and the date stays. It is also needed if they find nothing, so that they cannot be used to accept
   something later.
 - **It does not accept more from an attack that the file knows already,** also if the attack looks at more than
@@ -108,7 +109,7 @@ accept what it finds there. If existence is no secret, add `RevealsExistence` to
 
 ## Limits
 
-- **If you remove a setting, its attack does not run any more.** Without `Disable`, `TakeRole` or `Extra`, for example,
+- **If you remove a setting, its attack does not run any more.** Without `Hosts`, `Disable`, `TakeRole` or `Extra`, for example,
   the test can stay green, and neither file changes, unless the baseline has a finding of that attack. Only the
   lists in the report show it.
 - For `GHX-LINK-01`, the baseline has the users and the wrong codes, but not which user got in with which code. If

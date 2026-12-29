@@ -1467,7 +1467,7 @@ func TestLoginNotSet(t *testing.T) {
 		q.AccountIn, q.PasswordIn = "", ""
 		s.Requests[route] = q
 	}
-	if r := check(s); !r.green() || !strings.Contains(r.String(), title+"  POST /login\n") || !slices.Equal(sorted(r.notTried...), sorted(afterLogout, afterDisable, afterTakeRole, afterOthers, knownAccount, withoutRightCode, foreignCode)) {
+	if r := check(s); !r.green() || !strings.Contains(r.String(), title+"  POST /login\n") || !slices.Equal(sorted(r.notTried...), sorted(afterLogout, afterDisable, afterTakeRole, afterOthers, knownAccount, withoutRightCode, foreignCode, foreignHostAnswered, slowHeaders, slowBody, slowAnswer, idleClient)) {
 		t.Errorf("want green, and a line:\n%v\n%s", r.notTried, r)
 	}
 	s.Sessions = nil

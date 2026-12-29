@@ -1,8 +1,8 @@
-# gohardenx
+# GoHardenX
 
-gohardenx attacks your Go web application from its own tests.
+GoHardenX attacks your Go web application from its own tests.
 
-You write down who may use which route. gohardenx then signs in as each of your test users,
+You write down who may use which route. GoHardenX then signs in as each of your test users,
 tries what they may not do, and looks whether it worked. It runs with `go test`, needs no
 other program, and its core uses only the standard library.
 
@@ -21,7 +21,7 @@ You need Go 1.26 or later and an `http.Handler`. The complete example is in
 go get github.com/synt0x-lab/gohardenx@latest
 ```
 
-### 1. Let gohardenx write the first test
+### 1. Let GoHardenX write the first test
 
 Put this into a test file next to your application, `once_test.go` for example, and run it once:
 
@@ -33,7 +33,7 @@ It writes `security_test.go`, with a line for each of your routes. The run fails
 that nobody forgets to remove the call. An existing file is never changed.
 
 `newApp().mux.Routes()` belongs to the example. Pass the routes of your own application there,
-because gohardenx has to know every one. With `net/http`, replace `http.ServeMux` by `route.Mux`.
+because GoHardenX has to know every one. With `net/http`, replace `http.ServeMux` by `route.Mux`.
 It works the same and remembers what was registered:
 
 ```go
@@ -54,11 +54,17 @@ go test -run TestSecurity -v .
 ```
 
 It fails at least until every route has a rule, and each time it says what comes next.
-gohardenx does not suggest a rule: only you know who may use a route. [This is the finished
+GoHardenX does not suggest a rule: only you know who may use a route. [This is the finished
 test](examples/start/security_test.go) of the example.
 
 What the parts mean:
 
+- **Target** is the server that your program starts, as in `attack.Server(newServer(h))`. GoHardenX sends its requests to
+  the handler of that server, and also checks that a slow client cannot keep a connection for ever. It opens no port.
+  `attack.Handler(h)` is for a handler without a server.
+- **Hosts** are the names under which browsers open the application. GoHardenX also asks for other names, and expects
+  that these are refused. With them, an attack from another website also notices a check that looks only at the end of a
+  name. Leave `Hosts` out if your application answers for every name on purpose, for example because a proxy checks it.
 - **Actors** are your test users. Take two with the same role, so that one can try to get at
   the objects of the other. `Login` signs in anew each time, so let it create the session
   directly, without the password. `Sees` is a text that only this user gets on `LoginCheck`.
@@ -103,6 +109,8 @@ INCONCLUSIVE. The first run is often not green for another reason:
 | `the login of … is not alive` | `LoginCheck` does not show the text in `Sees`, or `Login` does not work. If it worked before in this run, a request may have ended the account. The report names the last route that wrote. |
 | `cannot tell whether the attack changed the object` | The page in `Read` changes by itself. Choose one that shows only this object, or give its list a fixed order. |
 | `an answer has no X-Content-Type-Options`, `… may be stored`, … | Set the header in the application, for all routes at once. Package [guard](#guard-defences-for-your-application) does that. |
+| `guard refuses the host of the test` | Set `Spec.Hosts` to the names in `Basics.Hosts`. If `Login` sends a request itself, that needs the same host: `httptest.NewRequest("POST", "/login", body)` asks for `example.com`, so write `http://notes.example.com/login`. |
+| `… is never cut off`, `an idle connection is never closed` | The server has no time limit for that. Start it with [`guard.Server`](#the-server), or set the field of `http.Server` that the report names. |
 | `cannot tell success from refusal` | Give the route a text in `Shows` that only a successful answer has. |
 | `1 route has no rule` | Write one. Copy the name of the route from the report. If another test covers the route, put it into `Spec.LeftOut` with the reason. The report always lists it. |
 | `1 route has no rule` together with `the rule has no route` | The rule has another name than the route. Copy the line from the report. With chi, for example, `Get("/")` inside `Route("/notes/{id}")` is `GET /notes/{id}/{$}`. |
@@ -110,7 +118,7 @@ INCONCLUSIVE. The first run is often not green for another reason:
 ## Guard: defences for your application
 
 Your application may have all its defences already. Then you do not need this package. If something is missing,
-`guard` has two ways to add it:
+`guard.Server` adds the time limits, and one of these two all the rest:
 
 | | `guard.WithoutRules` | `guard.WithRules` |
 |---|---|---|
@@ -119,11 +127,39 @@ Your application may have all its defences already. Then you do not need this pa
 | Security headers, and `no-store` | yes | yes |
 | Refuses `POST`, `PUT`, `PATCH` and `DELETE` from other websites | yes | yes |
 | Limits the size of a body | yes, to 1 MiB if you set nothing | yes, the same |
+| Answers only for the names of your application | if you set `Basics.Hosts` | the same |
+| Lets another site of yours send requests | if you set `Basics.TrustedOrigins` | the same |
 | Checks login, role and owner | no, your application does | yes, before the handler runs |
 | `Spec.Snapshot` | if you want it | needed |
 
-With both, serve the handler that you get back, and give the same one to `attack.Handler`. The test can then
+Serve the handler that you get back, and give the test the same one. It can then
 [take each defence out](#would-the-test-notice) and show that an attack notices it.
+
+### The server
+
+The servers of Go wait for ever if nobody sets a time limit. Then each client that stops in the middle of a request keeps a
+connection, and it needs no login for that. `guard.Server` returns an `http.Server` with all four limits:
+
+```go
+// newServer is what the program starts and what the test attacks, so both have the same time limits.
+func newServer(h http.Handler) *http.Server {
+	return guard.Server(":8080", h)
+}
+```
+
+The program calls `newServer(h).ListenAndServe()`, and the test has `attack.Server(newServer(h))` as its `Target`. With a
+framework, this is also the way to start it, in place of `Run` of Gin or `Start` of Echo.
+
+**Look for routes that need longer before you change to it.** They are cut off, until they have an entry in `Basics`:
+
+| Route | Limit | Entry |
+|---|---|---|
+| a download that takes longer | 2 minutes | `TimeOn: map[string]time.Duration{"GET /export": 10 * time.Minute}` |
+| an upload that takes longer | 1 minute | the same, with the route of the upload |
+| a page that never ends, such as one that sends events | 2 minutes | `Off` with `"time"`, the route and a reason |
+
+An entry is only for requests that all checks of `guard` have let in. Everybody else keeps the short limits. WebSockets
+need no entry. You can also change the fields of the server before you start it.
 
 ### WithoutRules
 
@@ -158,10 +194,11 @@ func (a *app) handler() (http.Handler, error) {
 
 func (a *app) config() guard.Config {
 	return guard.Config{
-		Rules: a.rules,
-		Roles: []string{"user", "admin"},
-		User:  a.whoSent,
-		Owns:  guard.Owns{"note": a.ownsNote},
+		Basics: guard.Basics{Hosts: hosts},
+		Rules:  a.rules,
+		Roles:  []string{"user", "admin"},
+		User:   a.whoSent,
+		Owns:   guard.Owns{"note": a.ownsNote},
 	}
 }
 ```
@@ -173,6 +210,9 @@ refused.
 
 - **Read the list of rules, line by line.** `WithRules` does what a rule says, also if the rule is wrong, and then no
   attack fails. The snapshot shows each later change. It does not show what was wrong from the start.
+- **Set `Basics.Hosts` to the names of your application.** Then a page that points its own name at your server (DNS
+  rebinding) gets 421, and no foreign name gets into a link that you build from `Request.Host`. For a health check
+  that asks by IP address, there is `Off` with `"host"`. Add `localhost` if you also open the application there.
 - **Your login must call `guard.Cookie`.** It makes a session cookie with `HttpOnly`, `Secure` and `SameSite`. `guard`
   changes no cookie by itself. Without the call, only an attack shows it, if the test names the login.
 - **A list must show only what the user may see.** `guard` looks at the address, and not at what is on the page. An attack
@@ -197,8 +237,8 @@ Two attacks need a word from you. Without it, the report lists the routes where 
 tried.
 
 - `Extra` names a field that a request must not be able to set, such as a role or an owner.
-  gohardenx sends it and looks whether it was stored.
-- `MaxBody` is the largest body that a route may take. gohardenx sends more and counts how much
+  GoHardenX sends it and looks whether it was stored.
+- `MaxBody` is the largest body that a route may take. GoHardenX sends more and counts how much
   your application reads.
 
 ```go
@@ -213,7 +253,7 @@ tried.
 
 `Read` is the page that shows the field afterwards, and `Shows` is a text that is there only if
 the field was set. Someone else must see that text too, such as a real administrator, so that
-gohardenx knows it is right. For the owner of a new object, use another test user as the `Value`,
+GoHardenX knows it is right. For the owner of a new object, use another test user as the `Value`,
 and a page in `Read` where users see only their own objects. If the object is then on the page of the
 other user, the report says so.
 
@@ -228,7 +268,7 @@ for them is `access.Link`. It names the kind of object, and the value from `New`
 ```
 
 Here, the owner needs no code. `New` of `draft` returns `code` next to `id`. The code can also be in the path
-or in `Header`, but not only in the body. gohardenx tries the page without a code, with codes that are a little
+or in `Header`, but not only in the body. GoHardenX tries the page without a code, with codes that are a little
 wrong or cut off, and with the right code of another draft. Every try gets a fresh draft, so a code may work
 only once. If `Read` itself needs the code, let it be a page that the owner opens without one.
 
@@ -281,6 +321,8 @@ whole sample](examples/start/sessions_test.go) shows for four defences that the 
 | `GHX-SESSION` | Does a login still work after the logout, or after the account is disabled? Does a role still work after it was taken away? Do other logins work after a change that should end them, such as a new password? Only for what you name in `Spec.Sessions`. |
 | `GHX-LINK` | Does a page open without its secret code, with a wrong one, or with that of another object? Only with `access.Link`. |
 | `GHX-LOGIN` | Does the login keep a session ID that somebody else may know? Does the answer tell whether an account exists? Only with `Session.SignIn` and `Request.AccountIn`. |
+| `GHX-HOST` | Does a page for a user open under a name that is not yours? Only with `Spec.Hosts`. |
+| `GHX-SLOW` | Does the server wait for ever for a client that sends slowly, does not read the answer, or does nothing? Only with `attack.Server`. |
 | `GHX-RULE` | Is there a route that nobody wrote a rule for? |
 
 [attacks.json](attack/attacks.json) lists every attack: what it proves, what it does not
@@ -289,9 +331,9 @@ prove, and its CWE, OWASP Top 10 and ASVS numbers.
 ## What it does not attack
 
 - SQL injection, cross-site scripting, server-side requests, path traversal, uploads.
-- Passwords, rate limits, race conditions, encryption, dependencies.
-- The rest of the login. gohardenx asks only the two questions at `GHX-LOGIN`.
-- Mistakes in your rules. If a rule lets everybody in, that is what gohardenx expects.
+- Passwords, rate limits, many connections at once, race conditions, encryption, dependencies.
+- The rest of the login. GoHardenX asks only the two questions at `GHX-LOGIN`.
+- Mistakes in your rules. If a rule lets everybody in, that is what GoHardenX expects.
 - Routes that are missing from the list you give it. Only with `guard.WithRules`, the test fails if one is missing.
 
 Use other tools and reviews for these.
@@ -302,7 +344,7 @@ Use other tools and reviews for these.
 |---|---|
 | held | The attack was tried and did not succeed. |
 | **BROKEN** | The attack succeeded, and there is evidence: a changed object, or a text that only a successful answer shows. |
-| **INCONCLUSIVE** | gohardenx cannot tell. For example, the login did not work, or an allowed user was turned away too. |
+| **INCONCLUSIVE** | GoHardenX cannot tell. For example, the login did not work, or an allowed user was turned away too. |
 
 Only `held` is green. BROKEN and INCONCLUSIVE both fail the test. The report also lists what
 was not checked, so read it once even when it is green.
@@ -332,7 +374,7 @@ This is the whole test of the example:
 
 ```go
 func TestDefences(t *testing.T) {
-	attack.Prove(t, without, "headers", "cache", "csrf", "body", "sign-in", "roles", "owner")
+	attack.Prove(t, without, "headers", "cache", "host", "csrf", "body", "sign-in", "roles", "owner")
 }
 
 // without builds the application, and takes the defence out that off names.
@@ -353,6 +395,9 @@ GUARDED  owner: without it, these are broken
   GHX-ACCESS-04  GET /notes/{id}: somebody gets at an object of another user
   GHX-ACCESS-04  POST /notes/{id}: somebody gets at an object of another user
 ```
+
+The time limits belong to the server and not to the handler. To take them out, give `attack.Server` an
+`http.Server` that has none, as `TestTimeLimits` in the [same file](examples/start/defences_test.go) does.
 
 `Prove` is content if one route shows the loss, and lists the routes that showed none.
 `attack.ProveRoutes` asks for every route that is attacked. If a route needs no proof, say why in `Unproven`. `without`
@@ -429,7 +474,8 @@ An adapter returns an error for a route that it cannot translate. Do not ignore 
 known limits**.
 
 An application that already runs on your own computer can be attacked with
-`attack.Loopback("http://127.0.0.1:8080")`. Other computers are refused.
+`attack.Loopback("http://127.0.0.1:8080")`. Other computers are refused. Over a network, GoHardenX does not see package
+`guard`, so it does not know what is switched off there, and it tries no slow clients.
 
 ## Two real applications
 
@@ -450,8 +496,8 @@ Both take a defence out only in test code. Parts of each test are in other files
 such as the queries that Pentmax changes. Both attack only a part of the routes, and `Spec.LeftOut`
 gives the reason for each of the others.
 
-**The same authors wrote gohardenx and both applications.** So these tests show what a finished test
-can look like. They do not show how much gohardenx finds, or that the applications are secure.
+**The same authors wrote GoHardenX and both applications.** So these tests show what a finished test
+can look like. They do not show how much GoHardenX finds, or that the applications are secure.
 
 ## Accept a finding for some time
 
@@ -490,44 +536,46 @@ GOHARDENX_UPDATE=snapshot go test -run '^TestSecurity$' .
 
 ## Measured
 
-We ran gohardenx against [gobreakx](https://github.com/synt0x-lab/gobreakx-vulnerable-go-web-app)
+We ran GoHardenX against [GoBreakX](https://github.com/synt0x-lab/gobreakx-vulnerable-go-web-app)
 0.1.7, an application that is insecure on purpose, and its secure twin.
 
-- gohardenx finds **5 of the 5** cases that it was made for.
+- GoHardenX finds **5 of the 5** cases that it was made for.
 - One of the attacks that are new in v0.2 finds one more case, an API that every website may read.
 - One case was only found because we named the field in the test. **We do not count it.**
 - The attacks that are new in v0.3 find three more cases: a login that tells which accounts exist, a login that
   keeps a known session ID, and a draft that opens with a broken code.
   **We knew these three when we designed the attacks,** and our test names the form and the page.
 - The other 43 cases are out of scope (30) or traps (13). A trap is safe code that looks insecure.
-  gohardenx does not test what these 13 are about yet, so they say nothing about false alarms.
+  GoHardenX does not test what these 13 are about yet, so they say nothing about false alarms.
   The secure twin does: see the next line.
-- In the secure twin, nothing was broken. There is one route that gohardenx cannot judge.
+- In the secure twin, nothing was broken. There is one route that GoHardenX cannot judge.
 
-**The same authors wrote both programs, knew the cases, and used them to develop gohardenx.** So this shows
-whether gohardenx gets worse from one version to the next. It does not show what it finds in your application.
+**The same authors wrote both programs, knew the cases, and used them to develop GoHardenX.** So this shows
+whether GoHardenX gets worse from one version to the next. It does not show what it finds in your application.
 [The full result](measure/gobreakx/README.md) also says what cannot be measured there, and why.
 
 ## Limits
 
 - It is as good as your list of routes and your rules.
 - An attack sends one request after another. It does not look for races.
+- The slow clients ask only for the page in `LoginCheck`, without a login and over HTTP/1.1. The report shows the limits of
+  the server, but not whether they are short enough for you.
 - It does not check whether stored data turns into other data later. The
   [Fiber page](docs/frameworks.md#fiber-in-memory-or-over-the-network) shows where that can happen, and what prevents it.
 - Text that is chosen by chance, or that changes every millisecond, can make a result INCONCLUSIVE.
   An example is a page that shows the exact time with fractions of a second. This can happen more often on
   Windows.
 - It creates and changes objects, and it signs users out. **Use a test database, never the
-  real one.** gohardenx cannot tell which one your handler uses.
+  real one.** GoHardenX cannot tell which one your handler uses.
 - Until version 1.0, the API can change between versions. [CHANGELOG.md](CHANGELOG.md) says how.
 
-The [threat model](docs/threat-model.md) says what gohardenx protects against when it runs
+The [threat model](docs/threat-model.md) says what GoHardenX protects against when it runs
 itself.
 
 ## Help
 
 - A false alarm, a missed attack or a new framework: [open an issue](https://github.com/synt0x-lab/gohardenx/issues/new/choose).
-- A security problem in gohardenx: [SECURITY.md](SECURITY.md).
+- A security problem in GoHardenX: [SECURITY.md](SECURITY.md).
 - Your own attack or adapter: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Licence: [Apache 2.0](LICENSE).

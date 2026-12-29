@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/synt0x-lab/gohardenx/access"
 	"github.com/synt0x-lab/gohardenx/internal/seam"
@@ -32,6 +34,7 @@ import (
 //     access.Nobody. RevealsExistence in a rule changes nothing here.
 //   - 405: the route serves every method, and no rule is about this one. GET also stands for HEAD.
 //   - 413: the body is too large.
+//   - 421: Basics.Hosts does not have the host of the request.
 //   - 500: User or Owns returned an error, or User returned a role that is not in Config, or roles
 //     without an ID.
 //
@@ -69,15 +72,25 @@ func WithRules(mux *route.Mux, c Config) (http.Handler, error) {
 	add := func(format string, args ...any) { wrong = append(wrong, fmt.Sprintf(format, args...)) }
 	t := newTable(routes, c.Rules, add)
 	g, more := c.Basics.build(t)
+	g.log = c.Log
 	g.about.Rules, g.asksFor = map[string]access.Rule{}, map[string]bool{}
 	for _, one := range t.sorted() {
 		off := func(defence string) bool { return g.offOn[place{defence, one.pattern.method, one.pattern.address}] }
 		one.compile(c, off("owner"), off("link"), add)
 		one.offHeaders, one.offCache, one.offCSRF, one.offBody = off(headers), off(cache), off(csrf), off(body)
+		one.offHost = g.offLikeGet(host, one.pattern.method, one.pattern.address)
+		one.times = times{none: g.offLikeGet(timing, one.pattern.method, one.pattern.address), limit: time.Duration(one.time)}
+		if get := t.gate(http.MethodGet, one.pattern.address); one.time == 0 && one.pattern.method == http.MethodHead && get != nil {
+			one.times.limit = time.Duration(get.time) // for a route with a rule of its own for HEAD
+		}
 		if one.most == 0 {
 			one.most = g.maxBody
 		}
 		g.restores = g.restores || one.offHeaders || one.offCache
+		// ServeMux compares the host letter by letter, and an IPv6 address has no brackets there.
+		if name, _, _ := strings.Cut(one.pattern.address, "/"); name != "" && g.hosts != nil && !one.offHost && !g.hosts[name] && !g.hosts["["+name+"]"] {
+			add("%s: Hosts does not have the host of this route, so nobody could open it", one.pattern)
+		}
 		one.asksFor(g.asksFor)
 		g.about.Rules[one.pattern.String()] = clone(one.rule)
 	}
@@ -121,7 +134,8 @@ type Config struct {
 	// must name the roles, and access.SignedIn is an error.
 	Roles, Limited []string
 
-	// Log gets the errors of User and Owns, with the route. It is slog.Default if nil.
+	// Log gets the errors of User and Owns, with the route, and the hosts that Basics.Hosts refuses. It
+	// is slog.Default if nil.
 	Log *slog.Logger
 }
 
@@ -195,8 +209,10 @@ type gate struct {
 	owners   [][]string // one list of roles for each Owner; nil is every role
 	kinds    []kind     // empty if the handler checks the owner
 
-	offHeaders, offCache, offCSRF, offBody bool
-	most                                   int64
+	offHeaders, offCache, offHost, offCSRF, offBody bool
+	most                                            int64
+	time                                            int64 // 0 if TimeOn has none
+	times                                           times
 }
 
 // kind is one object in the address.
@@ -249,6 +265,9 @@ func (e *guarded) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		one = e.gates[http.MethodGet]
 	}
 	if one == nil {
+		if !g.answers(w, r, false) {
+			return
+		}
 		w.Header().Set("Allow", e.allow)
 		g.refuse(w, r, http.StatusMethodNotAllowed)
 		return
@@ -260,7 +279,7 @@ func (e *guarded) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !g.uses(cache, one.offCache) {
 		restore(w.Header(), c.before, one.offCache, cacheHeader)
 	}
-	if !g.passes(w, r, one.offCSRF, one.offBody, func(*http.Request) int64 { return one.most }) {
+	if !g.answers(w, r, one.offHost) || !g.passes(w, r, one.offCSRF, one.offBody, func(*http.Request) int64 { return one.most }) {
 		return
 	}
 	u, status, err := e.asked.decide(one, r, g.taken)
@@ -275,6 +294,7 @@ func (e *guarded) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.refuse(w, r, status)
 		return
 	}
+	one.times.start(w)
 	if !one.anyone || r.Context().Value(userKey{}) != nil { // around this one may be another WithRules
 		asUser := r.WithContext(context.WithValue(r.Context(), userKey{}, u))
 		e.next.ServeHTTP(w, asUser)

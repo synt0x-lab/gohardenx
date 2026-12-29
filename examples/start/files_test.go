@@ -24,7 +24,7 @@ func TestWiderRule(t *testing.T) {
 }
 
 // docs/files.md shows real output. The line about the baseline is in TestFilesStepByStep.
-const acceptedLine = "gohardenx: 0 broken, 0 inconclusive, 26 checks held, 2 accepted by the baseline"
+const acceptedLine = "gohardenx: 0 broken, 0 inconclusive, 34 checks held, 2 accepted by the baseline"
 
 func TestFilesPage(t *testing.T) {
 	out, _ := exec.Command(os.Args[0], "-test.run=^TestWiderRule$", "-test.v", "-fixture").CombinedOutput() // #nosec G204

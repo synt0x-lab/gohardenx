@@ -20,7 +20,7 @@ func TestApplication(t *testing.T) {
 		t.Errorf("the session cookie is not protected: HttpOnly %v, Secure %v, SameSite %v", cookie.HttpOnly, cookie.Secure, cookie.SameSite)
 	}
 	send := func(method, body string, length int64) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(method, "/notes/1", strings.NewReader(body))
+		r := httptest.NewRequest(method, "http://"+hosts[0]+"/notes/1", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.ContentLength = length
 		r.AddCookie(cookie)

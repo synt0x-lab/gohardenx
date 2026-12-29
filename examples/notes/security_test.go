@@ -18,7 +18,13 @@ const password = "correct-horse-battery"
 
 func TestSecurity(t *testing.T) {
 	a := newTestApp()
-	s := a.spec(a.handler(t))
+	server, err := a.Server(":8080") // the same that a program starts
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.served = server.Handler
+	s := a.spec(a.served)
+	s.Target = attack.Server(server)
 	// What each user can do. If somebody changes a rule, the application and this test follow it
 	// together, and only this file shows the change.
 	s.Snapshot = "testdata/permissions.json"
@@ -26,13 +32,15 @@ func TestSecurity(t *testing.T) {
 }
 
 // TestSecurityOverHTTPS attacks a server that runs on this computer. The rules are the same as in
-// TestSecurity, which has the snapshot of them.
+// TestSecurity, which has the snapshot of them and asks for foreign hosts: over a network, the attacks do not
+// know that guard answers GET /healthz for every host on purpose.
 func TestSecurityOverHTTPS(t *testing.T) {
 	a := newTestApp()
 	server := httptest.NewTLSServer(a.handler(t))
 	defer server.Close()
 	s := a.spec(server.Config.Handler)
-	s.Target = attack.Loopback(server.URL).WithHost("notes.example.test").WithCertificate(server.Certificate())
+	s.Target = attack.Loopback(server.URL).WithHost(hosts[0]).WithCertificate(server.Certificate())
+	s.Hosts = nil
 	attack.Run(t, s)
 }
 
@@ -41,11 +49,12 @@ func TestDefences(t *testing.T) {
 	one := func(defence string, routes ...string) attack.Proof {
 		return attack.Proof{Defence: defence, Routes: routes, Runs: []string{defence}}
 	}
-	pages := []string{"GET /login", "GET /account", "GET /mine", "GET /notes/{id}", "GET /admin/users"}
+	pages := []string{"GET /login", "GET /healthz", "GET /account", "GET /mine", "GET /notes/{id}", "GET /admin/users"}
 	attack.ProveRoutes(t, without,
 		// What guard does.
 		one("headers", pages...),
-		one("cache", pages[1:]...),
+		one("cache", pages[2:]...),
+		one("host", pages[2:]...),
 		one("csrf", "POST /notes/{id}"),
 		one("body", "POST /login", "POST /password", "POST /notes/{id}"),
 		one("sign-in", "GET /account", "GET /mine"),
@@ -123,6 +132,7 @@ func (a *testApp) handler(t *testing.T) http.Handler {
 func (a *testApp) spec(h http.Handler) attack.Spec {
 	return attack.Spec{
 		Target:     attack.Handler(h),
+		Hosts:      hosts,
 		Routes:     a.Routes(),
 		LoginCheck: "GET /account",
 		Actors: []attack.Actor{
@@ -132,6 +142,7 @@ func (a *testApp) spec(h http.Handler) attack.Spec {
 		},
 		Rules: a.rules,
 		Requests: map[string]attack.Request{
+			"GET /healthz": {Shows: "ok"},
 			"GET /login":   {Shows: "Sign in"},
 			"POST /login":  {Body: attack.Form(url.Values{"name": {"anna"}, "password": {password}}), MaxBody: maxBody},
 			"GET /account": {Shows: "Your account"},
@@ -149,11 +160,11 @@ func (a *testApp) spec(h http.Handler) attack.Spec {
 
 // loginAs signs in through the real form on every call. That is cheap only because
 // the test hashes passwords in one round. With a real hash, create the session
-// directly instead.
+// directly instead. The request needs a host that the application answers for.
 func (a *testApp) loginAs(name string) func() (attack.Auth, error) {
 	return func() (attack.Auth, error) {
 		form := url.Values{"name": {name}, "password": {password}}
-		req := httptest.NewRequest("POST", "/login", strings.NewReader(form.Encode()))
+		req := httptest.NewRequest("POST", "http://"+hosts[0]+"/login", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		rec := httptest.NewRecorder()
 		a.served.ServeHTTP(rec, req)

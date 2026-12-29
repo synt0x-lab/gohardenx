@@ -1,5 +1,5 @@
 // Package notes is a small application with a login form and real cookie sessions. guard.WithRules
-// decides who gets in, and gohardenx attacks it. It keeps everything in memory.
+// decides who gets in, and GoHardenX attacks it. It keeps everything in memory.
 package notes
 
 import (
@@ -10,6 +10,7 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -72,6 +73,7 @@ func newApp(rounds int) *App {
 		rounds: rounds, listed: belongsTo,
 		users: map[int]*user{}, notes: map[int]*note{}, sessions: map[[sha256.Size]byte]session{},
 	}
+	a.mux.HandleFunc("GET /healthz", a.healthy)
 	a.mux.HandleFunc("GET /login", a.showLogin)
 	a.mux.HandleFunc("POST /login", a.login)
 	a.mux.HandleFunc("POST /logout", a.logout)
@@ -86,6 +88,7 @@ func newApp(rounds int) *App {
 
 	// The application obeys this list, and the test reads the same one.
 	a.rules = access.Rules{
+		"GET /healthz":             access.Public,
 		"GET /login":               access.Public,
 		"POST /login":              access.Public,
 		"POST /logout":             access.SignedIn,
@@ -101,16 +104,34 @@ func newApp(rounds int) *App {
 	return a
 }
 
-// Handler returns the whole application. It can be called once.
+// hosts are the names under which browsers open the application.
+var hosts = []string{"notes.example.com", "localhost"}
+
+// Server returns what a program starts, with the whole application. Call it or Handler, and only once.
+func (a *App) Server(addr string) (*http.Server, error) {
+	h, err := a.Handler()
+	if err != nil {
+		return nil, err
+	}
+	return guard.Server(addr, h), nil
+}
+
+// Handler returns the whole application without a server.
 func (a *App) Handler() (http.Handler, error) {
 	return guard.WithRules(&a.mux, guard.Config{
-		Basics: guard.Basics{MaxBody: maxBody, Refuse: refuse},
-		Rules:  a.rules,
-		Roles:  []string{"user", "admin"},
-		User:   a.whoSent,
-		Owns:   guard.Owns{"note": a.ownsNote},
+		Basics: guard.Basics{
+			MaxBody: maxBody, Refuse: refuse, Hosts: hosts,
+			Off: []guard.Off{{Defence: "host", Route: "GET /healthz", Reason: "the load balancer asks by IP address"}},
+		},
+		Rules: a.rules,
+		Roles: []string{"user", "admin"},
+		User:  a.whoSent,
+		Owns:  guard.Owns{"note": a.ownsNote},
 	})
 }
+
+// healthy tells a load balancer that the application runs. It says nothing else, because everybody may ask.
+func (a *App) healthy(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") }
 
 // refuse sends somebody without a login to the form.
 func refuse(w http.ResponseWriter, r *http.Request, status int) {

@@ -144,7 +144,7 @@ func (t *table) sorted() []*gate {
 	return slices.SortedFunc(maps.Values(t.gates), func(a, b *gate) int { return cmp.Compare(a.pattern.String(), b.pattern.String()) })
 }
 
-// place finds the route of an entry in Off or MaxBodyOn.
+// place finds the route of an entry in Off, MaxBodyOn or TimeOn.
 func (t *table) place(route string) (method, address, why string) {
 	p := parsePattern(route)
 	switch {
@@ -164,21 +164,22 @@ func (t *table) gate(method, address string) *gate {
 	return t.gates[pattern{method, address}]
 }
 
-func (t *table) limits(on map[string]int64, add func(string, ...any)) {
+// limits reads a field with a limit for each route into its place in the gate.
+func (t *table) limits(field, what string, on map[string]int64, place func(*gate) *int64, add func(string, ...any)) {
 	for _, route := range slices.Sorted(maps.Keys(on)) {
 		if on[route] <= 0 {
-			add("MaxBodyOn %q: the limit must be more than 0", route)
+			add("%s %q: the %s must be more than 0", field, route, what)
 		}
 		m, address, why := t.place(route)
 		if why != "" {
-			add("MaxBodyOn %q: %s", route, why)
+			add("%s %q: %s", field, route, why)
 			continue
 		}
-		g := t.gates[pattern{m, address}]
-		if g.most != 0 {
-			add("MaxBodyOn %q: it is there twice", route)
+		at := place(t.gates[pattern{m, address}])
+		if *at != 0 {
+			add("%s %q: it is there twice", field, route)
 		}
-		g.most = on[route]
+		*at = on[route]
 	}
 }
 

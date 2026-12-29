@@ -77,6 +77,12 @@ type report struct {
 	bodyTooLarge    []string
 	bodySlow        []string
 	bodyEarly       []string
+	hostUnproven    []string
+	hostInPattern   []string
+	hostOff         []string
+	hostUntried     []string
+	slowOn          string   // the route of the slow clients
+	slowLimits      []string // of the server
 	getUnchecked    []string // GET without an object to look at
 	countsViews     []string
 	countsNothing   []string
@@ -114,7 +120,7 @@ type report struct {
 
 	attacked  []string       // routes
 	bySession []string       // those of them that Sessions or AccountIn names
-	notTried  []string       // attacks that need an entry in Sessions or Requests, or a Link
+	notTried  []string       // attacks that need an entry in Sessions, Requests or Hosts, a Link, or a Server
 	heldOn    map[string]int // by route
 	slowBody  bool           // a very large body took too long
 	routes    int            // registered ones
@@ -319,6 +325,8 @@ func (r *report) String() string {
 			fmt.Fprintf(&b, "\n%s:\n  %s\n", title, strings.Join(routes, "\n  "))
 		}
 	}
+	list("Trusted origins in guard", r.trusted())
+	list("Other time limits in guard than those of the server", r.otherTimes())
 	list("guard serves these, as it names them. It sees other addresses than the attacks used, so\nnothing shows whether Routes has them all. Compare the two lists yourself", r.otherNames)
 	list("Held by a 4xx alone, no proof text to look for (see Request.Shows)", r.statusOnly)
 	list("Refused, but not checked whether the write took effect all the same.\nNot even an allowed write shows a change through Object.Read", r.unchecked)
@@ -333,6 +341,17 @@ func (r *report) String() string {
 	list("Another origin may read these with the login of a user (CORS), but no personal\ndata was recognized. Allow only origins that you know", r.corsOpen)
 	list("CORS was not checked here, because OPTIONS may reach a route that is left out or\nhas no rule. Give that route a rule", r.corsNotAsked)
 	list("CORS was not checked for reading, because a browser does not send the login by\nitself. This is about the logins of", r.corsNotAmbient)
+	if slices.Contains(r.notTried, foreignHostAnswered) {
+		b.WriteString("\nNot tried whether the application answers for a foreign host. Set Spec.Hosts to its names.\n")
+	}
+	list("Time limits of the server, as a visitor to "+r.slowOn+" met them", r.slowLimits)
+	if slices.Contains(r.notTried, slowHeaders) && !slices.ContainsFunc(r.skipped, func(s string) bool { return strings.HasPrefix(s, SlowClients+": ") }) {
+		b.WriteString("\nNot tried with slow clients. Give attack.Server the http.Server that your program starts.\n")
+	}
+	list("Not tried with a foreign host, because the ordinary answer shows neither the text in\nSees nor a marker. Set Request.Shows", r.hostUnproven)
+	list("Not tried with a foreign host, because the pattern names the host", r.hostInPattern)
+	list("Not tried with a foreign host, because the check is switched off here in guard", r.hostOff)
+	list("Not tried with a foreign host, because it may reach a route that is left out or has no\nrule. Give that route a rule", r.hostUntried)
 	list("These redirect, and none of the usual parameters changed where to. If another\none does, name it in Request.RedirectIn", r.redirectUnknown)
 	list("RedirectIn had no effect: the answer did not lead to a page of the application.\nCheck the names. They are tried in the query, in a form and at the top of a\nJSON object, not inside another field, and only the Location header counts", r.redirectNamed)
 	list("These answered with an error when the usual parameters were added that say where\nto go. So none was tried. If one does, name it in Request.RedirectIn", r.redirectRefused)
@@ -392,7 +411,9 @@ func (r *report) String() string {
 }
 
 // lacks reports whether the finding is about something that an answer should have had.
-func (f *finding) lacks() bool { return f.perRoute && f.id != foreignRead }
+func (f *finding) lacks() bool {
+	return f.perRoute && f.id != foreignRead && f.id != foreignHostAnswered
+}
 
 // short is a finding in one line.
 func (f *finding) short() string { return f.id + "  " + f.route + ": " + f.title }

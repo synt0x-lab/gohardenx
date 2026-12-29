@@ -3,6 +3,9 @@
   "schema": 1,
   "skipped_checks": [],
   "left_out": [],
+  "switched_off_in_guard": [
+    {"what": "host on GET /healthz", "reason": "the load balancer asks by IP address"}
+  ],
   "routes": [
     {"route": "GET /account", "rule": ["every signed-in user"], "access": [
       {"actor": "admin", "role": "admin", "result": "allowed"},
@@ -25,6 +28,9 @@
       {"actor": "anonymous", "object": "of another user", "result": "refused"},
       {"actor": "ben", "role": "user", "object": "of another user", "result": "refused"},
       {"actor": "ben", "role": "user", "object": "own", "result": "refused"}
+    ]},
+    {"route": "GET /healthz", "rule": ["anyone"], "access": [
+      {"actor": "anonymous", "result": "allowed"}
     ]},
     {"route": "GET /login", "rule": ["anyone"], "access": [
       {"actor": "anonymous", "result": "allowed"}

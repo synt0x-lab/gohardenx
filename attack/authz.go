@@ -19,15 +19,16 @@ type cell struct {
 	name    string // of the actor
 	owner   string // the user the object belongs to, if the route has one
 	allowed bool
-	owns    bool       // allowed as the owner
-	foreign bool       // refused because the object belongs to somebody else
-	own     bool       // refused although the object is the user's own
-	mix     *mix       // the actor puts an own ID next to one of the owner
-	forged  *forged    // the request comes from another site
-	link    bool       // a GET that a link on any page can send
-	named   *naming    // sent with another method
-	large   *largeBody // in place of the body
-	as      attackKind // of a request that does not ask who may use the route
+	owns    bool         // allowed as the owner
+	foreign bool         // refused because the object belongs to somebody else
+	own     bool         // refused although the object is the user's own
+	mix     *mix         // the actor puts an own ID next to one of the owner
+	forged  *forged      // the request comes from another site
+	link    bool         // a GET that a link on any page can send
+	named   *naming      // sent with another method
+	large   *largeBody   // in place of the body
+	host    *foreignHost // in place of the right one
+	as      attackKind   // of a request that does not ask who may use the route
 
 	code      wrongCode // in place of the right one
 	scrambled bool      // made from a code that belongs to nothing
@@ -52,6 +53,7 @@ const (
 	onMethodForged   attackKind = "method, forged"
 	onExtra          attackKind = "extra"
 	onLargeBody      attackKind = "large body"
+	onHost           attackKind = "foreign host"
 	forComparison    attackKind = "comparison" // it proves nothing by itself
 
 	// These are new in v0.3. The second one is what an attack on logins needs besides. The last one
@@ -68,7 +70,7 @@ func (k attackKind) isNew() bool { return k == onMethod || k == onSession || k.b
 // byAllowed reports whether an actor who may use the route sends such requests, or whether
 // they are no attack. They say nothing about who is refused.
 func (k attackKind) byAllowed() bool {
-	return slices.Contains([]attackKind{onCORS, onRedirect, signedInOnPublic, onMethodForged, onExtra, onLargeBody, forComparison, besideSession}, k)
+	return slices.Contains([]attackKind{onCORS, onRedirect, signedInOnPublic, onMethodForged, onExtra, onLargeBody, onHost, forComparison, besideSession}, k)
 }
 
 func (c cell) kind() attackKind {
@@ -435,7 +437,7 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 	if w != nil && w.idle {
 		out.exchange, prob = r.idle(s)
 	} else {
-		ready.large = c.large
+		ready.large, ready.host = c.large, c.host
 		if c.named != nil {
 			r.asked = pl.pattern.String()
 			ready, request = c.named.in(ready, request, pl.pattern.method)
@@ -681,6 +683,7 @@ type session struct {
 	forged             *forged
 	formInQuery        bool // the form is sent with GET: by a browser only in the address
 	large              *largeBody
+	host               *foreignHost
 
 	coded bool // the request held a secret code
 }
@@ -834,6 +837,9 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 		}
 	}
 	addPageCookies(req, s.cookies)
+	if s.host != nil {
+		s.host.put(req, r.spec.Target.addr != "")
+	}
 	if p.writes() {
 		clear(r.alive)
 		r.wrote = append(r.wrote, p.String())
@@ -856,7 +862,12 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 		}
 		r.report.ran[r.kind].add(cmp.Or(r.about, r.asked, p.String()), ran)
 	}
-	out.host = host
+	if out.host = host; s.host != nil {
+		out.host = s.host.host
+	}
+	if refused, _ := out.guard.Host(); refused && s.host == nil {
+		return out, r.refusedHost(p, host)
+	}
 	if out.failed == nil && !r.kind.isNew() {
 		s.coded = r.sendsCode(p, request)
 		r.observe(s, p, params, out)
@@ -991,6 +1002,7 @@ func (r *runner) attackCells(pl plan) map[string]bool {
 	if len(got) > 0 {
 		clear(r.alive)
 		r.attackCORS(pl, got)
+		r.attackHost(pl, got)
 		r.reuse = !p.writes() // a write can weaken a login
 		r.attackRedirect(pl, got[0], r.openSignedIn(pl, got))
 		r.reuse = false

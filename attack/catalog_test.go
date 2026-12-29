@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/synt0x-lab/gohardenx/access"
 )
@@ -92,7 +93,7 @@ func TestCatalog(t *testing.T) {
 			t.Errorf("%s: skipped by %q", c.id, e.Skip)
 		}
 	}
-	if len(skips) != len(headerChecks)+3 {
+	if len(skips) != len(headerChecks)+4 {
 		t.Errorf("not every key of SkipChecks is named: %v", skips)
 	}
 }
@@ -137,9 +138,9 @@ func TestOnlyProvenMakesFindings(t *testing.T) {
 	}
 }
 
-// Every attack succeeds against an application with the fault that it is about, and the
-// report shows its ID.
-func TestEveryAttackSucceeds(t *testing.T) {
+// faultyApps returns an application for every attack, with the fault that it is about.
+func faultyApps(t *testing.T) map[string]Spec {
+	t.Helper()
 	docs := func(rule access.Rule) Spec {
 		s := docsSpec(newTiny().withDocs(true))
 		s.Rules[getDoc] = rule
@@ -215,6 +216,26 @@ func TestEveryAttackSucceeds(t *testing.T) {
 	badLink, liveLink := newLinkApp("query"), newLinkApp("query", liveCode)
 	badLink.opens = linkFaults["what cannot be read opens it"].opens
 	faulty[withoutRightCode], faulty[foreignCode] = badLink.spec(), liveLink.spec()
+	anyHost := newTiny().spec()
+	anyHost.Hosts = []string{"app.example.com"}
+	faulty[foreignHostAnswered] = anyHost
+	for id, set := range map[string]func(*http.Server){
+		slowHeaders: eachRequest(0, time.Minute, time.Minute),
+		slowBody: func(s *http.Server) {
+			s.ReadHeaderTimeout, s.WriteTimeout, s.IdleTimeout = time.Minute, time.Minute, time.Minute
+		},
+		slowAnswer: func(s *http.Server) { s.ReadTimeout = time.Minute },
+		idleClient: func(s *http.Server) { s.ReadTimeout, s.WriteTimeout, s.IdleTimeout = time.Minute, time.Minute, -1 },
+	} {
+		faulty[id], _ = served(set)
+	}
+	return faulty
+}
+
+// Every attack succeeds against an application with the fault that it is about, and the
+// report shows its ID.
+func TestEveryAttackSucceeds(t *testing.T) {
+	faulty := faultyApps(t)
 	for _, e := range catalog {
 		spec, ok := faulty[e.ID]
 		if e.Retired != "" {

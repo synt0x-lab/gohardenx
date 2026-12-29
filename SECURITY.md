@@ -6,7 +6,7 @@ Please report these privately:
 
 - **A silent false green:** an attack succeeds, or was not tried, and the report neither fails
   nor says so. The same goes for a route that an adapter loses without an error.
-- A cookie, a token, a password or the content of an answer in the output of gohardenx.
+- A cookie, a token, a password or the content of an answer in the output of GoHardenX.
 - A way to make `attack.Loopback` send something to another computer.
 - A way to add a finding to a baseline without anybody noticing, to keep one longer than its date, or
   to be green in CI with `GOHARDENX_UPDATE`.
@@ -18,7 +18,7 @@ Please report these privately:
 - A weakness in the release: the published files, their checksums and signatures, or the
   workflows.
 
-What gohardenx does not attack at all is not a security issue. The [README](README.md) has the
+What GoHardenX does not attack at all is not a security issue. The [README](README.md) has the
 list. If a documented attack misses something and that gives nobody an advantage, or if there
 is a false alarm, an [issue](https://github.com/synt0x-lab/gohardenx/issues/new/choose) is fine.
 In doubt, report privately.
@@ -36,7 +36,7 @@ You will get an answer within 5 working days. The advisory is published with the
 
 ## Use it only on your own application
 
-gohardenx attacks a handler in your own test, or a server on your own computer. It refuses
+GoHardenX attacks a handler in your own test, or a server on your own computer. It refuses
 other computers. Please do not change that to attack a system that is not yours.
 
 ## Check a release
@@ -44,9 +44,9 @@ other computers. Please do not change that to attack a system that is not yours.
 ```sh
 sha256sum --check SHA256SUMS
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity="https://github.com/synt0x-lab/gohardenx/.github/workflows/release.yml@refs/tags/v0.5.0" \
+  --certificate-identity="https://github.com/synt0x-lab/gohardenx/.github/workflows/release.yml@refs/tags/v0.6.0" \
   --certificate-oidc-issuer=https://token.actions.githubusercontent.com SHA256SUMS
-gh attestation verify gohardenx-0.5.0-attacks.json --repo synt0x-lab/gohardenx
+gh attestation verify gohardenx-0.6.0-attacks.json --repo synt0x-lab/gohardenx
 ```
 
 The modules themselves are checked by `go`, with the public checksum database.

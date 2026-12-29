@@ -45,11 +45,9 @@ func (e baselineEntry) vague() bool { return hasWays(e.Finding, e.Route) && len(
 
 // news returns what the finding has and the entry does not accept.
 func (e baselineEntry) news(f *finding) []string {
-	accepted := slices.Clone(e.What)
-	for _, w := range e.What {
-		accepted = append(accepted, lesser[w]...)
-	}
-	return without(f.what, accepted)
+	return slices.DeleteFunc(slices.Clone(f.what), func(now string) bool {
+		return slices.ContainsFunc(e.What, func(old string) bool { return noNews(old, now) })
+	})
 }
 
 // touches reports whether the entry is about a part of the finding.

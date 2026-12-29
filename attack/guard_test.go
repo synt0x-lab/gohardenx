@@ -191,7 +191,7 @@ func TestOffIsShown(t *testing.T) {
 func init() {
 	routes := map[string][]string{
 		"headers": {"GET /account", "GET /entries/{id}"}, "cache": {"GET /account", "GET /entries/{id}"},
-		"csrf": {"POST /entries/{id}"}, "body": {"POST /entries/{id}"},
+		"csrf": {"POST /entries/{id}"}, "body": {"POST /entries/{id}"}, "host": {"GET /account", "GET /entries/{id}"},
 	}
 	proof := func(b guard.Basics, h func(testing.TB, *diary, http.Handler) http.Handler, proofs ...Proof) func(*testing.T) {
 		return func(t *testing.T) {
@@ -203,7 +203,7 @@ func init() {
 					g = Without(t, g, trace, off)
 				}
 				s := d.spec(g)
-				s.Trace = trace
+				s.Trace, s.Hosts = trace, b.Hosts
 				return s
 			}, append(proofs, Proof{Routes: []string{"POST /login"}, Unproven: "a test"}, Proof{Routes: rest(routes, proofs), Unproven: "another defence"})...)
 		}
@@ -215,13 +215,17 @@ func init() {
 		proofCases[name] = c
 	}
 	for defence, ids := range map[string][]string{"headers": {"GHX-HEADER-01", "GHX-HEADER-02", "GHX-HEADER-03", "GHX-HEADER-04"},
-		"cache": {"GHX-CACHE-01"}, "csrf": {"GHX-CSRF-01"}, "body": {"GHX-BODY-01"}} {
+		"cache": {"GHX-CACHE-01"}, "csrf": {"GHX-CSRF-01"}, "body": {"GHX-BODY-01"}, "host": {"GHX-HOST-01"}} {
+		b := guard.Basics{}
+		if defence == "host" {
+			b.Hosts = []string{"app.example.com"}
+		}
 		p := Proof{Defence: defence, Routes: routes[defence], Runs: []string{defence}}
 		add("guard, "+defence, true, append(ids, "GUARDED  "+defence+":"), []string{"UNGUARDED", "UNPROVEN", "nothing to take out"},
-			proof(guard.Basics{}, same, p))
+			proof(b, same, p))
 		// The application has the same defence itself, so the loss of this one shows nowhere.
 		add("guard, "+defence+" twice", false, []string{"UNGUARDED  " + defence, "An attack reached the code in its place (" + defence + ")"}, []string{"\nGUARDED", "UNPROVEN"},
-			proof(guard.Basics{}, func(t testing.TB, _ *diary, h http.Handler) http.Handler { return guarded(t, h, guard.Basics{}) }, p))
+			proof(b, func(t testing.TB, _ *diary, h http.Handler) http.Handler { return guarded(t, h, b) }, p))
 	}
 	for name, c := range map[string]struct {
 		h    func(testing.TB) http.Handler
@@ -235,7 +239,9 @@ func init() {
 		}, "csrf",
 			"the handler must be the one that guard returned"},
 		"no handler":      {func(testing.TB) http.Handler { return nil }, "csrf", "the handler must be the one that guard returned"},
-		"unknown defence": {func(t testing.TB) http.Handler { return guarded(t, newDiary(), guard.Basics{}) }, "owner", `gohardenx: Without: WithoutRules has no defence "owner"; it has headers, cache, csrf and body`},
+		"unknown defence": {func(t testing.TB) http.Handler { return guarded(t, newDiary(), guard.Basics{}) }, "owner", `gohardenx: Without: WithoutRules has no defence "owner"; it has headers, cache, host, csrf and body`},
+		"no hosts":        {func(t testing.TB) http.Handler { return guarded(t, newDiary(), guard.Basics{}) }, "host", `gohardenx: Without: Basics.Hosts is empty, so there is no "host" to take out`},
+		"time":            {func(t testing.TB) http.Handler { return guarded(t, newDiary(), guard.Basics{}) }, "time", `gohardenx: Without: the time limits are those of the server, so give attack.Server an http.Server without them`},
 		"off anyway": {func(t testing.TB) http.Handler {
 			return guarded(t, newDiary(), guard.Basics{Off: []guard.Off{{Defence: "csrf", Reason: "a test"}}})
 		}, "csrf", `gohardenx: Without: "csrf" is switched off everywhere, so there is nothing to take out`},

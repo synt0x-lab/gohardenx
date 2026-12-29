@@ -1,8 +1,8 @@
 {
   "about": "What the attacks that are new in v0.3 find in gobreakx, compared with expected-0.3.json, and what else was not there before. What gohardenx finds in gobreakx. The same authors wrote both, so this is a regression measurement and no independent evidence.",
-  "date": "2026-12-28",
+  "date": "2026-12-29",
   "gohardenx": "unreleased",
-  "gohardenx_source_sha256": "02c62a3e8d509c508e3774cb45d0f76750b66df1c791b29b110a8bce36d93bc0",
+  "gohardenx_source_sha256": "264242a2425d13f95b1cbd8fdcf0c7c83b16e7ecbd6689a2fd5915bda2fcfb12",
   "gobreakx": "0.1.7",
   "images": {
     "secure": "ghcr.io/synt0x-lab/gobreakx-secure@sha256:db6420b8e006fe023d8a0164da0314546e6238124afc2d84c468a682b0f8e83c",
@@ -12,11 +12,11 @@
   "seconds": {
     "secure": {
       "drafts": 2,
-      "main": 29
+      "main": 30
     },
     "vulnerable": {
       "drafts": 1,
-      "main": 32
+      "main": 34
     }
   },
   "summary": {
@@ -428,6 +428,10 @@
         "    PUT /api/v1/orgs/{org}/events/{eventId}",
         "    PUT /api/v1/orgs/{org}/events/{eventId}/confirmation-mail",
         "",
+        "Not tried whether the application answers for a foreign host. Set Spec.Hosts to its names.",
+        "",
+        "Not tried with slow clients. Give attack.Server the http.Server that your program starts.",
+        "",
         "Not checked what happens to a login afterwards. Set it in Sessions:",
         "  olivia (cookie session): no entry",
         "",
@@ -511,6 +515,10 @@
         "  POST /api/v1/password-reset/confirm",
         "  DELETE /api/v1/session",
         "  POST /api/v1/session",
+        "",
+        "Not tried whether the application answers for a foreign host. Set Spec.Hosts to its names.",
+        "",
+        "Not tried with slow clients. Give attack.Server the http.Server that your program starts.",
         "",
         "These redirect, and none of the usual parameters changed where to. If another",
         "one does, name it in Request.RedirectIn:",
@@ -733,6 +741,10 @@
         "    PUT /api/v1/orgs/{org}/events/{eventId}",
         "    PUT /api/v1/orgs/{org}/events/{eventId}/confirmation-mail",
         "",
+        "Not tried whether the application answers for a foreign host. Set Spec.Hosts to its names.",
+        "",
+        "Not tried with slow clients. Give attack.Server the http.Server that your program starts.",
+        "",
         "Not checked what happens to a login afterwards. Set it in Sessions:",
         "  olivia (cookie session): no entry",
         "",
@@ -905,6 +917,10 @@
         "  GET /api/v1/orgs/{org}/events/{eventId}/slides",
         "  GET /api/v1/tickets",
         "  GET /api/v1/tickets/{ticketId}/checkin-token",
+        "",
+        "Not tried whether the application answers for a foreign host. Set Spec.Hosts to its names.",
+        "",
+        "Not tried with slow clients. Give attack.Server the http.Server that your program starts.",
         "",
         "These answered with an error when the usual parameters were added that say where",
         "to go. So none was tried. If one does, name it in Request.RedirectIn:",

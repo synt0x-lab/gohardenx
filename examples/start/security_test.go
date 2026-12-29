@@ -18,7 +18,7 @@ func TestSecurity(t *testing.T) {
 	attack.Run(t, s)
 }
 
-// guarded returns what the server also uses.
+// guarded returns the application with its defences.
 func guarded(t *testing.T, a *app) http.Handler {
 	t.Helper()
 	h, err := a.handler()
@@ -30,7 +30,8 @@ func guarded(t *testing.T, a *app) http.Handler {
 
 func spec(a *app, h http.Handler) attack.Spec {
 	return attack.Spec{
-		Target:     attack.Handler(h),
+		Target:     attack.Server(newServer(h)),
+		Hosts:      hosts,
 		Routes:     a.mux.Routes(),
 		LoginCheck: "GET /account",
 		Actors:     []attack.Actor{actor(a, "anna", "user"), actor(a, "ben", "user"), actor(a, "root", "admin")},

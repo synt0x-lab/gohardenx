@@ -19,13 +19,14 @@ import (
 	"github.com/synt0x-lab/gohardenx/internal/seam"
 )
 
-// Target is the application under attack. Handler and Loopback return one.
+// Target is the application under attack. Handler, Server and Loopback return one.
 type Target struct {
 	do     func(*http.Request) exchange
-	scheme string // http if empty
-	host   string // localhost if empty
-	addr   string // of a server, host and port
-	wrong  string // why it cannot be used
+	scheme string       // http if empty
+	host   string       // localhost if empty
+	addr   string       // of a server, host and port
+	wrong  string       // why it cannot be used
+	server *http.Server // of Server
 }
 
 // exchange is what came back. Its content never goes into a message.
@@ -63,6 +64,26 @@ func Handler(h http.Handler) Target {
 		res := rec.Result()
 		return exchange{status: res.StatusCode, header: res.Header, body: rec.Body.String()}
 	}}
+}
+
+// Server attacks the handler of s, like Handler. It also checks with slow clients that s has time
+// limits. It opens no port: s gets connections in memory. So give it the server that your program
+// starts, for example from a function that both call, and close it only after the attacks. s stays
+// usable, but do not start it with TLS afterwards; make a new one for that.
+func Server(s *http.Server) Target {
+	if s == nil {
+		return Target{}
+	}
+	// The server too looks at its field only when a request comes.
+	t := Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := s.Handler
+		if h == nil {
+			h = http.DefaultServeMux
+		}
+		h.ServeHTTP(w, r)
+	}))
+	t.server = s
+	return t
 }
 
 // Limits for one answer from a server. Tests lower them.

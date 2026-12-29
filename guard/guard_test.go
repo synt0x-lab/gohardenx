@@ -491,7 +491,7 @@ func TestStartErrors(t *testing.T) {
   MaxBodyOn "POST /z/{rest...}": a placeholder must be like {id}, and stand for one part of the address
   Off "csrf" on "POST /webhooks/{name}": the address must be exact, without a placeholder
   Off "csrf" on "POST /webhooks/stripe": the Reason is missing
-  Off "crsf": there is no such defence; there are headers, cache, csrf and body
+  Off "crsf": there is no such defence; there are headers, cache, host, csrf, body and time
   Off "owner" on "GET /a": WithoutRules checks no permissions, so there is nothing to switch off
   Off "link" on "GET /b": WithoutRules checks no permissions, so there is nothing to switch off`
 	if h != nil || err == nil || err.Error() != want {
@@ -548,6 +548,13 @@ func TestStartErrors(t *testing.T) {
 		{off(reason("csrf", "GET /a")), "the check lets every GET pass anyway"},
 		{off(reason("csrf", "HEAD /a")), "the check lets every HEAD pass anyway"},
 		{off(reason("csrf", "OPTIONS /a")), "the check lets every OPTIONS pass anyway"},
+		{off(reason("host", "")), `Off "host": it needs a Route; to answer for every host, leave Hosts out`},
+		{guard.Basics{Hosts: []string{"a.example"}, Off: []guard.Off{reason("host", "")}}, `Off "host": it needs a Route; to answer for every host, leave Hosts out`},
+		{off(reason("host", "GET /healthz")), `Off "host" on "GET /healthz": Hosts is empty, so there is nothing to switch off`},
+		{guard.Basics{Hosts: []string{"a.example"}, Off: []guard.Off{reason("host", "GET /healthz"), reason("host", "POST /healthz")}}, ""},
+		{guard.Basics{Hosts: []string{"a.example"}, Off: []guard.Off{reason("host", "HEAD /healthz")}}, ""},
+		{guard.Basics{Hosts: []string{"a.example"}, Off: []guard.Off{reason("host", "HEAD /healthz"), reason("host", "GET /healthz")}}, `Off "host" on "HEAD /healthz": the entry for GET is also valid for HEAD`},
+		{guard.Basics{Hosts: []string{"a.example"}, Off: []guard.Off{reason("host", "GET /{id}")}}, "the address must be exact, without a placeholder"},
 		{off(reason("csrf", "POST /a"), guard.Off{Defence: "csrf", Route: "POST /a", Reason: "again"}), "it is there twice"},
 		{off(reason("csrf", "POST /a"), reason("csrf", "")), "it is switched off everywhere already"},
 		{guard.Basics{MaxBodyOn: map[string]int64{"POST /a": 1}, Off: []guard.Off{reason("body", "POST /a")}}, "MaxBodyOn has a limit for the same route"},
@@ -656,7 +663,7 @@ func TestImports(t *testing.T) {
 
 // Nothing outside the code of the application can switch a defence off.
 func TestNoSwitch(t *testing.T) {
-	allowed := []string{"cmp", "context", "errors", "fmt", "log/slog", "maps", "math", "net/http", "net/url", "path", "regexp", "slices", "strconv", "strings", "sync", "time",
+	allowed := []string{"cmp", "context", "errors", "fmt", "log/slog", "maps", "math", "net/http", "net/netip", "net/url", "path", "regexp", "slices", "strconv", "strings", "sync", "time",
 		"github.com/synt0x-lab/gohardenx/access", "github.com/synt0x-lab/gohardenx/internal/seam", "github.com/synt0x-lab/gohardenx/route"}
 	set, files := sources(t)
 	for _, f := range files {
@@ -710,9 +717,9 @@ func TestExportedNames(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	want := []string{"Basics", "Basics.CSP", "Basics.HSTS", "Basics.MaxBody", "Basics.MaxBodyOn", "Basics.Off", "Basics.Refuse",
+	want := []string{"Basics", "Basics.CSP", "Basics.HSTS", "Basics.Hosts", "Basics.MaxBody", "Basics.MaxBodyOn", "Basics.Off", "Basics.Refuse", "Basics.TimeOn", "Basics.TrustedOrigins",
 		"Config", "Config.Basics", "Config.Limited", "Config.Log", "Config.Owns", "Config.Roles", "Config.Rules", "Config.User",
-		"Cookie", "Off", "Off.Defence", "Off.Reason", "Off.Route", "Owns", "User", "User.ID", "User.Roles", "UserOf", "WithRules", "WithoutRules"}
+		"Cookie", "Off", "Off.Defence", "Off.Reason", "Off.Route", "Owns", "Server", "User", "User.ID", "User.Roles", "UserOf", "WithRules", "WithoutRules"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}

@@ -44,3 +44,8 @@ GHX-LOGIN-01 the login keeps a session ID that was known before
 GHX-LOGIN-02 the answer tells whether an account exists
 GHX-LINK-01 opens without the right code
 GHX-LINK-02 the code of another object opens it
+GHX-SLOW-01 a client that sends its headers slowly is never cut off
+GHX-SLOW-02 a client that sends a body slowly is never cut off
+GHX-SLOW-03 a client that does not read the answer is never cut off
+GHX-SLOW-04 an idle connection is never closed
+GHX-HOST-01 a request for a foreign host is answered

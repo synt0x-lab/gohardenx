@@ -9,40 +9,45 @@ import (
 // The IDs of the attacks. An ID says what the attack proves, and that never changes.
 // Titles and texts may. A released ID is never removed or used for something else.
 const (
-	visitorGetsIn  = "GHX-ACCESS-01"
-	roleMissing    = "GHX-ACCESS-02"
-	ownerRole      = "GHX-ACCESS-03"
-	foreignObject  = "GHX-ACCESS-04"
-	mixedIDs       = "GHX-ACCESS-05"
-	leakingList    = "GHX-ACCESS-06"
-	foreignShows   = "GHX-ACCESS-07"
-	nobodyMay      = "GHX-ACCESS-08"
-	crossSiteWrite = "GHX-CSRF-01"
-	subdomainWrite = "GHX-CSRF-02"
-	getWrites      = "GHX-CSRF-03"
-	noSniff        = "GHX-HEADER-01"
-	framing        = "GHX-HEADER-02"
-	scriptPolicy   = "GHX-HEADER-03"
-	referrerPolicy = "GHX-HEADER-04"
-	storedAnswer   = "GHX-CACHE-01"
-	cookieScript   = "GHX-COOKIE-01"
-	cookieSameSite = "GHX-COOKIE-02"
-	cookieSecure   = "GHX-COOKIE-03"
-	routeNoRule    = "GHX-RULE-01"
-	methodNoRule   = "GHX-RULE-02"
-	foreignRead    = "GHX-CORS-01"
-	foreignWrite   = "GHX-CORS-02"
-	openRedirect   = "GHX-REDIRECT-01"
-	storedPublic   = "GHX-CACHE-02"
-	otherMethod    = "GHX-METHOD-01"
-	extraField     = "GHX-MASS-01"
-	unlimitedBody  = "GHX-BODY-01"
-	afterLogout    = "GHX-SESSION-01"
-	afterDisable   = "GHX-SESSION-02"
-	afterTakeRole  = "GHX-SESSION-03"
-	afterOthers    = "GHX-SESSION-04"
-	keptSession    = "GHX-LOGIN-01"
-	knownAccount   = "GHX-LOGIN-02"
+	visitorGetsIn       = "GHX-ACCESS-01"
+	roleMissing         = "GHX-ACCESS-02"
+	ownerRole           = "GHX-ACCESS-03"
+	foreignObject       = "GHX-ACCESS-04"
+	mixedIDs            = "GHX-ACCESS-05"
+	leakingList         = "GHX-ACCESS-06"
+	foreignShows        = "GHX-ACCESS-07"
+	nobodyMay           = "GHX-ACCESS-08"
+	crossSiteWrite      = "GHX-CSRF-01"
+	subdomainWrite      = "GHX-CSRF-02"
+	getWrites           = "GHX-CSRF-03"
+	noSniff             = "GHX-HEADER-01"
+	framing             = "GHX-HEADER-02"
+	scriptPolicy        = "GHX-HEADER-03"
+	referrerPolicy      = "GHX-HEADER-04"
+	storedAnswer        = "GHX-CACHE-01"
+	cookieScript        = "GHX-COOKIE-01"
+	cookieSameSite      = "GHX-COOKIE-02"
+	cookieSecure        = "GHX-COOKIE-03"
+	routeNoRule         = "GHX-RULE-01"
+	methodNoRule        = "GHX-RULE-02"
+	foreignRead         = "GHX-CORS-01"
+	foreignWrite        = "GHX-CORS-02"
+	openRedirect        = "GHX-REDIRECT-01"
+	storedPublic        = "GHX-CACHE-02"
+	otherMethod         = "GHX-METHOD-01"
+	extraField          = "GHX-MASS-01"
+	unlimitedBody       = "GHX-BODY-01"
+	foreignHostAnswered = "GHX-HOST-01"
+	slowHeaders         = "GHX-SLOW-01"
+	slowBody            = "GHX-SLOW-02"
+	slowAnswer          = "GHX-SLOW-03"
+	idleClient          = "GHX-SLOW-04"
+	afterLogout         = "GHX-SESSION-01"
+	afterDisable        = "GHX-SESSION-02"
+	afterTakeRole       = "GHX-SESSION-03"
+	afterOthers         = "GHX-SESSION-04"
+	keptSession         = "GHX-LOGIN-01"
+	knownAccount        = "GHX-LOGIN-02"
 
 	withoutRightCode = "GHX-LINK-01"
 	foreignCode      = "GHX-LINK-02"
@@ -88,9 +93,18 @@ const (
 	firstRelease = "v0.1.0"
 	nextRelease  = "v0.2.0"
 	thirdRelease = "v0.3.0"
+	sixthRelease = "v0.6.0"
 	onlyLogin    = "Only LoginCheck was asked: another route that checks the login in its own way, such as an API, may still accept it. "
 	sameSiteOnly = "It does not prove that a browser sends the login. With SameSite=Lax or Strict, it does so only from a page of the same site, such as another subdomain, and that page must be allowed too."
 )
+
+// slowEntry describes what all slow clients have in common.
+func slowEntry(id, title, proves string) entry {
+	return entry{ID: id, Title: title, Since: sixthRelease, CWE: []string{"CWE-400"}, OWASP: []string{"A10:2025"}, ASVS: asvs("15.2.2"),
+		Skip: []string{SlowClients}, Proves: proves,
+		DoesNotProve: "It does not prove that a limit is short enough: the report shows how long it is. Only the page of LoginCheck was asked, without a login, over HTTP/1.1 and one connection for each attack. " +
+			"Another route can have other limits. HTTP/2, many connections at once, and a proxy in front were not tried."}
+}
 
 var catalog = []entry{
 	{ID: visitorGetsIn, Title: "a visitor without a login gets in",
@@ -208,6 +222,19 @@ var catalog = []entry{
 		ASVS:         append(asvs("15.2.2"), asvsNote("5.2.1", "The requirement is about files. This attack counts bytes of any body.")...),
 		Proves:       "The application read more of one request than Request.MaxBody allows, and would have read on.",
 		DoesNotProve: "It does not prove that the application keeps what it reads in memory. Only the first actor who may use the route sent such a body. A compressed body that becomes large only when the application unpacks it was not tried. A proxy in front may have a limit of its own."},
+	{ID: foreignHostAnswered, Title: "a request for a foreign host is answered", Since: sixthRelease,
+		CWE: []string{"CWE-346"}, OWASP: []string{"A07:2025"}, ASVS: asvs(),
+		Proves: "A page for a user was answered under a name that is not one of Spec.Hosts: the answer held the text in Sees or Shows, or the marker of an object, as it did under the right name. The report says which name that was.",
+		DoesNotProve: "It does not prove that the answer did harm. That needs a link with the host in it, or a server that somebody can use without a login, for example one on the computer of the user. Only GET routes were asked, by one actor. " +
+			"If a proxy in front refuses foreign hosts, or always replaces X-Forwarded-Host, nobody may get so far."},
+	slowEntry(slowHeaders, "a client that sends its headers slowly is never cut off",
+		"A client opened a connection, sent the beginning of a request, and nothing more. The server waited for the rest and had set no time limit."),
+	slowEntry(slowBody, "a client that sends a body slowly is never cut off",
+		"A client sent the headers of a request and one byte of a body of two. The server waited for the other one and had set no time limit. It does so also if the application does not read the body."),
+	slowEntry(slowAnswer, "a client that does not read the answer is never cut off",
+		"A client sent a request and did not read the answer. The server waited until it could send it, and had set no time limit."),
+	slowEntry(idleClient, "an idle connection is never closed",
+		"A client read an answer, and sent nothing more on the same connection. The server waited for the next request and had set no time limit."),
 	{ID: afterLogout, Title: "a login works after the logout", Since: thirdRelease,
 		CWE: []string{"CWE-613"}, OWASP: []string{"A07:2025"}, ASVS: asvs("7.4.1"),
 		Proves:       "After the request in Session.Logout, the same login still opened LoginCheck as this user. So a copy of the cookie or of the token stays valid.",

@@ -26,12 +26,16 @@ func without(h http.Handler, defence string, ran func()) (http.Handler, error) {
 	switch {
 	case !ok:
 		return nil, errors.New("the handler must be the one that guard returned, without anything around it")
+	case defence == timing:
+		return nil, errors.New("the time limits are those of the server, so give attack.Server an http.Server without them")
 	case g.routes == nil && !known(defence):
-		return nil, fmt.Errorf("WithoutRules has no defence %q; it has %s", defence, defences)
+		return nil, fmt.Errorf("WithoutRules has no defence %q; it has headers, cache, host, csrf and body", defence)
 	case !known(defence) && defence != signIn && defence != roles && defence != owner:
-		return nil, fmt.Errorf("WithRules has no defence %q; it has headers, cache, csrf, body, sign-in, roles and owner", defence)
+		return nil, fmt.Errorf("WithRules has no defence %q; it has headers, cache, host, csrf, body, sign-in, roles and owner", defence)
 	case !known(defence) && !g.asksFor[defence]:
 		return nil, fmt.Errorf("no rule needs %q, so there is nothing to take out", defence)
+	case defence == host && g.hosts == nil:
+		return nil, errors.New("Basics.Hosts is empty, so there is no \"host\" to take out")
 	case g.offEverywhere[defence]:
 		return nil, fmt.Errorf("%q is switched off everywhere, so there is nothing to take out", defence)
 	case g.taken[defence] != nil:

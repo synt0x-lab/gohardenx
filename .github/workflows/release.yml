@@ -112,7 +112,7 @@ jobs:
         run: |
           kind=()
           case "$VERSION" in *-*) kind=(--prerelease) ;; esac
-          gh release create "$VERSION" --verify-tag --title "gohardenx $VERSION" \
+          gh release create "$VERSION" --verify-tag --title "GoHardenX $VERSION" \
             --notes-file notes/notes.md "${kind[@]}" dist/*
         env:
           GH_TOKEN: ${{ github.token }}
