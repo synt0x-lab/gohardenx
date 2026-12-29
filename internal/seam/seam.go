@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/synt0x-lab/gohardenx/access"
 )
@@ -30,10 +31,20 @@ type Route struct {
 // Off is a defence that the application has switched off. It has the fields of guard.Off.
 type Off struct{ Defence, Route, Reason string }
 
+// Time is a route with its time limit.
+type Time struct {
+	Route string
+	Limit time.Duration
+}
+
 // Guard is what a handler of package guard says about itself. It does not change.
 type Guard struct {
 	Rules map[string]access.Rule // by route and method; nil if it checks none
 	Offs  []Off
+	// Origins are other sites whose requests it lets in.
+	Origins []string
+	// Times are the limits of routes that have others than the server.
+	Times []Time
 }
 
 // Meeting is one guard on the way of a request, and the address that it saw there: a handler in front
@@ -46,8 +57,9 @@ type Meeting struct {
 // Met is what the guards on the way of one request have said. The application may handle a request in
 // several goroutines, so it is safe for concurrent use.
 type Met struct {
-	mu  sync.Mutex
-	all []Meeting
+	mu                         sync.Mutex
+	all                        []Meeting
+	hostRefused, hostUnchecked bool
 }
 
 type key struct{}
@@ -60,13 +72,35 @@ func Listen(ctx context.Context) (context.Context, *Met) {
 
 // Meet says that a request met a guard. Outside the attacks, nobody listens.
 func Meet(r *http.Request, g *Guard) {
+	say(r, func(m *Met) { m.all = append(m.all, Meeting{g, r.URL.EscapedPath()}) })
+}
+
+// HostRefused says that a guard does not answer for the host of the request. It reports whether
+// somebody listens.
+func HostRefused(r *http.Request) bool { return say(r, func(m *Met) { m.hostRefused = true }) }
+
+// HostUnchecked says that a guard would have looked at the host, but the check is off on this route.
+func HostUnchecked(r *http.Request) { say(r, func(m *Met) { m.hostUnchecked = true }) }
+
+func say(r *http.Request, what func(*Met)) bool {
 	m, _ := r.Context().Value(key{}).(*Met)
 	if m == nil {
-		return
+		return false
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.all = append(m.all, Meeting{g, r.URL.EscapedPath()})
+	what(m)
+	return true
+}
+
+// Host returns what the guards said about the host of the request.
+func (m *Met) Host() (refused, unchecked bool) {
+	if m == nil {
+		return false, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.hostRefused, m.hostUnchecked
 }
 
 // Guards returns all that the request met, the outer one first.

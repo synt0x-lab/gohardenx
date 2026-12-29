@@ -1110,7 +1110,7 @@ func TestStartErrorsOfRules(t *testing.T) {
 			want: "Off \"link\": it needs a Route; everywhere it cannot be switched off\nOff \"owner\": it needs a Route; everywhere it cannot be switched off"},
 		"Off, permissions": {rules: one(access.Owner("note")), change: off(reason("roles", at), reason("sign-in", "")),
 			want: "Off \"roles\" on \"GET /notes/{id}\": it cannot be switched off; a page that everybody may open has the rule access.Public\nOff \"sign-in\": it cannot be switched off; a page that everybody may open has the rule access.Public"},
-		"Off, unknown":   {rules: one(access.Owner("note")), change: off(reason("crsf", at)), want: `Off "crsf" on "GET /notes/{id}": there is no such defence; there are headers, cache, csrf, body, owner and link`},
+		"Off, unknown":   {rules: one(access.Owner("note")), change: off(reason("crsf", at)), want: `Off "crsf" on "GET /notes/{id}": there is no such defence; there are headers, cache, host, csrf, body, time, owner and link`},
 		"Off, a GET":     {rules: one(access.Owner("note")), change: off(reason("csrf", at)), want: `Off "csrf" on "GET /notes/{id}": the check lets every GET pass anyway`},
 		"Off, no reason": {rules: one(access.Owner("note")), change: off(guard.Off{Defence: "cache", Route: at}), want: `Off "cache" on "GET /notes/{id}": the Reason is missing`},
 		"Off, twice":     {rules: one(access.Owner("note")), change: off(reason("cache", at), reason("cache", "GET  /notes/{id}")), want: `Off "cache" on "GET  /notes/{id}": it is there twice`},

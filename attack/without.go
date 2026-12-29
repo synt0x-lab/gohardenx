@@ -32,11 +32,12 @@ import (
 //	}
 //	return attack.Spec{Target: attack.Handler(h), Trace: trace, ...}
 //
-// defence is "headers", "cache", "csrf" or "body". "cache" is Cache-Control: no-store, and "headers" are
+// defence is "headers", "cache", "host", "csrf" or "body". "cache" is Cache-Control: no-store, and "headers" are
 // all others that guard sets. Where the defence would have looked at a request, Without calls
 // trace.Ran with its name, so a Proof can have it in Runs. trace may be nil.
 //
-// The attacks notice the loss of "body" only on a route with Request.MaxBody.
+// The attacks notice the loss of "body" only on a route with Request.MaxBody, and that of "host" only with
+// Spec.Hosts.
 //
 // The handler of guard.WithRules has three more, for the rules. An error of User or Owns still refuses
 // the request without them, and access.Nobody stays closed.

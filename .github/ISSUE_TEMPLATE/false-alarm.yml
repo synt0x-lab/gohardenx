@@ -1,5 +1,5 @@
 name: False alarm
-description: gohardenx reports something that is not a problem, or cannot judge what it should
+description: GoHardenX reports something that is not a problem, or cannot judge what it should
 title: "False alarm: "
 labels: ["false alarm"]
 body:
@@ -10,8 +10,8 @@ body:
     id: version
     attributes:
       label: Versions
-      description: Of gohardenx, Go and the framework
-      placeholder: gohardenx v0.5.0, Go 1.27.5, chi v5.5.0
+      description: Of GoHardenX, Go and the framework
+      placeholder: GoHardenX v0.6.0, Go 1.27.5, chi v5.5.0
     validations:
       required: true
   - type: input

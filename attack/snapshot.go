@@ -17,9 +17,10 @@ type snapshot struct {
 	Schema  int             `json:"schema"`
 	Skipped []skippedCheck  `json:"skipped_checks"`
 	LeftOut []leftOutRoutes `json:"left_out"`
-	// Only an application with package guard has these two.
+	// Only an application with package guard has these three.
 	LeftRules []uncheckedRule `json:"rules_not_checked"`
 	Off       []offInGuard    `json:"switched_off_in_guard"`
+	Trusted   []string        `json:"trusted_origins_in_guard"`
 	Routes    []routeAccess   `json:"routes"`
 }
 
@@ -133,6 +134,7 @@ func (r *report) snapshot(spec Spec) snapshot {
 	slices.SortFunc(out.Off, func(a, b offInGuard) int {
 		return cmp.Or(strings.Compare(a.What, b.What), strings.Compare(a.Reason, b.Reason))
 	})
+	out.Trusted = r.trusted()
 	accepted := map[string][]string{} // by route
 	for _, f := range slices.Concat(r.accepted, r.inBaseline) {
 		accepted[f.route] = append(accepted[f.route], cmp.Or(f.id, f.title))
@@ -237,6 +239,13 @@ func (s snapshot) String() string {
 		}
 		guard += ",\n  \"switched_off_in_guard\": " + lines("  ", offs)
 	}
+	if len(s.Trusted) > 0 {
+		var origins []string
+		for _, o := range s.Trusted {
+			origins = append(origins, inJSON(o))
+		}
+		guard += ",\n  \"trusted_origins_in_guard\": " + lines("  ", origins)
+	}
 	return "{\n  \"about\": " + inJSON(s.About) + ",\n  \"schema\": 1,\n  \"skipped_checks\": " + lines("  ", skipped) +
 		",\n  \"left_out\": " + lines("  ", left) + guard + ",\n  \"routes\": " + lines("  ", routes) + "\n}\n"
 }
@@ -261,6 +270,9 @@ func (s snapshot) facts() map[string][]fact {
 	for _, o := range s.Off {
 		add(offFacts, o.What, o.Reason)
 	}
+	for _, o := range s.Trusted {
+		add(trustFacts, o, "")
+	}
 	for _, a := range s.Routes {
 		add(a.Route, "attacked", "")
 		for _, x := range a.Rule {
@@ -283,8 +295,11 @@ func (s snapshot) facts() map[string][]fact {
 	return out
 }
 
-// offFacts stands in place of a route for what is switched off in guard. No route has this name.
-const offFacts = "guard"
+// These stand in place of a route for what guard says. No route has such a name.
+const (
+	offFacts   = "guard"
+	trustFacts = "guard trusts"
+)
 
 type fact struct{ what, value string }
 
@@ -324,6 +339,8 @@ func (r *report) compareSnapshot(old, now snapshot, test string) {
 			differ("", "SkipChecks differs from the snapshot", list)
 		case route == offFacts:
 			differ("", "what is switched off in guard differs from the snapshot", list)
+		case route == trustFacts:
+			differ("", "the trusted origins in guard differ from the snapshot", list)
 		case before[route] == nil:
 			differ(route, "the snapshot does not have this route", list)
 		case after[route] == nil:

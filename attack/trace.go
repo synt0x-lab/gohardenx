@@ -112,13 +112,15 @@ func (f *finding) kind() attackKind {
 		return onLargeBody
 	case f.id == foreignRead || f.id == foreignWrite:
 		return onCORS
+	case f.id == foreignHostAnswered:
+		return onHost
 	case f.id == openRedirect:
 		return onRedirect
 	case slices.Contains([]string{afterLogout, afterDisable, afterTakeRole, afterOthers, keptSession, knownAccount}, f.id):
 		return onSession
 	case f.id == storedPublic:
 		return signedInOnPublic
-	case f.perRoute:
+	case f.perRoute, slices.Contains([]string{slowHeaders, slowBody, slowAnswer, idleClient}, f.id):
 		return ""
 	case f.id == withoutRightCode || f.id == foreignCode:
 		return withCode

@@ -1,6 +1,6 @@
 # Frameworks
 
-gohardenx attacks any `http.Handler`, and any server on your own computer. What it needs from
+GoHardenX attacks any `http.Handler`, and any server on your own computer. What it needs from
 a framework is the list of its routes. A route that is missing from that list is not tested,
 and nothing would tell you. So each adapter names what it cannot translate in an error.
 
@@ -16,6 +16,9 @@ and nothing would tell you. So each adapter names what it cannot translate in an
 | Fiber v3.7.0 | `adapters/fiberroute` | `attack.Handler(adaptor.FiberApp(app))` | [fiber](../examples/fiber) |
 | Huma v2.41.0 | that of the router below it | `attack.Handler(router)` | [huma](../examples/huma), with chi |
 
+`attack.Handler` tries everything except slow clients. For those, give `attack.Server` the `http.Server` that your program
+starts.
+
 Each adapter and each sample is a Go module of its own. An adapter needs only its framework.
 
 ## Package guard with a framework
@@ -24,8 +27,20 @@ Use `guard.WithoutRules`. It takes any `http.Handler`: a router, or `adaptor.Fib
 `route.Mux`, so it is only for `net/http`. The [chi sample](../examples/chi/app.go) shows a complete application, and
 the samples of the other frameworks have a test with `guard` in front, `TestWithoutRules`.
 
-- **Serve the handler that `guard` returns,** with `http.Server`. `Run` of Gin, `Start` of Echo and `Listen` of Fiber start
-  the router inside. Then none of these defences is there, and no test notices it.
+- **Serve the handler that `guard` returns,** with `guard.Server(":8080", h).ListenAndServe()`. The start functions of the
+  frameworks serve the router inside. Then none of these defences is there, and no test notices it:
+
+  | | Starts | Time limits |
+  |---|---|---|
+  | `Run` of Gin | the engine | none |
+  | `Start` of Echo v5 | the Echo | only `ReadTimeout`, so an answer that nobody reads has none |
+  | `Start` of Echo v4 | the Echo | none, unless you set them on `e.Server` |
+  | `Listen` of Fiber | a server of fasthttp, not of `net/http` | none, unless you set them in `fiber.Config` |
+
+- With Fiber, `guard.Server` and `attack.Server` need `adaptor.FiberApp(app)`. They cannot protect or test a server that
+  `Listen` started.
+- **Put `guard` around the router, and not inside.** Inside go-restful, it gets a `restful.Response`, which hides the
+  connection. Then `TimeOn` and `Off` with `"time"` have no effect, and the limits of the server stay.
 - If your framework sets the same headers, one of the two is enough. Fiber's adaptor adds its headers to those of
   `guard`, and a browser follows both policies. Take the middleware of the framework out, or switch
   `headers` off in `guard`.
@@ -65,9 +80,9 @@ something, such as the pages of a front end, add it by hand. `route.Fallback` is
   that is on the page. Use `access.Nobody` if it only answers 404. Or put it into
   `Spec.LeftOut`, with a reason.
 
-gohardenx asks for one random address that no route serves. If a route would answer there too,
+GoHardenX asks for one random address that no route serves. If a route would answer there too,
 such as `/`, the result is INCONCLUSIVE, because its answer says nothing about this handler.
-The handler serves every method, so gohardenx also tries POST, PUT, PATCH and DELETE.
+The handler serves every method, so GoHardenX also tries POST, PUT, PATCH and DELETE.
 
 With `net/http`, there is no such handler. The pattern `/` does the same, and `route.Mux` lists it.
 
@@ -96,5 +111,5 @@ So `attack.Handler` is enough. `attack.Loopback` works too.
 
 Fiber uses the memory of a request again for the next one. Text that is kept, such as
 `c.FormValue("text")`, must be copied with `strings.Clone`, or `Immutable` must be on. Without
-the copy, a stored note can turn into the text of a later request, even of another user. **gohardenx does not check for
+the copy, a stored note can turn into the text of a later request, even of another user. **GoHardenX does not check for
 that.** Write a test of your own, like `TestKeptText` in the [sample](../examples/fiber/security_test.go).

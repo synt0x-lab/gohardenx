@@ -271,7 +271,7 @@ func TestWithoutOnRules(t *testing.T) {
 func init() {
 	c := proofCases["no proofs"] // for its type
 	c.green, c.not = false, nil
-	c.want = []string{`gohardenx: Without: WithRules has no defence "link"; it has headers, cache, csrf, body, sign-in, roles and owner`}
+	c.want = []string{`gohardenx: Without: WithRules has no defence "link"; it has headers, cache, host, csrf, body, sign-in, roles and owner`}
 	c.run = func(t *testing.T) {
 		a := newLedger(access.Public)
 		a.rules["GET /all/{id}"] = access.Owner("entry").WithRole("user")

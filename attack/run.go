@@ -85,6 +85,7 @@ func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 	r := &runner{alive: map[loginUse]session{}, only: only, nowhere: "none-" + newMarker()[3:15], last: map[string]session{}, aliveAt: map[string]int{}, ended: map[string]string{},
 		report:  &report{good: map[string][]seenAnswer{}, heldOn: map[string]int{}, ran: map[attackKind]ranOn{}, ranAny: ranOn{}, notTried: spec.notTried(), access: map[string][]userAccess{}, slowBody: slow},
 		answers: answers{checks: map[string]*tally{}}, listed: map[string]bool{}, compared: map[string]pattern{}}
+	spec.useHosts()
 	r.spec = spec.caught(func(err error) {
 		r.report.add(finding{verdict: inconclusive, title: "Refusals did not return", evidence: explain("Refusals returned an error", err)}, "", "", 0)
 	})
@@ -109,6 +110,7 @@ func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 	r.attackSessions()
 	r.judgeCookies()
 	if only == nil {
+		r.attackSlowly()
 		r.explainLeftRules()
 		r.compareRoutes()
 	}
@@ -128,6 +130,9 @@ func (r *runner) validate() bool {
 		bad("bad Target", s.Target.wrong)
 	} else if s.Target.do == nil {
 		bad("no Target", "there is nothing to attack")
+	}
+	if title, reason := s.wrongHosts(); title != "" && s.Target.wrong == "" {
+		bad(title, reason)
 	}
 	if len(s.Routes) == 0 {
 		bad("no Routes", "without the list of routes, nothing can be covered")
@@ -180,7 +185,7 @@ func (r *runner) validate() bool {
 	}
 	for _, key := range sortedKeys(s.SkipChecks) {
 		if checkKey(key) == "" {
-			bad("SkipChecks has an unknown key", "use Headers, Cookies, NoStore, or the name of a header that is checked")
+			bad("SkipChecks has an unknown key", "use Headers, Cookies, NoStore, SlowClients, or the name of a header that is checked")
 		} else if oneLine(s.SkipChecks[key]) == "" {
 			bad("SkipChecks has no reason for "+checkKey(key), "say why the check is not needed here")
 		}
@@ -256,7 +261,10 @@ func (r *runner) checkAnonymous() bool {
 				}
 			}
 			if prob != nil {
-				r.misconfigured(prob.title, l.pattern.String()+": "+prob.reason)
+				if prob.title != guardRefusesHost { // which is not about this route
+					prob.reason = l.pattern.String() + ": " + prob.reason
+				}
+				r.misconfigured(prob.title, prob.reason)
 				return false
 			}
 			l.refusal = append(l.refusal, outcome{exchange: res, path: l.pattern.path})

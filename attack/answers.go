@@ -222,7 +222,7 @@ func (s Spec) skipReason(check string) string {
 
 // checkKey returns the usual spelling of a key of SkipChecks, or "".
 func checkKey(key string) string {
-	if key == Headers || key == Cookies || key == NoStore {
+	if key == Headers || key == Cookies || key == NoStore || key == SlowClients {
 		return key
 	}
 	for _, c := range headerChecks {

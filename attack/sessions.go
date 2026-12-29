@@ -20,7 +20,7 @@ import (
 // the logins of the other attacks.
 //
 // These attacks run after all others, and look only at LoginCheck and, for TakeRole, at the GET
-// routes that a rule keeps for this role alone. Before each of them, gohardenx waits until the
+// routes that a rule keeps for this role alone. Before each of them, GoHardenX waits until the
 // login is a little more than one second old, because many applications store times in seconds.
 type Session struct {
 	// Actor is the name of the actor whose kind of login this is. Empty is the first in Actors.
@@ -52,7 +52,7 @@ type Session struct {
 	// The report does not show it, and says "a new user like" Actor.
 	//
 	// Sees should be a text that stays if the account is disabled or the password changes. If
-	// LoginCheck then answers with a page that gohardenx does not know, the attack is INCONCLUSIVE.
+	// LoginCheck then answers with a page that GoHardenX does not know, the attack is INCONCLUSIVE.
 	//
 	// If the new user cannot sign in, or LoginCheck does not show Sees, that attack is
 	// INCONCLUSIVE, and Disable, TakeRole or the route is not called.
@@ -138,7 +138,7 @@ func (r *runner) sessionActor(s Session) *Actor {
 	return r.actor(s.Actor)
 }
 
-// notTried returns the IDs of attacks that nothing in Sessions or Requests asks for.
+// notTried returns the IDs of attacks that nothing in Sessions, Requests, Rules or Hosts asks for.
 func (s Spec) notTried() []string {
 	var out []string
 	for id, wanted := range map[string]func(Session) bool{
@@ -162,6 +162,12 @@ func (s Spec) notTried() []string {
 	}
 	if !links {
 		out = append(out, withoutRightCode, foreignCode)
+	}
+	if len(s.Hosts) == 0 {
+		out = append(out, foreignHostAnswered)
+	}
+	if s.Target.server == nil || s.skipReason(SlowClients) != "" {
+		out = append(out, slowHeaders, slowBody, slowAnswer, idleClient)
 	}
 	return out
 }

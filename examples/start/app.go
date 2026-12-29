@@ -2,7 +2,7 @@
 // for administrators. Everything is kept in memory.
 //
 // To begin with it, copy app.go, security_test.go, defences_test.go and testdata/permissions.json. The
-// other files are about gohardenx itself, and most of them work only in its repository.
+// other files are about GoHardenX itself, and most of them work only in its repository.
 package start
 
 import (
@@ -59,7 +59,16 @@ func newApp() *app {
 	return a
 }
 
-// handler is what a server and the tests use. A request reaches its route only if the rule allows it.
+// hosts are the names under which browsers open the application. Without localhost, a program on your own
+// computer would answer with 421 there.
+var hosts = []string{"notes.example.com", "localhost"}
+
+// newServer is what the program starts and what the test attacks, so both have the same time limits.
+func newServer(h http.Handler) *http.Server {
+	return guard.Server(":8080", h)
+}
+
+// handler returns the application for newServer. A request reaches its route only if the rule allows it.
 // Call it once, after the last route. A route without a rule is an error.
 func (a *app) handler() (http.Handler, error) {
 	return guard.WithRules(&a.mux, a.config())
@@ -67,10 +76,11 @@ func (a *app) handler() (http.Handler, error) {
 
 func (a *app) config() guard.Config {
 	return guard.Config{
-		Rules: a.rules,
-		Roles: []string{"user", "admin"},
-		User:  a.whoSent,
-		Owns:  guard.Owns{"note": a.ownsNote},
+		Basics: guard.Basics{Hosts: hosts},
+		Rules:  a.rules,
+		Roles:  []string{"user", "admin"},
+		User:   a.whoSent,
+		Owns:   guard.Owns{"note": a.ownsNote},
 	}
 }
 

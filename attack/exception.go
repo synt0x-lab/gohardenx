@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -31,11 +32,11 @@ type Exception struct {
 	// the line to copy.
 	//
 	// This is so for GHX-ACCESS-05 and 06, GHX-BODY-01, GHX-COOKIE-01 to 03, GHX-CORS-01 and 02,
-	// GHX-CSRF-01 and 02, GHX-LINK-01, GHX-LOGIN-01 and 02, GHX-MASS-01, GHX-METHOD-01 and
-	// GHX-REDIRECT-01. For GHX-ACCESS-01 to 04 and GHX-LINK-02, it is so if the route is not a
-	// GET, because the attack may only show the object, or also change it. A GET that changes
-	// the object needs it too. It is also needed if a route has two findings with the same ID and
-	// the same actors.
+	// GHX-CSRF-01 and 02, GHX-HOST-01, GHX-LINK-01, GHX-LOGIN-01 and 02, GHX-MASS-01,
+	// GHX-METHOD-01 and GHX-REDIRECT-01. For GHX-ACCESS-01 to 04 and GHX-LINK-02, it is so if the
+	// route is not a GET, because the attack may only show the object, or also change it. A GET
+	// that changes the object needs it too. It is also needed if a route has two findings with the
+	// same ID and the same actors.
 	Evidence string
 	// Reason says why the finding is accepted. The report shows it.
 	Reason string
@@ -47,7 +48,7 @@ type Exception struct {
 // what and in evidence. Those in severalOnWrites have it if the route can change something.
 var (
 	severalWays = []string{
-		mixedIDs, leakingList, unlimitedBody, foreignRead, foreignWrite, crossSiteWrite, subdomainWrite,
+		mixedIDs, leakingList, unlimitedBody, foreignRead, foreignWrite, foreignHostAnswered, crossSiteWrite, subdomainWrite,
 		withoutRightCode, keptSession, knownAccount, extraField, otherMethod, openRedirect,
 		cookieScript, cookieSameSite, cookieSecure,
 	}
@@ -69,7 +70,13 @@ const (
 )
 
 // lesser has what is no news if the key is accepted.
-var lesser = map[string][]string{changesIt: {showsIt, answersIt}, showsIt: {answersIt}, fromAnyway: {noSameSite}}
+var lesser = map[string][]string{changesIt: {showsIt, answersIt}, showsIt: {answersIt}, fromAnyway: {noSameSite},
+	otherHost: {hostBegins, hostEnds, hostForwarded}}
+
+// noNews reports whether what succeeded now is no news if the old one is accepted.
+func noNews(old, now string) bool {
+	return old == now || slices.Contains(lesser[old], now) || old == otherHost && strings.HasPrefix(now, hostEndsShorter)
+}
 
 // did says what an attack that got through did. For a route that only reads, the ID says enough, unless it
 // changed something all the same.

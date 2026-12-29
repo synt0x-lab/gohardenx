@@ -207,7 +207,8 @@ func TestWithoutWrongName(t *testing.T) {
 		h          http.Handler
 		name, want string
 	}{
-		{h, "link", `WithRules has no defence "link"; it has headers, cache, csrf, body, sign-in, roles and owner`},
+		{h, "link", `WithRules has no defence "link"; it has headers, cache, host, csrf, body, sign-in, roles and owner`},
+		{h, "host", `Basics.Hosts is empty, so there is no "host" to take out`},
 		{h, "roles", `no rule needs "roles", so there is nothing to take out`},
 		{h, "owner", `no rule needs "owner", so there is nothing to take out`},
 		{b.start(t), "sign-in", `no rule needs "sign-in", so there is nothing to take out`},

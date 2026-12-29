@@ -157,6 +157,27 @@ func (r *report) switchedOff() []seam.Off {
 	return out
 }
 
+// trusted lists the other sites that the application trusts, each once.
+func (r *report) trusted() []string {
+	var out []string
+	for _, g := range r.guards {
+		out = append(out, g.about.Origins...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// otherTimes lists the routes with another time limit than the server.
+func (r *report) otherTimes() []string {
+	var out []string
+	for _, g := range r.guards {
+		for _, one := range g.about.Times {
+			note(&out, one.Route+": "+one.Limit.String())
+		}
+	}
+	return out
+}
+
 func offInWords(o seam.Off) string {
 	if o.Route == "" {
 		return o.Defence + " on every route"

@@ -27,7 +27,7 @@ Write simple English: short sentences and common words.
 4. An attack on a route that has no rule, or that `LeftOut` names, must not send anything. If the
    attack asks for something in the `Spec`, the report lists the routes where that is missing.
 5. Take the check out of the correct application with `attack.Prove`. It must be GUARDED.
-6. Before it runs against gobreakx for the first time, write down what you expect. See
+6. Before it runs against GoBreakX for the first time, write down what you expect. See
    [the measurement](measure/gobreakx/README.md). An expectation is never changed afterwards.
 
 An ID that was released keeps its meaning forever. `attack/testdata/released.txt` has them.
@@ -35,7 +35,7 @@ An ID that was released keeps its meaning forever. `attack/testdata/released.txt
 ## A new adapter
 
 1. Create `adapters/<name>route` as a module of its own. It depends on the framework and on
-   nothing else, also not on gohardenx.
+   nothing else, also not on GoHardenX.
 2. Copy `patterns.go` and `common_test.go` from another adapter, and `problems.go` if you need
    it. Change only the package name. A test compares them.
 3. Write `func Routes(…) ([]string, error)`. **A route that cannot be translated is an error,

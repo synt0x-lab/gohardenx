@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -65,10 +66,32 @@ func TestMeasuredSource(t *testing.T) {
 	}
 }
 
+// sourceDirs have the code that attacks. Up to v0.5.0, internal/seam and route were missing here. So a result from
+// then fits only the function of its own release: run TestMeasuredSource there.
+var sourceDirs = []string{"access", "attack", "internal/seam", "route"}
+
+// If the attacks begin to use another package of this module, its code belongs to the hash.
+func TestSourceDirs(t *testing.T) {
+	const module = "github.com/synt0x-lab/gohardenx/"
+	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", module+"attack").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var used []string
+	for path := range strings.Lines(string(out)) {
+		if dir, ok := strings.CutPrefix(strings.TrimSpace(path), module); ok {
+			used = append(used, dir)
+		}
+	}
+	if slices.Sort(used); !slices.Equal(used, sourceDirs) {
+		t.Errorf("the attacks use %q, and the hash has %q", used, sourceDirs)
+	}
+}
+
 func sourceHash(t *testing.T) string {
 	t.Helper()
 	h := sha256.New()
-	for _, dir := range []string{"access", "attack"} {
+	for _, dir := range sourceDirs {
 		files, err := filepath.Glob("../../" + dir + "/*.go")
 		if err != nil || len(files) == 0 {
 			t.Fatal("no source", err)

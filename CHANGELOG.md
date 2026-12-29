@@ -8,6 +8,37 @@ Each adapter has a version of its own. Its changes are listed here too, under it
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-29
+
+### Added
+
+- **Time limits for slow clients.** A client that sends slowly, does not read the answer, or does nothing keeps a
+  connection for as long as the server waits.
+  - `guard.Server` returns an `http.Server` with four time limits.
+  - `Basics.TimeOn` gives single routes another time, such as 10 minutes for an upload. `Off` with `"time"` lifts the limits
+    for a route that never ends. Both are only for requests that all checks have let in.
+  - `attack.Server` attacks the server that your program starts, and not only its handler. Four attacks check that it ends
+    the connection of a slow client: `GHX-SLOW-01` to `04`. They take one or two seconds, even if the limits are minutes
+    long, and the report shows the limits. The key `SlowClients` of `SkipChecks` leaves them out.
+- **A check of the host name.** It stops pages that point their own name at your server (DNS rebinding), and foreign names
+  in links that are built from `Request.Host`.
+  - `Basics.Hosts` has the names of your application. A request for another one gets 421.
+  - `Spec.Hosts` tells the attacks these names. `GHX-HOST-01` then asks for others and expects that they are refused.
+  - `attack.Without` can take `"host"` out, and `Off` switches it off for a route, such as a health check.
+- **`Basics.TrustedOrigins`** lets pages of another site of yours send requests, such as `https://app.example.com` for an
+  API on `https://api.example.com`. The report and the snapshot list them. `GHX-CSRF-01` and `02` also try origins that
+  look like the ones in the list.
+
+### Changed
+
+- The report names what was not tried: foreign hosts without `Spec.Hosts`, and slow clients without `attack.Server`.
+- Some errors at the start of `guard` list the new defences too.
+- The examples `start` and `notes` use `guard.Server`, `Basics.Hosts` and `attack.Server`.
+
+Nothing becomes red because of the update alone: the new attacks run only with `Spec.Hosts` and `attack.Server`. A
+snapshot and a baseline that you have stay valid. If you set one of the two, the test asks once for an update of the
+baseline, so that these attacks are known there.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added

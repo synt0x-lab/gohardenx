@@ -3,7 +3,10 @@ package attack
 import (
 	"fmt"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -12,7 +15,7 @@ import (
 
 // forged is one way in which such a request reaches the server.
 type forged struct {
-	origin  string // of the page; sibling is another name in the same domain
+	origin  string // of the page; sibling is another name in the same domain, and child one below the own
 	fetch   string // Sec-Fetch-Site; empty in browsers that do not send it
 	foreign bool   // with the CSRF token of the attacker
 	cors    bool   // sent by a script, after the application allowed it
@@ -21,10 +24,15 @@ type forged struct {
 const (
 	crossSite = "https://attacker.example"
 	sibling   = "sibling"
+	child     = "child"
 )
 
 func (f *forged) originFor(scheme, host string) string {
-	if f.origin != sibling {
+	switch f.origin {
+	case child:
+		return scheme + "://attacker." + host
+	case sibling:
+	default:
 		return f.origin
 	}
 	if first, rest, ok := strings.Cut(host, "."); ok && strings.Contains(rest, ".") && !strings.HasPrefix(host, "[") && strings.Trim(first, "0123456789") != "" {
@@ -35,8 +43,11 @@ func (f *forged) originFor(scheme, host string) string {
 
 func (f *forged) text() string {
 	parts := []string{"Origin: " + f.origin}
-	if f.origin == sibling {
+	switch f.origin {
+	case sibling:
 		parts[0] = "an Origin in the same domain"
+	case child:
+		parts[0] = "an Origin in a subdomain of the application"
 	}
 	if f.fetch != "" {
 		parts = append(parts, "Sec-Fetch-Site: "+f.fetch)
@@ -45,6 +56,63 @@ func (f *forged) text() string {
 		parts = append(parts, "the CSRF token of somebody else")
 	}
 	return strings.Join(parts, ", ")
+}
+
+// lookalikes returns origins that are nearly one that guard trusts. A check that compares only a part
+// lets them in. None of them is trusted itself, or own, the origin of the application.
+func lookalikes(trusted []string, own string) []forged {
+	var out []forged
+	allowed := func(origin string) bool { return origin == own || slices.Contains(trusted, origin) }
+	add := func(origin, fetch string) {
+		if !allowed(origin) && !slices.ContainsFunc(out, func(f forged) bool { return f.origin == origin }) {
+			out = append(out, forged{origin: origin, fetch: fetch})
+		}
+	}
+	for _, origin := range trusted {
+		u, err := url.Parse(origin)
+		if err != nil {
+			continue
+		}
+		scheme, name, port := u.Scheme+"://", u.Hostname(), ""
+		if u.Port() != "" {
+			port = ":" + u.Port()
+		}
+		if a, err := netip.ParseAddr(name); err == nil {
+			next := a.Next()
+			if !next.IsValid() {
+				next = a.Prev()
+			}
+			if a.Is4() {
+				add(scheme+next.String()+port, "cross-site")
+				add(scheme+name+".attacker.example"+port, "cross-site")
+			} else {
+				add(scheme+"["+next.String()+"]"+port, "cross-site")
+			}
+		} else {
+			add((&forged{origin: sibling}).originFor(u.Scheme, u.Host), "same-site")
+			add(scheme+name+".attacker.example"+port, "cross-site")
+			first, _, _ := strings.Cut(name, ".")
+			fetch := "cross-site"
+			if strings.Count(name, ".") > 1 { // then it is another subdomain
+				fetch = "same-site"
+			}
+			if len("attacker"+first) <= 63 { // a longer part is not a name
+				add(scheme+"attacker"+name+port, fetch)
+			}
+		}
+		if u.Scheme == "https" {
+			add("http://"+u.Host, "cross-site")
+			continue
+		}
+		// There is nothing weaker than http, but another program can have another port.
+		other := func(n int) string { return scheme + strings.TrimSuffix(u.Host, port) + ":" + strconv.Itoa(n) }
+		n := 8080
+		for allowed(other(n)) {
+			n++
+		}
+		add(other(n), "cross-site")
+	}
+	return out
 }
 
 // attackCrossSite is called for a route that writes, with the allowed actors who
@@ -80,12 +148,19 @@ func (r *runner) attackCrossSite(pl plan, got []success) {
 	if t := pl.request.Token; t.used() && t.Header == "" {
 		tokens = append(tokens, true)
 	}
-	for _, f := range []forged{
+	scheme, host := r.spec.Target.origin(p)
+	all := []forged{
 		{origin: crossSite, fetch: "cross-site"},
 		{origin: crossSite},
 		{origin: "null"},
 		{origin: sibling, fetch: "same-site"},
-	} {
+	}
+	// For localhost, a sibling has the whole name in it, and gets past a check that compares only the end.
+	// For app.example.com, it does not.
+	if f := (forged{origin: child, fetch: "same-site"}); len(r.spec.Hosts) > 0 && f.originFor(scheme, host) != all[3].originFor(scheme, host) {
+		all = append(all, f)
+	}
+	for _, f := range append(all, lookalikes(r.report.trusted(), scheme+"://"+host)...) {
 		for _, foreign := range tokens {
 			f.foreign = foreign
 			c := victim.cell
@@ -107,7 +182,7 @@ func (r *runner) judgeForged(pl plan, c cell, out, legit outcome) bool {
 	switch {
 	case c.forged.cors:
 		id = foreignWrite
-	case c.forged.origin == sibling:
+	case c.forged.fetch == "same-site":
 		id = subdomainWrite
 	}
 	f := proven(id, p.String())

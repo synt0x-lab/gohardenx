@@ -87,6 +87,14 @@ func ways() map[string]way {
 			return a.spec()
 		}
 	}
+	hosts := func(fits func(host, name string) bool) func(*testing.T) Spec {
+		return func(*testing.T) Spec {
+			return hosted(func(r *http.Request) bool { return fits(r.Host, "app.example.com") }, refuseHost)
+		}
+	}
+	endsWith := func(end string) func(string, string) bool {
+		return func(host, _ string) bool { return strings.HasSuffix(host, end) }
+	}
 	known := func(id string, a *formApp) bool { _, live := a.known(id); return live }
 	every := func(string) bool { return true }
 	null := func(o string) bool { return o == "null" }
@@ -104,6 +112,10 @@ func ways() map[string]way {
 		"a write from there": {foreignWrite, putNote, origin(null, "PUT"), origin(every, "PUT"), "Origin: null", "Origin: " + crossSite},
 		"every browser":      {crossSiteWrite, "POST /docs/{n}", written(fetch), written(func(*http.Request) bool { return false }), "Origin: " + crossSite, "Sec-Fetch-Site: cross-site"},
 		"a kept session":     {keptSession, signingIn, form(func(a *formApp) { a.keeps = func(id string) bool { return known(id, a) } }), form(func(a *formApp) { a.keeps = func(string) bool { return true } }), "a value of a session of another user", "a value that was invented"},
+		"another host":       {foreignHostAnswered, "GET /account", hosts(strings.HasPrefix), hosts(strings.HasSuffix), hostBegins, hostEnds},
+		"one more host":      {foreignHostAnswered, "GET /account", hosts(strings.HasPrefix), hosts(strings.Contains), hostBegins, hostEnds},
+		"another domain":     {foreignHostAnswered, "GET /account", hosts(endsWith(".example.com")), hosts(endsWith("example.com")), hostEnds, endsWithout(1)},
+		"every host":         {foreignHostAnswered, "GET /account", hosts(strings.HasSuffix), hosts(func(string, string) bool { return true }), hostEnds, otherHost},
 		"another ID": {mixedIDs, getIssue, func(*testing.T) Spec { return newTracker("child", false).spec() }, func(*testing.T) Spec { return newTracker("parent", false).spec() },
 			"an own {p} and a foreign {n}", "an own {n} and a foreign {p}"},
 		"another kind":         {leakingList, "GET /all", twoKinds("note"), twoKinds("invoice"), "objects of the kind note", "objects of the kind invoice"},

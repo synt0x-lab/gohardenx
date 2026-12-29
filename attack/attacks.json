@@ -653,6 +653,118 @@
       "retired": ""
     },
     {
+      "id": "GHX-HOST-01",
+      "title": "a request for a foreign host is answered",
+      "cwe": [
+        "CWE-346"
+      ],
+      "owasp_top10": [
+        "A07:2025"
+      ],
+      "asvs": [],
+      "proves": "A page for a user was answered under a name that is not one of Spec.Hosts: the answer held the text in Sees or Shows, or the marker of an object, as it did under the right name. The report says which name that was.",
+      "does_not_prove": "It does not prove that the answer did harm. That needs a link with the host in it, or a server that somebody can use without a login, for example one on the computer of the user. Only GET routes were asked, by one actor. If a proxy in front refuses foreign hosts, or always replaces X-Forwarded-Host, nobody may get so far.",
+      "skip": [],
+      "since": "v0.6.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-SLOW-01",
+      "title": "a client that sends its headers slowly is never cut off",
+      "cwe": [
+        "CWE-400"
+      ],
+      "owasp_top10": [
+        "A10:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-15.2.2",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "A client opened a connection, sent the beginning of a request, and nothing more. The server waited for the rest and had set no time limit.",
+      "does_not_prove": "It does not prove that a limit is short enough: the report shows how long it is. Only the page of LoginCheck was asked, without a login, over HTTP/1.1 and one connection for each attack. Another route can have other limits. HTTP/2, many connections at once, and a proxy in front were not tried.",
+      "skip": [
+        "SlowClients"
+      ],
+      "since": "v0.6.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-SLOW-02",
+      "title": "a client that sends a body slowly is never cut off",
+      "cwe": [
+        "CWE-400"
+      ],
+      "owasp_top10": [
+        "A10:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-15.2.2",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "A client sent the headers of a request and one byte of a body of two. The server waited for the other one and had set no time limit. It does so also if the application does not read the body.",
+      "does_not_prove": "It does not prove that a limit is short enough: the report shows how long it is. Only the page of LoginCheck was asked, without a login, over HTTP/1.1 and one connection for each attack. Another route can have other limits. HTTP/2, many connections at once, and a proxy in front were not tried.",
+      "skip": [
+        "SlowClients"
+      ],
+      "since": "v0.6.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-SLOW-03",
+      "title": "a client that does not read the answer is never cut off",
+      "cwe": [
+        "CWE-400"
+      ],
+      "owasp_top10": [
+        "A10:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-15.2.2",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "A client sent a request and did not read the answer. The server waited until it could send it, and had set no time limit.",
+      "does_not_prove": "It does not prove that a limit is short enough: the report shows how long it is. Only the page of LoginCheck was asked, without a login, over HTTP/1.1 and one connection for each attack. Another route can have other limits. HTTP/2, many connections at once, and a proxy in front were not tried.",
+      "skip": [
+        "SlowClients"
+      ],
+      "since": "v0.6.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-SLOW-04",
+      "title": "an idle connection is never closed",
+      "cwe": [
+        "CWE-400"
+      ],
+      "owasp_top10": [
+        "A10:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-15.2.2",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "A client read an answer, and sent nothing more on the same connection. The server waited for the next request and had set no time limit.",
+      "does_not_prove": "It does not prove that a limit is short enough: the report shows how long it is. Only the page of LoginCheck was asked, without a login, over HTTP/1.1 and one connection for each attack. Another route can have other limits. HTTP/2, many connections at once, and a proxy in front were not tried.",
+      "skip": [
+        "SlowClients"
+      ],
+      "since": "v0.6.0",
+      "retired": ""
+    },
+    {
       "id": "GHX-SESSION-01",
       "title": "a login works after the logout",
       "cwe": [

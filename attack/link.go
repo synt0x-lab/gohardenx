@@ -610,6 +610,7 @@ func (r *runner) attackLink(pl plan, in map[string]bool) {
 	if p.method == http.MethodGet {
 		r.storedWithCode(pl, l.control)
 		r.readAsOrigin(pl, got)
+		r.attackHost(pl, got)
 	}
 	if !pl.alone {
 		return // the actors who need no code were used for the rest

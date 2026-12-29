@@ -1,4 +1,4 @@
-// Package gobreakx measures gohardenx on the two released images of gobreakx, a web
+// Package gobreakx measures GoHardenX on the two released images of GoBreakX, a web
 // application that is insecure on purpose, and its secure twin.
 //
 //	go test -tags measure -count=1 -v ./measure/gobreakx
@@ -8,6 +8,6 @@
 //
 // What to expect is in expected.json. It was written before the first run and is never
 // adapted to a result. What came out is in the results directory. The authors of
-// gohardenx also wrote gobreakx, so this shows whether something got worse. It is not
+// GoHardenX also wrote GoBreakX, so this shows whether something got worse. It is not
 // independent evidence.
 package gobreakx
