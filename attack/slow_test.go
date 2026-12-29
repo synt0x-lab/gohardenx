@@ -263,10 +263,16 @@ func TestSlowClientsUnclear(t *testing.T) {
 // the attacks need no other ones.
 func TestSlowClientsForReal(t *testing.T) {
 	const limit = time.Second
-	large := make([]byte, 16<<20) // more than the buffers of the system take
+	// Windows can take a whole Write, however large, if little is waiting before it. Then the answer is complete
+	// although nobody reads. So the handler writes many parts, far more than a system takes in the time of this test.
+	part := make([]byte, 64<<10)
 	for name, c := range limitCases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			parts := 4096
+			if name == "TimeoutHandler" { // keeps the whole answer in memory, and then writes it at once
+				parts = 256
+			}
 			spec, _ := served(c.set)
 			r := check(spec)
 			broken := slowFound(r)
@@ -281,7 +287,11 @@ func TestSlowClientsForReal(t *testing.T) {
 				next := s.Handler
 				s.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.URL.RawQuery == "large" {
-						_, _ = w.Write(large)
+						for range parts {
+							if _, err := w.Write(part); err != nil {
+								return
+							}
+						}
 						return
 					}
 					next.ServeHTTP(w, r)
