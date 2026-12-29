@@ -1,5 +1,7 @@
 // Package app is a small application with chi, in the usual way: middleware for the
 // login, one for the owner of a note, and a router of its own for administrators.
+// guard.WithoutRules does what is the same in every application: headers, no-store, the check
+// against other sites, and the limit for bodies.
 package app
 
 import (
@@ -14,37 +16,44 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/synt0x-lab/gohardenx/examples/internal/store"
+	"github.com/synt0x-lab/gohardenx/guard"
 )
 
 // App is the application.
 type App struct {
 	Store  *store.Store
-	Router *chi.Mux
+	Router *chi.Mux // the routes alone; a server needs Handler
 }
 
 // guards are the decisions that keep people out. Only tests replace them.
 type guards struct {
 	mayRead, mayWrite func(store.User, store.Note) bool
 	isAdmin           func(store.User) bool
-	sameOrigin        func(http.Handler) http.Handler
 }
 
 func defaultGuards() guards {
 	return guards{
-		mayRead:    func(u store.User, n store.Note) bool { return n.Owner == u.ID || u.Role == "admin" },
-		mayWrite:   func(u store.User, n store.Note) bool { return n.Owner == u.ID },
-		isAdmin:    func(u store.User) bool { return u.Role == "admin" },
-		sameOrigin: http.NewCrossOriginProtection().Handler,
+		mayRead:  func(u store.User, n store.Note) bool { return n.Owner == u.ID || u.Role == "admin" },
+		mayWrite: func(u store.User, n store.Note) bool { return n.Owner == u.ID },
+		isAdmin:  func(u store.User) bool { return u.Role == "admin" },
 	}
 }
 
 // New returns the application.
 func New() *App { return build(defaultGuards()) }
 
+// maxBody is enough for every form of this application.
+const maxBody = 64 << 10
+
+// Handler is what a server and the tests use. Who may open a page is still up to the router.
+func (a *App) Handler() (http.Handler, error) {
+	return guard.WithoutRules(a.Router, guard.Basics{MaxBody: maxBody})
+}
+
 func build(g guards) *App {
 	a := &App{Store: store.New(), Router: chi.NewRouter()}
 	r := a.Router
-	r.Use(middleware.Recoverer, headers, g.sameOrigin, middleware.RequestSize(64<<10))
+	r.Use(middleware.Recoverer)
 	r.Get("/login", func(w http.ResponseWriter, _ *http.Request) { render(w, "login", nil) })
 	r.Post("/login", a.login)
 	r.Group(func(r chi.Router) {
@@ -100,16 +109,6 @@ func (a *App) admin(g guards) http.Handler {
 	return r
 }
 
-func headers(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "same-origin")
-		h.Set("Content-Security-Policy", "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
-		next.ServeHTTP(w, r)
-	})
-}
-
 type key int
 
 const (
@@ -122,7 +121,6 @@ func note(r *http.Request) store.Note { n, _ := r.Context().Value(noteKey).(stor
 
 func (a *App) signedIn(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
 		c, err := r.Cookie("session")
 		if err != nil {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -153,7 +151,10 @@ func (a *App) note(allowed func(store.User, store.Note) bool) func(http.Handler)
 }
 
 func (a *App) edit(w http.ResponseWriter, r *http.Request) {
-	text := strings.TrimSpace(r.PostFormValue("text"))
+	if !readForm(w, r) {
+		return
+	}
+	text := strings.TrimSpace(r.PostForm.Get("text"))
 	if text == "" {
 		http.Error(w, "text is required", http.StatusUnprocessableEntity)
 		return
@@ -163,12 +164,15 @@ func (a *App) edit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) login(w http.ResponseWriter, r *http.Request) {
-	u, ok := a.Store.SignIn(r.PostFormValue("name"), r.PostFormValue("password"))
+	if !readForm(w, r) {
+		return
+	}
+	u, ok := a.Store.SignIn(r.PostForm.Get("name"), r.PostForm.Get("password"))
 	if !ok {
 		http.Error(w, "wrong name or password", http.StatusUnauthorized)
 		return
 	}
-	http.SetCookie(w, sessionCookie(a.Store.StartSession(u.ID), int(store.SessionLife.Seconds())))
+	http.SetCookie(w, guard.Cookie("session", a.Store.StartSession(u.ID), store.SessionLife))
 	http.Redirect(w, r, "/account", http.StatusSeeOther)
 }
 
@@ -176,12 +180,17 @@ func (a *App) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie("session"); err == nil {
 		a.Store.EndSession(c.Value)
 	}
-	http.SetCookie(w, sessionCookie("", -1))
+	http.SetCookie(w, guard.Cookie("session", "", -1))
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-func sessionCookie(value string, age int) *http.Cookie {
-	return &http.Cookie{Name: "session", Value: value, Path: "/", MaxAge: age, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
+// readForm says so if a body is too large. PostFormValue would return an empty text.
+func readForm(w http.ResponseWriter, r *http.Request) bool {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "this is not a form, or it is too large", http.StatusBadRequest)
+		return false
+	}
+	return true
 }
 
 var pages = template.Must(template.New("").Parse(`

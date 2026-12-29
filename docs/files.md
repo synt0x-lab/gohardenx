@@ -1,6 +1,7 @@
 # The two files of a test
 
-Both are optional. Each is a JSON file next to your test that you commit.
+Both are optional, with one exception: a test of an application with `guard.WithRules` needs the snapshot. Each is
+a JSON file next to your test that you commit.
 
 | Field of `Spec` | The file says | The test fails if |
 |---|---|---|
@@ -47,12 +48,16 @@ longer tries one of their own.
 If it is wanted, the commit shows the same lines, and a reviewer sees them.
 [This is the file](../examples/start/testdata/permissions.json) of the example.
 
-- **Read it line by line the first time.** What is wrong in it stays unnoticed.
+- **Read it line by line the first time.** What is wrong in it stays unnoticed. This matters most with
+  `guard.WithRules`: there, the application and the test have the same rules, so no attack notices a wrong one.
 - **With many users, look at the change with `git diff -U25`.** Otherwise, the name of the route can be outside of the
   lines that Git shows, and the next route is easily taken for it.
 - It has one line for each user on each route. The same application always gives the same file.
 - Routes in `LeftOut`, checks in `SkipChecks` and accepted findings are in it too. A finding that
   you accept shows as `BROKEN: gets in`.
+- With package `guard`, it can have two more parts. A file without them stays valid, and does not change.
+  - `switched_off_in_guard` lists each defence in `Off`, with its reason.
+  - `rules_not_checked` lists the rule of each route that is in `LeftOut` and has one. No attack checked it.
 - It is about who gets in. Headers, cookies and requests from other sites are not in it, and neither are
   the attacks on logins.
 
@@ -62,7 +67,7 @@ An old application may have more findings than you can repair today. With a base
 green with these, and fails for each new one. The report still counts them:
 
 ```text
-gohardenx: 0 broken, 0 inconclusive, 25 checks held, 2 accepted by the baseline
+gohardenx: 0 broken, 0 inconclusive, 26 checks held, 2 accepted by the baseline
 ```
 
 - **It can only get shorter.** An update removes what was repaired. It never adds a finding.

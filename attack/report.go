@@ -128,6 +128,10 @@ type report struct {
 	inBaseline   []*finding // accepted by it
 	notCompared  []string   // files
 
+	guards     []*metGuard
+	leftRules  []leftRule
+	otherNames []string // routes of a guard that cannot be compared with Spec.Routes
+
 	// Code in place of a defence that a request reached: one of an attack, or any.
 	ran    map[attackKind]ranOn
 	ranAny ranOn
@@ -295,11 +299,27 @@ func (r *report) String() string {
 			}
 		}
 	}
+	if len(r.leftRules) > 0 {
+		b.WriteString("\nLeft out too, although they have a rule: guard checks the same one. No attack checked\nwhether it is right:\n")
+		for _, l := range r.leftRules {
+			fmt.Fprintf(&b, "  %s: %s\n", l.route, strings.Join(inWords(l.rule), ", "))
+		}
+	}
+	if r.withoutRules() {
+		b.WriteString("\nThe application uses guard.WithoutRules. That does not check who may open a page:\nit stays the task of the application itself.\n")
+	}
+	if offs := r.switchedOff(); len(offs) > 0 {
+		b.WriteString("\nSwitched off in guard:\n")
+		for _, o := range offs {
+			fmt.Fprintf(&b, "  %s: %s\n", offInWords(o), o.Reason)
+		}
+	}
 	list := func(title string, routes []string) {
 		if len(routes) > 0 {
 			fmt.Fprintf(&b, "\n%s:\n  %s\n", title, strings.Join(routes, "\n  "))
 		}
 	}
+	list("guard serves these, as it names them. It sees other addresses than the attacks used, so\nnothing shows whether Routes has them all. Compare the two lists yourself", r.otherNames)
 	list("Held by a 4xx alone, no proof text to look for (see Request.Shows)", r.statusOnly)
 	list("Refused, but not checked whether the write took effect all the same.\nNot even an allowed write shows a change through Object.Read", r.unchecked)
 	list("An own ID together with one of another user was answered without an error.\nNothing shows whose data it was: look at such an answer once yourself", r.mixUnclear)

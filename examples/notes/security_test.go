@@ -3,6 +3,7 @@ package notes
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,66 +11,118 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/synt0x-lab/gohardenx/access"
 	"github.com/synt0x-lab/gohardenx/attack"
 )
 
 const password = "correct-horse-battery"
 
-func TestSecurity(t *testing.T) { attack.Run(t, newSpec(t, "")) }
-
-func TestDefences(t *testing.T) {
-	attack.Prove(t, newSpec, "owner-check", "admin-only", "headers", "same-origin", "cookie-flags")
+func TestSecurity(t *testing.T) {
+	a := newTestApp()
+	s := a.spec(a.handler(t))
+	// What each user can do. If somebody changes a rule, the application and this test follow it
+	// together, and only this file shows the change.
+	s.Snapshot = "testdata/permissions.json"
+	attack.Run(t, s)
 }
 
-// TestSecurityOverHTTPS attacks a server that runs on this computer.
+// TestSecurityOverHTTPS attacks a server that runs on this computer. The rules are the same as in
+// TestSecurity, which has the snapshot of them.
 func TestSecurityOverHTTPS(t *testing.T) {
-	a := newTestApp(defaultGuards())
-	server := httptest.NewTLSServer(a.Handler())
+	a := newTestApp()
+	server := httptest.NewTLSServer(a.handler(t))
 	defer server.Close()
-	s := a.spec()
+	s := a.spec(server.Config.Handler)
 	s.Target = attack.Loopback(server.URL).WithHost("notes.example.test").WithCertificate(server.Certificate())
 	attack.Run(t, s)
 }
 
-// newSpec builds the application without the defence called off. The code that
-// removes a defence exists only here, in a test file.
-func newSpec(t *testing.T, off string) attack.Spec {
-	g := defaultGuards()
-	switch off {
-	case "":
-	case "owner-check":
-		g.ownsNote = func(*user, *note) bool { return true }
-	case "admin-only":
-		g.isAdmin = func(*user) bool { return true }
-	case "headers":
-		g.headers = func(http.Header) {}
-	case "same-origin":
-		g.sameOrigin = func(h http.Handler) http.Handler { return h }
-	case "cookie-flags":
-		g.flags = func(*http.Cookie) {}
-	default:
-		t.Fatalf("unknown defence %q", off)
+// Each defence, and the routes where an attack notices its loss.
+func TestDefences(t *testing.T) {
+	one := func(defence string, routes ...string) attack.Proof {
+		return attack.Proof{Defence: defence, Routes: routes, Runs: []string{defence}}
 	}
-	return newTestApp(g).spec()
+	pages := []string{"GET /login", "GET /account", "GET /mine", "GET /notes/{id}", "GET /admin/users"}
+	attack.ProveRoutes(t, without,
+		// What guard does.
+		one("headers", pages...),
+		one("cache", pages[1:]...),
+		one("csrf", "POST /notes/{id}"),
+		one("body", "POST /login", "POST /password", "POST /notes/{id}"),
+		one("sign-in", "GET /account", "GET /mine"),
+		one("roles", "GET /admin/users", "DELETE /admin/users/{id}"),
+		one("owner", "GET /notes/{id}", "POST /notes/{id}", "DELETE /notes/{id}"),
+		// The flags of guard.Cookie. The login has to use it.
+		attack.Proof{Defence: "cookie", Routes: []string{"POST /login"}},
+		// What the application does itself.
+		attack.Proof{Defence: "list", Routes: []string{"GET /mine"}},
+		attack.Proof{Unproven: "the answer is the same redirect with and without a login", Routes: []string{"POST /logout"}},
+	)
+}
+
+// without builds the application, and takes the defence out that off names.
+func without(t *testing.T, off string) attack.Spec {
+	a, trace := newTestApp(), &attack.Trace{}
+	if off == "list" {
+		a.listed = func(*note, string) bool { return true }
+	}
+	h := a.handler(t)
+	switch off {
+	case "", "list":
+	case "cookie":
+		h = plainCookies(h)
+	default:
+		h = attack.Without(t, h, trace, off)
+	}
+	s := a.spec(h)
+	s.Trace = trace
+	return s
+}
+
+// plainCookies removes what guard.Cookie adds to the name and the value.
+func plainCookies(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := httptest.NewRecorder()
+		next.ServeHTTP(rec, r)
+		answer := rec.Result()
+		cookies := answer.Cookies()
+		answer.Header.Del("Set-Cookie")
+		maps.Copy(w.Header(), answer.Header)
+		for _, c := range cookies {
+			http.SetCookie(w, &http.Cookie{Name: c.Name, Value: c.Value, MaxAge: c.MaxAge})
+		}
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(rec.Body.Bytes())
+	})
 }
 
 type testApp struct {
 	*App
-	ids map[string]int
+	ids    map[string]int
+	served http.Handler
 }
 
-func newTestApp(g guards) *testApp {
-	a := &testApp{App: newApp(g, 1), ids: map[string]int{}} // one round: these passwords protect nothing
+func newTestApp() *testApp {
+	a := &testApp{App: newApp(1), ids: map[string]int{}} // one round: these passwords protect nothing
 	for name, role := range map[string]string{"anna": "user", "ben": "user", "admin": "admin"} {
 		a.ids[name] = a.AddUser(name, name+"@example.test", role, password)
 	}
 	return a
 }
 
-func (a *testApp) spec() attack.Spec {
+// handler returns the complete application, which the logins of the test use too.
+func (a *testApp) handler(t *testing.T) http.Handler {
+	t.Helper()
+	h, err := a.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.served = h
+	return h
+}
+
+func (a *testApp) spec(h http.Handler) attack.Spec {
 	return attack.Spec{
-		Target:     attack.Handler(a.Handler()),
+		Target:     attack.Handler(h),
 		Routes:     a.Routes(),
 		LoginCheck: "GET /account",
 		Actors: []attack.Actor{
@@ -77,24 +130,15 @@ func (a *testApp) spec() attack.Spec {
 			{Name: "ben", Role: "user", Login: a.loginAs("ben"), Sees: "ben@example.test"},
 			{Name: "admin", Role: "admin", Login: a.loginAs("admin"), Sees: "admin@example.test"},
 		},
-		Rules: access.Rules{
-			"GET /login":               access.Public,
-			"POST /login":              access.Public,
-			"POST /logout":             access.SignedIn,
-			"GET /account":             access.SignedIn,
-			"POST /password":           access.SignedIn,
-			"GET /mine":                access.SignedIn,
-			"GET /notes/{id}":          access.AnyOf(access.Owner("note"), access.Roles("admin")),
-			"POST /notes/{id}":         access.Owner("note"),
-			"DELETE /notes/{id}":       access.Owner("note"),
-			"GET /admin/users":         access.Roles("admin").On("user"),
-			"DELETE /admin/users/{id}": access.Roles("admin").On("user"),
-		},
+		Rules: a.rules,
 		Requests: map[string]attack.Request{
-			"POST /login": {Body: attack.Form(url.Values{"name": {"anna"}, "password": {password}})},
+			"GET /login":   {Shows: "Sign in"},
+			"POST /login":  {Body: attack.Form(url.Values{"name": {"anna"}, "password": {password}}), MaxBody: maxBody},
+			"GET /account": {Shows: "Your account"},
+			"GET /mine":    {Shows: "Your notes"},
 			// The same password again, so that the next login still works.
-			"POST /password":   {Body: attack.Form(url.Values{"current": {password}, "new": {password}})},
-			"POST /notes/{id}": {Body: attack.Form(url.Values{"text": {attack.Marker}})},
+			"POST /password":   {Body: attack.Form(url.Values{"current": {password}, "new": {password}}), MaxBody: maxBody},
+			"POST /notes/{id}": {Body: attack.Form(url.Values{"text": {attack.Marker}}), MaxBody: maxBody},
 		},
 		Objects: map[string]attack.Object{
 			"note": {New: a.newNote, Missing: attack.Params{"id": "999999"}, Read: "GET /notes/{id}"},
@@ -112,7 +156,7 @@ func (a *testApp) loginAs(name string) func() (attack.Auth, error) {
 		req := httptest.NewRequest("POST", "/login", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		rec := httptest.NewRecorder()
-		a.Handler().ServeHTTP(rec, req)
+		a.served.ServeHTTP(rec, req)
 		cookies := rec.Result().Cookies()
 		if len(cookies) != 1 {
 			return nil, errors.New("no session cookie")

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/synt0x-lab/gohardenx/internal/seam"
 )
 
 // The tools in this file and in queries.go take a defence out from the outside, for the build
@@ -18,6 +20,66 @@ import (
 //
 // If a tool finds nothing to take out, Prove would call a good defence unguarded. So each of them
 // writes a line at the end of the test then.
+
+// Without returns the handler of package guard with one of its defences taken out. h itself does not
+// change.
+//
+//	h, err := guard.WithoutRules(app, guard.Basics{})
+//	...
+//	trace := &attack.Trace{}
+//	if off != "" {
+//		h = attack.Without(t, h, trace, off)
+//	}
+//	return attack.Spec{Target: attack.Handler(h), Trace: trace, ...}
+//
+// defence is "headers", "cache", "csrf" or "body". "cache" is Cache-Control: no-store, and "headers" are
+// all others that guard sets. Where the defence would have looked at a request, Without calls
+// trace.Ran with its name, so a Proof can have it in Runs. trace may be nil.
+//
+// The attacks notice the loss of "body" only on a route with Request.MaxBody.
+//
+// The handler of guard.WithRules has three more, for the rules. An error of User or Owns still refuses
+// the request without them, and access.Nobody stays closed.
+//
+//   - "sign-in": a visitor counts as somebody who is signed in, and is the zero User. So whoever sends
+//     no login gets in where the rule has access.SignedIn. A visitor still has no role and owns
+//     nothing: where the rule has only Roles and Owner, these refuse the request as well, and the
+//     loss of "sign-in" shows nothing. Prove "roles" or "owner" there.
+//   - "roles": whoever is signed in has each role that the rule names, also in WithRole.
+//   - "owner": every object in the address, of each kind, belongs to whoever is signed in and has a
+//     role from WithRole, if there is one.
+//
+// For these three, Without calls trace.Ran only where a request gets in because of the loss, and not
+// wherever the defence would have looked. So name them in Runs: where another part of the rule refuses
+// the same request, the Proof is then UNPROVEN and says that no attack got that far. Without Runs, it
+// would be UNGUARDED, as if the test had missed something.
+//
+// h must be the handler that guard returned, before anything else is put around it.
+func Without(t testing.TB, h http.Handler, trace *Trace, defence string) http.Handler {
+	t.Helper()
+	onlyInTests()
+	if seam.Without == nil {
+		t.Fatal("gohardenx: Without needs the handler that package guard returned")
+	}
+	var ran atomic.Bool
+	out, err := seam.Without(h, defence, func() {
+		ran.Store(true)
+		trace.Ran(defence)
+	})
+	if err != nil {
+		t.Fatalf("gohardenx: Without: %v", err)
+	}
+	t.Cleanup(func() {
+		switch {
+		case ran.Load():
+		case slices.Contains([]string{"sign-in", "roles", "owner"}, defence):
+			t.Logf("gohardenx: Without has taken out %q, and no request got in because of that: none tried it, or another part of the rule refused it as well", defence)
+		default:
+			t.Logf("gohardenx: Without had nothing to take out: %q would have looked at no request", defence)
+		}
+	})
+	return out
+}
 
 // DropHeaders removes headers from every answer of next, to show that the attacks notice when
 // they are missing.

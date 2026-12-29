@@ -1,15 +1,22 @@
 // Package start is the application in the README: notes that belong to somebody, and a page
 // for administrators. Everything is kept in memory.
+//
+// To begin with it, copy app.go, security_test.go, defences_test.go and testdata/permissions.json. The
+// other files are about gohardenx itself, and most of them work only in its repository.
 package start
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
 	"html"
 	"net/http"
 	"strconv"
 	"sync"
+	"time"
 
+	"github.com/synt0x-lab/gohardenx/access"
+	"github.com/synt0x-lab/gohardenx/guard"
 	"github.com/synt0x-lab/gohardenx/route"
 )
 
@@ -18,89 +25,119 @@ type user struct{ name, email, role string }
 type note struct{ owner, text string }
 
 type app struct {
-	mux route.Mux
+	mux   route.Mux
+	rules access.Rules
 
 	mu       sync.Mutex
 	users    map[string]user
 	notes    map[int]note
-	sessions map[string]string // the user of each session
-
-	// Decisions that keep people out. Only tests replace them.
-	ownsNote func(user, note) bool
-	isAdmin  func(user) bool
+	sessions map[string]session // by the value of the cookie
 }
 
+type session struct {
+	user    string
+	expires time.Time
+}
+
+const sessionLife = 12 * time.Hour
+
 func newApp() *app {
-	a := &app{
-		users: map[string]user{}, notes: map[int]note{}, sessions: map[string]string{},
-		ownsNote: func(u user, n note) bool { return n.owner == u.name },
-		isAdmin:  func(u user) bool { return u.role == "admin" },
+	a := &app{users: map[string]user{}, notes: map[int]note{}, sessions: map[string]session{}}
+	a.mux.HandleFunc("GET /account", a.account)
+	a.mux.HandleFunc("GET /notes/{id}", a.readNote)
+	a.mux.HandleFunc("POST /notes/{id}", a.editNote)
+	a.mux.HandleFunc("GET /admin/users", a.listUsers)
+
+	// Who may use each route. The application obeys this list, and the test reads the same one. So
+	// the test cannot know whether a rule is what you want: read each line.
+	a.rules = access.Rules{
+		"GET /account":     access.SignedIn,
+		"GET /notes/{id}":  access.Owner("note"),
+		"POST /notes/{id}": access.Owner("note"),
+		"GET /admin/users": access.Roles("admin"),
 	}
-	a.mux.HandleFunc("GET /account", a.signedIn(a.account))
-	a.mux.HandleFunc("GET /notes/{id}", a.signedIn(a.readNote))
-	a.mux.HandleFunc("POST /notes/{id}", a.signedIn(a.editNote))
-	a.mux.HandleFunc("GET /admin/users", a.signedIn(a.listUsers))
 	return a
 }
 
-// ServeHTTP is what a server and the tests use.
-func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h := w.Header()
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("X-Frame-Options", "DENY")
-	h.Set("Referrer-Policy", "same-origin")
-	h.Set("Content-Security-Policy", "default-src 'none'; form-action 'self'")
-	h.Set("Cache-Control", "no-store")
-	http.NewCrossOriginProtection().Handler(&a.mux).ServeHTTP(w, r)
+// handler is what a server and the tests use. A request reaches its route only if the rule allows it.
+// Call it once, after the last route. A route without a rule is an error.
+func (a *app) handler() (http.Handler, error) {
+	return guard.WithRules(&a.mux, a.config())
 }
 
-func (a *app) signedIn(next func(http.ResponseWriter, *http.Request, user)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie("session")
-		if err != nil {
-			http.Error(w, "please sign in", http.StatusUnauthorized)
-			return
-		}
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		u, ok := a.users[a.sessions[c.Value]]
-		if !ok {
-			http.Error(w, "please sign in", http.StatusUnauthorized)
-			return
-		}
-		next(w, r, u)
+func (a *app) config() guard.Config {
+	return guard.Config{
+		Rules: a.rules,
+		Roles: []string{"user", "admin"},
+		User:  a.whoSent,
+		Owns:  guard.Owns{"note": a.ownsNote},
 	}
 }
 
-func (a *app) account(w http.ResponseWriter, _ *http.Request, u user) { page(w, u.email) }
+// whoSent finds out who sent a request. The zero User is a visitor.
+func (a *app) whoSent(r *http.Request) (guard.User, error) {
+	c, err := r.Cookie("session")
+	if err != nil {
+		return guard.User{}, nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.sessions[c.Value]
+	u, ok := a.users[s.user]
+	if !ok || !time.Now().Before(s.expires) {
+		return guard.User{}, nil
+	}
+	return guard.User{ID: u.name, Roles: []string{u.role}}, nil
+}
 
-func (a *app) readNote(w http.ResponseWriter, r *http.Request, u user) {
+// ownsNote says whether the note in the address belongs to the user. id has what stands for {id}.
+func (a *app) ownsNote(_ context.Context, u guard.User, id map[string]string) (bool, error) {
+	number, _ := strconv.Atoi(id["id"])
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n, ok := a.notes[number]
+	return ok && n.owner == u.ID, nil
+}
+
+func (a *app) account(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	page(w, "Your account: "+a.users[guard.UserOf(r).ID].email)
+}
+
+func (a *app) readNote(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.Atoi(r.PathValue("id"))
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	n, ok := a.notes[id]
-	if !ok || !a.ownsNote(u, n) {
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
 	page(w, n.text)
 }
 
-func (a *app) editNote(w http.ResponseWriter, r *http.Request, u user) {
+func (a *app) editNote(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil { // also if the body is too large, which PostFormValue does not say
+		http.Error(w, "this is not a form, or it is too large", http.StatusBadRequest)
+		return
+	}
 	id, _ := strconv.Atoi(r.PathValue("id"))
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	n, ok := a.notes[id]
-	if !ok || !a.ownsNote(u, n) {
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
-	n.text = r.PostFormValue("text")
+	n.text = r.PostForm.Get("text")
 	a.notes[id] = n
 	page(w, n.text)
 }
 
-func (a *app) listUsers(w http.ResponseWriter, r *http.Request, u user) {
-	if !a.isAdmin(u) {
-		http.NotFound(w, r)
-		return
-	}
+func (a *app) listUsers(w http.ResponseWriter, _ *http.Request) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	for _, u := range a.users {
 		page(w, u.email)
 	}
@@ -116,8 +153,8 @@ func (a *app) startSession(name string) *http.Cookie {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	token := rand.Text()
-	a.sessions[token] = name
-	return &http.Cookie{Name: "session", Value: token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
+	a.sessions[token] = session{name, time.Now().Add(sessionLife)}
+	return guard.Cookie("session", token, sessionLife)
 }
 
 func (a *app) addUser(name, role string) {

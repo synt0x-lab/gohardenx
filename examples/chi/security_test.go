@@ -1,7 +1,9 @@
 package app
 
 import (
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"testing"
@@ -15,27 +17,77 @@ import (
 
 func TestSecurity(t *testing.T) { attack.Run(t, newSpec(t, "")) }
 
+// Each defence, and the routes where an attack notices its loss.
 func TestDefences(t *testing.T) {
-	attack.Prove(t, newSpec, "owner-check", "admin-only", "same-origin")
+	const read, write, remove = "GET /notes/{id}/{$}", "POST /notes/{id}/{$}", "DELETE /notes/{id}/{$}"
+	private := []string{"GET /account", "GET /notes", read, "GET /export/{id}", "GET /admin/users"} // with personal data
+	// What guard does.
+	basic := func(defence string, routes ...string) attack.Proof {
+		return attack.Proof{Defence: defence, Routes: routes, Runs: []string{defence}}
+	}
+	attack.ProveRoutes(t, newSpec,
+		basic("headers", append([]string{"GET /login", "GET /admin/{$}"}, private...)...),
+		basic("cache", private...),
+		basic("csrf", write),
+		basic("body", "POST /login", write),
+		// The flags of guard.Cookie. The login has to use it.
+		attack.Proof{Defence: "cookie", Routes: []string{"POST /login"}},
+		// What the application does itself.
+		attack.Proof{Defence: "owner-check", Routes: []string{read, write, remove, "GET /export/{id}", "GET /notes"}},
+		attack.Proof{Defence: "admin-only", Routes: []string{"GET /admin/{$}", "GET /admin/users"}},
+		attack.Proof{Unproven: "the answer is the same redirect with and without a login", Routes: []string{"POST /logout"}},
+	)
 }
 
 // newSpec builds the application without the defence called off. The code that
 // removes a defence exists only here, in a test file.
 func newSpec(t *testing.T, off string) attack.Spec {
-	g := defaultGuards()
+	g, trace := defaultGuards(), &attack.Trace{}
 	switch off {
-	case "":
 	case "owner-check":
 		g.mayRead = func(store.User, store.Note) bool { return true }
 		g.mayWrite = g.mayRead
 	case "admin-only":
 		g.isAdmin = func(store.User) bool { return true }
-	case "same-origin":
-		g.sameOrigin = func(h http.Handler) http.Handler { return h }
-	default:
-		t.Fatalf("unknown defence %q", off)
 	}
-	return spec(t, build(g))
+	a := build(g)
+	s := spec(t, a)
+	s.Trace = trace
+	switch off {
+	case "", "owner-check", "admin-only":
+	case "cookie":
+		s.Target = attack.Handler(plainCookies(guarded(t, a)))
+	default:
+		s.Target = attack.Handler(attack.Without(t, guarded(t, a), trace, off))
+	}
+	return s
+}
+
+// guarded returns what a server also uses.
+func guarded(t *testing.T, a *App) http.Handler {
+	t.Helper()
+	h, err := a.Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+// plainCookies removes what guard.Cookie adds to the name and the value.
+func plainCookies(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := httptest.NewRecorder()
+		next.ServeHTTP(rec, r)
+		answer := rec.Result()
+		cookies := answer.Cookies()
+		answer.Header.Del("Set-Cookie")
+		maps.Copy(w.Header(), answer.Header)
+		for _, c := range cookies {
+			http.SetCookie(w, &http.Cookie{Name: c.Name, Value: c.Value, MaxAge: c.MaxAge})
+		}
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(rec.Body.Bytes())
+	})
 }
 
 func spec(t *testing.T, a *App) attack.Spec {
@@ -52,7 +104,7 @@ func spec(t *testing.T, a *App) attack.Spec {
 		}}
 	}
 	return attack.Spec{
-		Target:     attack.Handler(a.Router),
+		Target:     attack.Handler(guarded(t, a)),
 		Routes:     routes,
 		LoginCheck: "GET /account",
 		Actors:     []attack.Actor{actor("anna", "user", "correct-horse"), actor("ben", "user", ""), actor("root", "admin", "")},
@@ -71,8 +123,8 @@ func spec(t *testing.T, a *App) attack.Spec {
 		},
 		Requests: map[string]attack.Request{
 			"GET /admin/{$}":       {Shows: "Administration"},
-			"POST /login":          {Body: attack.Form(url.Values{"name": {"anna"}, "password": {"correct-horse"}})},
-			"POST /notes/{id}/{$}": {Body: attack.Form(url.Values{"text": {attack.Marker}})},
+			"POST /login":          {Body: attack.Form(url.Values{"name": {"anna"}, "password": {"correct-horse"}}), MaxBody: maxBody},
+			"POST /notes/{id}/{$}": {Body: attack.Form(url.Values{"text": {attack.Marker}}), MaxBody: maxBody},
 		},
 		Objects: map[string]attack.Object{
 			"note": {Read: "GET /notes/{id}/{$}", Missing: attack.Params{"id": "999999"}, New: func(owner, marker string) (attack.Params, error) {

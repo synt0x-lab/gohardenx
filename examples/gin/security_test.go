@@ -89,6 +89,16 @@ func spec(t *testing.T, a *App) attack.Spec {
 	}
 }
 
+// guard.WithoutRules around an application that has none of these defences itself.
+func TestWithoutRules(t *testing.T) {
+	sampletest.Guarded(t, "POST /notes/{id}", func(t *testing.T) (http.Handler, attack.Spec) {
+		g := defaultGuards()
+		g.sameOrigin = func(*http.Request) error { return nil }
+		a := build(g)
+		return a.Engine, spec(t, a)
+	})
+}
+
 func TestWiring(t *testing.T) { sampletest.Wiring(t, "security_test.go", "spec") }
 
 // A faulty version: no check of the owner or of the role, and a route without a rule.

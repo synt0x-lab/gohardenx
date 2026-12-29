@@ -611,7 +611,7 @@ func TestChangeRequestsWithAServer(t *testing.T) {
 }
 
 func TestToolsOnlyInTests(t *testing.T) {
-	for _, tool := range []string{"DropHeaders", "ChangeRequests", "ReplaceQueries"} {
+	for _, tool := range []string{"Without", "DropHeaders", "ChangeRequests", "ReplaceQueries"} {
 		out, err := exec.Command("go", "run", "./testdata/realtools", tool).CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "panic: attack: only available in a test binary") {
 			t.Errorf("%s: got %v\n%s", tool, err, out)

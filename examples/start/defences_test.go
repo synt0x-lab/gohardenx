@@ -7,17 +7,17 @@ import (
 )
 
 func TestDefences(t *testing.T) {
-	attack.Prove(t, func(t *testing.T, off string) attack.Spec {
-		a := newApp()
-		switch off {
-		case "":
-		case "owner-check":
-			a.ownsNote = func(user, note) bool { return true }
-		case "admin-only":
-			a.isAdmin = func(user) bool { return true }
-		default:
-			t.Fatalf("unknown defence %q", off)
-		}
-		return spec(a)
-	}, "owner-check", "admin-only")
+	attack.Prove(t, without, "headers", "cache", "csrf", "body", "sign-in", "roles", "owner")
+}
+
+// without builds the application, and takes the defence out that off names.
+func without(t *testing.T, off string) attack.Spec {
+	a, trace := newApp(), &attack.Trace{}
+	h := guarded(t, a)
+	if off != "" {
+		h = attack.Without(t, h, trace, off)
+	}
+	s := spec(a, h)
+	s.Trace = trace
+	return s
 }

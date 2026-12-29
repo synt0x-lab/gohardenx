@@ -845,6 +845,8 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 		}
 		out = r.spec.Target.do(req)
 	})
+	login, _ := parsePattern(r.spec.LoginCheck)
+	r.report.meet(p, req.URL.EscapedPath(), out.guard, p.withMethod("") == login.withMethod(""))
 	if !r.kind.isNew() {
 		r.report.ranAny.add(p.String(), ran)
 	}

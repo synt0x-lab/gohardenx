@@ -19,6 +19,8 @@ func main() {
 	switch os.Args[1] {
 	case "DropHeaders":
 		attack.DropHeaders(fake{}, http.NotFoundHandler(), "X")
+	case "Without":
+		attack.Without(fake{}, http.NotFoundHandler(), nil, "csrf")
 	case "ChangeRequests":
 		attack.ChangeRequests(fake{}, http.NotFoundHandler(), func(*http.Request) {})
 	case "ReplaceQueries":

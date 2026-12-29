@@ -1,4 +1,4 @@
-package notes
+package handmade
 
 import (
 	"crypto/rand"

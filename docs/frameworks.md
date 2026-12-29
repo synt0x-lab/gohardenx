@@ -6,8 +6,8 @@ and nothing would tell you. So each adapter names what it cannot translate in an
 
 | Framework, tested with | List of routes | How to attack it | Sample |
 |---|---|---|---|
-| `net/http` of Go 1.26 | `route.Mux` | `attack.Handler(mux)` | [notes](../examples/notes) |
-| chi v5.5.0 | `adapters/chiroute` | `attack.Handler(router)` | [chi](../examples/chi) |
+| `net/http` of Go 1.26 | `route.Mux` | `attack.Handler(mux)`, or what wraps it | [notes](../examples/notes) |
+| chi v5.5.0 | `adapters/chiroute` | `attack.Handler(router)`, or what wraps it | [chi](../examples/chi) |
 | Gin v1.12.0 | `adapters/ginroute` | `attack.Handler(engine)` | [gin](../examples/gin) |
 | Echo v5.4.7 | `adapters/echoroute` | `attack.Handler(e)` | [echo](../examples/echo) |
 | Echo v4.16.6 | `adapters/echov4route` | `attack.Handler(e)`, and `WithHost` for each `e.Host` | [echov4](../examples/echov4) |
@@ -17,6 +17,24 @@ and nothing would tell you. So each adapter names what it cannot translate in an
 | Huma v2.41.0 | that of the router below it | `attack.Handler(router)` | [huma](../examples/huma), with chi |
 
 Each adapter and each sample is a Go module of its own. An adapter needs only its framework.
+
+## Package guard with a framework
+
+Use `guard.WithoutRules`. It takes any `http.Handler`: a router, or `adaptor.FiberApp(app)`. `guard.WithRules` needs a
+`route.Mux`, so it is only for `net/http`. The [chi sample](../examples/chi/app.go) shows a complete application, and
+the samples of the other frameworks have a test with `guard` in front, `TestWithoutRules`.
+
+- **Serve the handler that `guard` returns,** with `http.Server`. `Run` of Gin, `Start` of Echo and `Listen` of Fiber start
+  the router inside. Then none of these defences is there, and no test notices it.
+- If your framework sets the same headers, one of the two is enough. Fiber's adaptor adds its headers to those of
+  `guard`, and a browser follows both policies. Take the middleware of the framework out, or switch
+  `headers` off in `guard`.
+- `Off` switches a defence off, on one route or everywhere. What its `Route` fits depends on the way:
+
+  | | `Route` is | Example |
+  |---|---|---|
+  | `WithoutRules` | a method and one exact address, without placeholders | `POST /webhooks/stripe` |
+  | `WithRules` | a route from `Rules`, as it is written there | `POST /webhooks/{name}` |
 
 ## Known limits
 
@@ -62,6 +80,9 @@ your framework limits by itself:
 
 - `adaptor.FiberApp` refuses a body over the `BodyLimit` of Fiber, which is 4 MiB by default. A lower
   `MaxBody` is BROKEN if nothing else limits the body, because Fiber reads up to its own limit.
+- `guard` refuses a body over `Basics.MaxBody`, which is 1 MiB by default, or over the limit of the route in
+  `MaxBodyOn`. If the client does not say how long the body is, your handler gets the error when it reads. Behind
+  `guard`, `adaptor.FiberApp` then answers 500, and not 413. Your handler does not run.
 - `ParseForm` of `net/http` stops at 10 MiB if you set no limit. That counts for forms, and not for
   JSON or files.
 
@@ -74,6 +95,6 @@ Only `Content-Length`, the `Content-Type` of an empty answer and the content for
 So `attack.Handler` is enough. `attack.Loopback` works too.
 
 Fiber uses the memory of a request again for the next one. Text that is kept, such as
-`c.FormValue("text")`, must be copied with `strings.Clone`, or `Immutable` must be on. In the
-sample without the copy, a note turned into the name that somebody else typed into the login
-form. **gohardenx did not notice that.** The sample has a test of its own for it.
+`c.FormValue("text")`, must be copied with `strings.Clone`, or `Immutable` must be on. Without
+the copy, a stored note can turn into the text of a later request, even of another user. **gohardenx does not check for
+that.** Write a test of your own, like `TestKeptText` in the [sample](../examples/fiber/security_test.go).

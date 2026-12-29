@@ -25,8 +25,9 @@ GOPROXY="file://$tmp/proxy,file://$(go env GOMODCACHE)/cache/download,$(go env G
 export GOPROXY GOMODCACHE="$tmp/cache" GONOSUMDB="$path,$path/*" GOFLAGS=-mod=mod GOWORK=off
 
 echo "== the application of the README, with the core"
-mkdir "$tmp/start"
+mkdir -p "$tmp/start/testdata"
 cp examples/start/{app,security_test,defences_test}.go "$tmp/start"
+cp examples/start/testdata/permissions.json "$tmp/start/testdata"
 cd "$tmp/start"
 go mod init example.test/start
 go get "$path@$version"

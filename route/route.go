@@ -4,9 +4,13 @@
 package route
 
 import (
+	"log/slog"
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
+
+	"github.com/synt0x-lab/gohardenx/internal/seam"
 )
 
 // Fallback is the pattern for what no other route serves, for routers that keep that handler
@@ -29,15 +33,23 @@ type Mux struct {
 	mux      http.ServeMux
 	mu       sync.Mutex
 	patterns []string
+	handlers []http.Handler // of the patterns
+	taken    atomic.Bool    // by guard.WithRules
+	told     sync.Once
 }
 
 // Handle registers a handler. Like http.ServeMux, it panics if the pattern is
-// invalid or conflicts with another one.
+// invalid or conflicts with another one. It also panics if the Mux was given to guard.WithRules: a
+// route that is registered later would have no rule.
 func (m *Mux) Handle(pattern string, h http.Handler) {
-	m.mux.Handle(pattern, h)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.taken.Load() {
+		panic("route: the Mux was given to guard.WithRules, so no route can be added: " + pattern)
+	}
+	m.mux.Handle(pattern, h)
 	m.patterns = append(m.patterns, pattern)
+	m.handlers = append(m.handlers, h)
 }
 
 // HandleFunc registers a handler function.
@@ -48,8 +60,35 @@ func (m *Mux) HandleFunc(pattern string, h func(http.ResponseWriter, *http.Reque
 	m.Handle(pattern, http.HandlerFunc(h))
 }
 
-// ServeHTTP dispatches the request like http.ServeMux.
-func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) { m.mux.ServeHTTP(w, r) }
+// ServeHTTP dispatches the request like http.ServeMux. If the Mux was given to guard.WithRules, it
+// answers every request with 500: nothing would check the rules here. Serve the handler that WithRules
+// returned.
+func (m *Mux) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if m.taken.Load() {
+		m.told.Do(func() {
+			slog.Error("route: this Mux was given to guard.WithRules and answers nothing itself; serve the handler that WithRules returned")
+		})
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+	m.mux.ServeHTTP(w, r)
+}
+
+func init() {
+	seam.Take = func(mux any) ([]seam.Route, bool) {
+		m := mux.(*Mux)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.taken.Swap(true) {
+			return nil, false
+		}
+		out := make([]seam.Route, len(m.patterns))
+		for i, p := range m.patterns {
+			out[i] = seam.Route{Pattern: p, Handler: m.handlers[i]}
+		}
+		return out, true
+	}
+}
 
 // Routes returns the registered patterns in the order of registration.
 func (m *Mux) Routes() []string {

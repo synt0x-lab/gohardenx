@@ -17,14 +17,20 @@ import (
 func Run(t testing.TB, spec Spec) {
 	t.Helper()
 	onlyInTests()
-	r := check(spec)
-	r.files(spec, t.Name())
+	r := checkWithFiles(spec, t.Name())
 	if r.green() {
 		t.Log("\n" + r.String())
 		return
 	}
 	t.Errorf("\n%s\nRun again: go test -run '^%s$'", r, t.Name())
 	summarize(t, t.Name(), r, r.brief()...)
+}
+
+func checkWithFiles(spec Spec, test string) *report {
+	r := check(spec)
+	r.files(spec, test)
+	r.needSnapshot(spec)
+	return r
 }
 
 func onlyInTests() {
@@ -86,6 +92,7 @@ func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 	if !r.validate() || !r.checkAnonymous() {
 		return r.report
 	}
+	r.dropLeftRules()
 	r.coverage()
 	if only == nil {
 		for _, kind := range sortedKeys(r.compared) { // last, because it is no attack and creates an object
@@ -101,6 +108,10 @@ func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 	r.sayWhoSends()
 	r.attackSessions()
 	r.judgeCookies()
+	if only == nil {
+		r.explainLeftRules()
+		r.compareRoutes()
+	}
 	r.report.accept(slices.DeleteFunc(slices.Clone(spec.Exceptions), func(e Exception) bool { return only != nil && !only[e.route()] }))
 	return r.report
 }
@@ -256,15 +267,21 @@ func (r *runner) checkAnonymous() bool {
 
 var commonMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 
+// registered returns the routes as reports write them.
+func (s Spec) registered() map[string]bool {
+	out := map[string]bool{}
+	for _, name := range s.Routes {
+		if p, err := parsePattern(name); err == nil {
+			out[p.String()] = true
+		}
+	}
+	return out
+}
+
 // coverage pairs routes with rules and attacks each pair.
 func (r *runner) coverage() {
 	used := map[string]bool{}
-	registered := map[string]bool{}
-	for _, s := range r.spec.Routes {
-		if p, err := parsePattern(s); err == nil {
-			registered[p.String()] = true
-		}
-	}
+	registered := r.spec.registered()
 	rules := map[string]access.Rule{} // by normalized pattern
 	for _, key := range sortedKeys(r.spec.Rules) {
 		p, err := parsePattern(key)
