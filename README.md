@@ -397,7 +397,8 @@ GUARDED  owner: without it, these are broken
 ```
 
 The time limits belong to the server and not to the handler. To take them out, give `attack.Server` an
-`http.Server` that has none, as `TestTimeLimits` in the [same file](examples/start/defences_test.go) does.
+`http.Server` that has none, as `TestTimeLimits` in the [same file](examples/start/defences_test.go) does. Only `Prove`
+notices that: `ProveRoutes` tries no slow clients.
 
 `Prove` is content if one route shows the loss, and lists the routes that showed none.
 `attack.ProveRoutes` asks for every route that is attacked. If a route needs no proof, say why in `Unproven`. `without`

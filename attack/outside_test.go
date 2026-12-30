@@ -475,9 +475,9 @@ func TestRedirectInJSON(t *testing.T) {
 		"named, and it never leads on":  {"next", func(string) bool { return false }, nil, 0, plain, []string{"next"}, "", listed},
 		"known fields only":             {"next", anywhere, []string{"name", "next"}, 400, plain, nil, "", refused},
 		"other fields are a fault":      {"next", anywhere, []string{"name", "next"}, 500, plain, nil, "", refused},
-		"in the body, and nobody names": {"next", anywhere, nil, 0, JSON(map[string]string{"name": "anna", "next": "/me"}), nil, "", "If another\none does, name it in Request.RedirectIn:\n  POST /login\n"},
-		"the same in another case":      {"next", anywhere, nil, 0, JSON(map[string]string{"name": "anna", "Next": "/me"}), nil, "", "If another\none does, name it in Request.RedirectIn:\n  POST /login\n"},
-		"in the body, others fail":      {"next", anywhere, []string{"name", "next"}, 500, JSON(map[string]string{"name": "anna", "next": "/me"}), nil, "", refused},
+		"in the body, and nobody names": {"next", anywhere, nil, 0, JSON(map[string]string{"name": "anna", "next": "/me"}), nil, openRedirect, "in the field next of the JSON body"},
+		"the same in another case":      {"next", anywhere, nil, 0, JSON(map[string]string{"name": "anna", "Next": "/me"}), nil, openRedirect, "in the field next of the JSON body"},
+		"in the body, others fail":      {"next", anywhere, []string{"name", "next"}, 500, JSON(map[string]string{"name": "anna", "next": "/me"}), nil, openRedirect, refused},
 		"a list":                        {"next", anywhere, nil, 0, JSON([]string{"anna"}), nil, "", ""},
 	} {
 		a, both := newTiny(), false

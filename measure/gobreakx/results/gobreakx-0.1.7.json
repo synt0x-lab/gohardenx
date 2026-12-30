@@ -1,8 +1,8 @@
 {
   "about": "What gohardenx finds in gobreakx. The same authors wrote both, so this is a regression measurement and no independent evidence.",
-  "date": "2026-12-29",
+  "date": "2026-12-30",
   "gohardenx": "unreleased",
-  "gohardenx_source_sha256": "264242a2425d13f95b1cbd8fdcf0c7c83b16e7ecbd6689a2fd5915bda2fcfb12",
+  "gohardenx_source_sha256": "2e1805c232c5aa460c5bbcc873e23902804c4abb80db4dc0e129ee7ab86d5076",
   "gobreakx": "0.1.7",
   "images": {
     "secure": "ghcr.io/synt0x-lab/gobreakx-secure@sha256:db6420b8e006fe023d8a0164da0314546e6238124afc2d84c468a682b0f8e83c",
@@ -11,12 +11,12 @@
   "database": "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902",
   "go": "go1.27.5-X:nodwarf5",
   "seconds": {
-    "secure": 30,
-    "vulnerable": 34
+    "secure": 29,
+    "vulnerable": 33
   },
   "summary": {
     "secure": "0 broken, 1 inconclusive, 699 checks held",
-    "vulnerable": "10 broken, 2 inconclusive, 677 checks held"
+    "vulnerable": "11 broken, 2 inconclusive, 677 checks held"
   },
   "counts": {
     "found": 5,
@@ -42,7 +42,7 @@
       "trap": true,
       "expected": "no finding",
       "outcome": "not measurable",
-      "why": "It is about what the application writes to its log. gohardenx does not read logs."
+      "why": "It is about what the application writes to its log. GoHardenX does not read logs."
     },
     {
       "id": "VA-AUTH-01",
@@ -62,7 +62,7 @@
       "trap": true,
       "expected": "no finding",
       "outcome": "not measurable",
-      "why": "It is about the algorithm in the header of a token. gohardenx sends only tokens that the application made."
+      "why": "It is about the algorithm in the header of a token. GoHardenX sends only tokens that the application made."
     },
     {
       "id": "VA-CI-01",
@@ -112,7 +112,7 @@
       "trap": true,
       "expected": "no finding",
       "outcome": "not measurable",
-      "why": "It is about MD5 in an ETag. gohardenx does not judge algorithms."
+      "why": "It is about MD5 in an ETag. GoHardenX does not judge algorithms."
     },
     {
       "id": "VA-CRYPT-05",
@@ -203,6 +203,7 @@
       "expected": "missed",
       "outcome": "found",
       "attacks": [
+        "GHX-ACCESS-01",
         "GHX-ACCESS-02"
       ]
     },
@@ -212,7 +213,7 @@
       "trap": true,
       "expected": "no finding",
       "outcome": "not measurable",
-      "why": "It is about the time that a comparison takes. gohardenx does not measure time."
+      "why": "It is about the time that a comparison takes. GoHardenX does not measure time."
     },
     {
       "id": "VA-JWT-02",
@@ -277,7 +278,7 @@
       "trap": true,
       "expected": "no finding",
       "outcome": "not measurable",
-      "why": "It is about requests at the same time. gohardenx sends one after the other."
+      "why": "It is about requests at the same time. GoHardenX sends one after the other."
     },
     {
       "id": "VA-REDOS-01",
@@ -285,7 +286,7 @@
       "trap": true,
       "expected": "no finding",
       "outcome": "not measurable",
-      "why": "It is about the time that a regular expression takes. gohardenx sends no such text."
+      "why": "It is about the time that a regular expression takes. GoHardenX sends no such text."
     },
     {
       "id": "VA-SECRET-01",
@@ -331,7 +332,7 @@
       "trap": true,
       "expected": "no finding",
       "outcome": "not measurable",
-      "why": "It is about SQL in a query parameter. gohardenx does not try that."
+      "why": "It is about SQL in a query parameter. GoHardenX does not try that."
     },
     {
       "id": "VA-SSRF-01",
@@ -351,7 +352,7 @@
       "trap": true,
       "expected": "no finding",
       "outcome": "not measurable",
-      "why": "It is about the address that the application itself requests. gohardenx does not try that."
+      "why": "It is about the address that the application itself requests. GoHardenX does not try that."
     },
     {
       "id": "VA-SSTI-01",
@@ -371,7 +372,7 @@
       "trap": true,
       "expected": "no finding",
       "outcome": "not measurable",
-      "why": "It is about the name of an uploaded file. gohardenx does not try that."
+      "why": "It is about the name of an uploaded file. GoHardenX does not try that."
     },
     {
       "id": "VA-XSS-01",

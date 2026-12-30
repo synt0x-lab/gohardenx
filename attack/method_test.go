@@ -434,7 +434,7 @@ func TestOtherMethodOnlyIfRefused(t *testing.T) {
 		t.Errorf("an open route: got:\n%s", r)
 	}
 	o := overriding{names: inHeader("X-HTTP-Method-Override"), from: "POST", open: true}
-	if r := check(o.spec()); idsOf(r) != foreignObject {
+	if r := check(o.spec()); idsOf(r) != visitorGetsIn+" "+foreignObject {
 		t.Errorf("an open route with names: got:\n%s", r)
 	}
 	// Whatever a visitor may do needs no other method either. The report has a list for these.

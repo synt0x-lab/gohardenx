@@ -856,7 +856,6 @@ func (l *linkRun) compare(c cell, out outcome) codeResult {
 // judgeText is for an answer with the text in Shows, and nothing that tells whose object it is
 // about.
 func (l *linkRun) judgeText(c cell, out outcome) (codeResult, string) {
-	const how = "the response contained the text in Shows, which only a successful response has"
 	r, pl := l.r, l.pl
 	switch {
 	case c.code == otherCode:
@@ -889,7 +888,7 @@ func (l *linkRun) judgeText(c cell, out outcome) (codeResult, string) {
 			}
 		}
 	}
-	return codeOpened, how
+	return codeOpened, provenByShows
 }
 
 func (l *linkRun) report() {
@@ -910,7 +909,7 @@ func (l *linkRun) report() {
 		if !strings.HasPrefix(t.names(), string(t.by)) {
 			with = string(t.by)
 		}
-		f.what = append(f.what, t.did...)
+		f.what, f.byShows = append(f.what, t.did...), t.how == provenByShows
 		f.evidence = "it opens with: " + t.names() + ". With " + with + ", " + t.how + ". " + advice
 		for _, w := range t.codes {
 			f.what = append(f.what, string(w))
@@ -920,7 +919,7 @@ func (l *linkRun) report() {
 	}
 	if t := &l.foreign; len(t.codes) > 0 {
 		f := proven(foreignCode, p.String())
-		f.what = t.did
+		f.what, f.byShows = t.did, t.how == provenByShows
 		f.evidence = t.how + ", and every other wrong code was refused. Check that the code belongs to this " + object
 		f.repeat = repeat("the code of another " + object)
 		t.report(r, f)

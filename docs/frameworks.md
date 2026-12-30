@@ -9,11 +9,11 @@ and nothing would tell you. So each adapter names what it cannot translate in an
 | `net/http` of Go 1.26 | `route.Mux` | `attack.Handler(mux)`, or what wraps it | [notes](../examples/notes) |
 | chi v5.5.0 | `adapters/chiroute` | `attack.Handler(router)`, or what wraps it | [chi](../examples/chi) |
 | Gin v1.12.0 | `adapters/ginroute` | `attack.Handler(engine)` | [gin](../examples/gin) |
-| Echo v5.4.7 | `adapters/echoroute` | `attack.Handler(e)` | [echo](../examples/echo) |
+| Echo v5.5.0 | `adapters/echoroute` | `attack.Handler(e)` | [echo](../examples/echo) |
 | Echo v4.16.6 | `adapters/echov4route` | `attack.Handler(e)`, and `WithHost` for each `e.Host` | [echov4](../examples/echov4) |
 | gorilla/mux v1.8.1 | `adapters/muxroute` | `attack.Handler(router)` | [mux](../examples/mux) |
 | go-restful v3.14.0 | `adapters/restfulroute` | `attack.Handler(container)`, or what wraps it | [restful](../examples/restful) |
-| Fiber v3.7.0 | `adapters/fiberroute` | `attack.Handler(adaptor.FiberApp(app))` | [fiber](../examples/fiber) |
+| Fiber v3.8.0 | `adapters/fiberroute` | `attack.Handler(adaptor.FiberApp(app))` | [fiber](../examples/fiber) |
 | Huma v2.41.0 | that of the router below it | `attack.Handler(router)` | [huma](../examples/huma), with chi |
 
 `attack.Handler` tries everything except slow clients. For those, give `attack.Server` the `http.Server` that your program

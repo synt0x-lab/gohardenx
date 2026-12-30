@@ -1,4 +1,4 @@
-// Package echoroute lists the routes of an Echo v5 instance as patterns for gohardenx.
+// Package echoroute lists the routes of an Echo v5 instance as patterns for GoHardenX.
 //
 //	routes, err := echoroute.Routes(app.Echo)
 //	if err != nil {

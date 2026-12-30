@@ -33,6 +33,9 @@ type finding struct {
 	cwe      string
 	noRule   []string // the routes in list
 
+	before  string // the ID that this had up to v0.6.0, if that was another one
+	byShows bool   // the only evidence is Request.Shows
+
 	by        attackKind // the requests that led to it, if the ID does not tell
 	exception *Exception // it fits, but may have expired
 	perRoute  bool       // the same on many routes, and shown as one
@@ -62,6 +65,7 @@ type report struct {
 	corsNotAsked    []string
 	corsOpen        []string // read by any origin, but nothing personal was seen
 	redirectUnknown []string
+	redirectThere   []string // each with a name
 	redirectNamed   []string
 	redirectRefused []string
 	redirectMore    []string
@@ -88,6 +92,8 @@ type report struct {
 	countsNothing   []string
 	listUnchecked   []string
 	listNoRule      []string // kinds
+	listNoRead      []string // kinds
+	listForAll      []string // kinds, each with its Read
 	inlineScripts   []string
 	existence       []string // not compared with a missing object
 	notWatched      []string // kinds of login without all of Session
@@ -123,6 +129,7 @@ type report struct {
 	notTried  []string       // attacks that need an entry in Sessions, Requests or Hosts, a Link, or a Server
 	heldOn    map[string]int // by route
 	slowBody  bool           // a very large body took too long
+	limits    timeLimits     // of the server, if there is one
 	routes    int            // registered ones
 	leftOut   []LeftOut      // with the routes as reports write them
 	leftCount int
@@ -153,7 +160,7 @@ func (r *report) add(f finding, actor, onRoute string, status int) {
 	}
 	if at == nil {
 		at = &f
-		r.findings = append(r.findings, at)
+		r.findings = slices.Insert(r.findings, r.placeOf(at), at)
 	}
 	if actor != "" && !slices.Contains(at.actors, actor) {
 		at.actors = append(at.actors, actor)
@@ -164,6 +171,18 @@ func (r *report) add(f finding, actor, onRoute string, status int) {
 	if status != 0 && !slices.Contains(at.statuses, status) {
 		at.statuses = append(at.statuses, status)
 	}
+}
+
+// placeOf puts a visitor who gets in before the others on the same route: that is the first thing to repair.
+func (r *report) placeOf(f *finding) int {
+	if f.id == visitorGetsIn {
+		if i := slices.IndexFunc(r.findings, func(g *finding) bool {
+			return g.route == f.route && slices.Contains([]string{roleMissing, ownerRole, foreignObject}, g.id)
+		}); i >= 0 {
+			return i
+		}
+	}
+	return len(r.findings)
 }
 
 func (r *report) hold(route string, statusOnly bool) {
@@ -353,6 +372,7 @@ func (r *report) String() string {
 	list("Not tried with a foreign host, because the check is switched off here in guard", r.hostOff)
 	list("Not tried with a foreign host, because it may reach a route that is left out or has no\nrule. Give that route a rule", r.hostUntried)
 	list("These redirect, and none of the usual parameters changed where to. If another\none does, name it in Request.RedirectIn", r.redirectUnknown)
+	list("These redirect, and the ordinary request already has a usual parameter that may say\nwhere to go. Another address in it was not tried, or led to an error: the request may\nneed its value. If it does say that, name it in Request.RedirectIn", r.redirectThere)
 	list("RedirectIn had no effect: the answer did not lead to a page of the application.\nCheck the names. They are tried in the query, in a form and at the top of a\nJSON object, not inside another field, and only the Location header counts", r.redirectNamed)
 	list("These answered with an error when the usual parameters were added that say where\nto go. So none was tried. If one does, name it in Request.RedirectIn", r.redirectRefused)
 	list(fmt.Sprintf("More than %d usual parameters change where these lead, and the others were not\ntried. Name them in Request.RedirectIn", maxRedirects), r.redirectMore)
@@ -373,6 +393,8 @@ func (r *report) String() string {
 	list("CountsViews is set, but no change was seen", r.countsNothing)
 	list("Not checked for objects of other users, because no object of the actor's own\nis visible there", r.listUnchecked)
 	list("Lists were not checked for these objects: Rules has no entry for their Read", r.listNoRule)
+	list("Lists were not checked for these objects: they have no Read. If only a list shows\nthem, name it in Read, and let its rule be access.Owner. With guard.WithRules, that\nneeds an Off for \"owner\" on the list too", r.listNoRead)
+	list("Lists were not checked for these objects: Read is a page without an ID, and its\nrule lets others see all of them. If users see only their own there, let the rule\nbe access.Owner. With guard.WithRules, that needs an Off for \"owner\" on it too", r.listForAll)
 	list("Nobody may use these, as the rules say. Only one address of each was tried.\nIf such a route works for somebody, its rule is wrong", r.nobody)
 	list("What no other route serves. Only one address was tried", r.fallbacks)
 	list("Not checked whether a refused actor can tell that the object exists. Set\nMissing in Objects, or RevealsExistence in the rule", r.existence)
@@ -415,6 +437,20 @@ func (f *finding) lacks() bool {
 	return f.perRoute && f.id != foreignRead && f.id != foreignHostAnswered
 }
 
+// provenByShows is the evidence if nothing but Request.Shows tells of a success.
+const provenByShows = "the response contained the text in Shows, which only a successful response has"
+
+// perhapsRefused says why such a success may be none, if its status is that of an error. It is no part
+// of the evidence, because an Exception repeats that word for word.
+func (f *finding) perhapsRefused() string {
+	i := slices.IndexFunc(f.statuses, func(status int) bool { return status >= 400 })
+	if !f.byShows || i < 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d is the status of an error. The page of a refusal may have the text in Shows too, for example in a menu; then choose a text "+
+		"that only a successful response has. If that is not the reason, the request worked although the status says no", f.statuses[i])
+}
+
 // short is a finding in one line.
 func (f *finding) short() string { return f.id + "  " + f.route + ": " + f.title }
 
@@ -447,6 +483,7 @@ func (f *finding) write(b *strings.Builder) {
 		label = "reason"
 	}
 	line(label, f.evidence)
+	line("note", f.perhapsRefused())
 	line("baseline", f.inFile)
 	line("repeat", f.repeat)
 	line("routes", strings.Join(f.routes, ", "))

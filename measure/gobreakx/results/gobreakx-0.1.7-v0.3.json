@@ -1,8 +1,8 @@
 {
   "about": "What the attacks that are new in v0.3 find in gobreakx, compared with expected-0.3.json, and what else was not there before. What gohardenx finds in gobreakx. The same authors wrote both, so this is a regression measurement and no independent evidence.",
-  "date": "2026-12-29",
+  "date": "2026-12-30",
   "gohardenx": "unreleased",
-  "gohardenx_source_sha256": "264242a2425d13f95b1cbd8fdcf0c7c83b16e7ecbd6689a2fd5915bda2fcfb12",
+  "gohardenx_source_sha256": "2e1805c232c5aa460c5bbcc873e23902804c4abb80db4dc0e129ee7ab86d5076",
   "gobreakx": "0.1.7",
   "images": {
     "secure": "ghcr.io/synt0x-lab/gobreakx-secure@sha256:db6420b8e006fe023d8a0164da0314546e6238124afc2d84c468a682b0f8e83c",
@@ -12,11 +12,11 @@
   "seconds": {
     "secure": {
       "drafts": 2,
-      "main": 30
+      "main": 29
     },
     "vulnerable": {
       "drafts": 1,
-      "main": 34
+      "main": 33
     }
   },
   "summary": {
@@ -26,7 +26,7 @@
     },
     "vulnerable": {
       "drafts": "1 broken, 0 inconclusive, 42 checks held, 53 of 54 routes left out",
-      "main": "10 broken, 2 inconclusive, 677 checks held"
+      "main": "11 broken, 2 inconclusive, 677 checks held"
     }
   },
   "attacks": [
@@ -641,6 +641,17 @@
         "  GET /e/style.css",
         "  GET /healthz",
         "",
+        "Lists were not checked for these objects: they have no Read. If only a list shows",
+        "them, name it in Read, and let its rule be access.Owner. With guard.WithRules, that",
+        "needs an Off for \"owner\" on the list too:",
+        "  reset link",
+        "  sold ticket",
+        "",
+        "Lists were not checked for these objects: Read is a page without an ID, and its",
+        "rule lets others see all of them. If users see only their own there, let the rule",
+        "be access.Owner. With guard.WithRules, that needs an Off for \"owner\" on it too:",
+        "  organization: GET /api/v1/me",
+        "",
         "Nobody may use these, as the rules say. Only one address of each was tried.",
         "If such a route works for somebody, its rule is wrong:",
         "  GET /api/",
@@ -773,7 +784,7 @@
         "Run again: go test -run '^TestMeasure/images/vulnerable$'"
       ],
       "main": [
-        "gohardenx: 10 broken, 2 inconclusive, 677 checks held",
+        "gohardenx: 11 broken, 2 inconclusive, 677 checks held",
         "",
         "BROKEN  GHX-CORS-01  CORS lets a foreign origin read an answer with personal data [CWE-942]",
         "  status:   200",
@@ -794,8 +805,14 @@
         "\tGET /api/v1/orgs/{org}/webhooks",
         "\tGET /api/v1/tickets/{ticketId}",
         "",
+        "BROKEN  GHX-ACCESS-01  POST /api/v1/payments/notify: a visitor without a login gets in [CWE-306]",
+        "  actors:   anonymous",
+        "  status:   204",
+        "  evidence: the object was changed or gone when its owner read it back",
+        "  repeat:   POST /api/v1/payments/notify as anonymous on a fresh unpaid ticket (credentials omitted)",
+        "",
         "BROKEN  GHX-ACCESS-02  POST /api/v1/payments/notify: somebody without the required role gets in [CWE-862]",
-        "  actors:   olivia, alice, sam, carol, bob, ada, anonymous",
+        "  actors:   olivia, alice, sam, carol, bob, ada",
         "  status:   204",
         "  evidence: the object was changed or gone when its owner read it back",
         "  repeat:   POST /api/v1/payments/notify as olivia on a fresh unpaid ticket (credentials omitted)",
@@ -1039,6 +1056,17 @@
         "  GET /api/v1/me/bio",
         "  GET /e/style.css",
         "  GET /healthz",
+        "",
+        "Lists were not checked for these objects: they have no Read. If only a list shows",
+        "them, name it in Read, and let its rule be access.Owner. With guard.WithRules, that",
+        "needs an Off for \"owner\" on the list too:",
+        "  reset link",
+        "  sold ticket",
+        "",
+        "Lists were not checked for these objects: Read is a page without an ID, and its",
+        "rule lets others see all of them. If users see only their own there, let the rule",
+        "be access.Owner. With guard.WithRules, that needs an Off for \"owner\" on it too:",
+        "  organization: GET /api/v1/me",
         "",
         "Nobody may use these, as the rules say. Only one address of each was tried.",
         "If such a route works for somebody, its rule is wrong:",

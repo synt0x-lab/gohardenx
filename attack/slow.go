@@ -112,6 +112,17 @@ func (r *runner) attackSlowly() {
 	}
 }
 
+// timeLimits are the four fields of http.Server that slow clients meet.
+type timeLimits [4]time.Duration
+
+// limitsOf returns those of a server, or none.
+func limitsOf(s *http.Server) timeLimits {
+	if s == nil {
+		return timeLimits{}
+	}
+	return timeLimits{s.ReadHeaderTimeout, s.ReadTimeout, s.WriteTimeout, s.IdleTimeout}
+}
+
 // asVisitor returns the request that the attacks send to a LoginCheck without a login.
 func (r *runner) asVisitor(p pattern) (*http.Request, *problem) {
 	var sent *http.Request
@@ -227,7 +238,7 @@ func (r *runner) judgeSlow(p pattern, client slowClient, got slowResult, s *http
 // asConfigured returns the field of the server that has led to a limit. The limit itself is a little less,
 // because some time has passed when the server sets it.
 func asConfigured(limit time.Duration, s *http.Server) time.Duration {
-	for _, d := range []time.Duration{s.ReadHeaderTimeout, s.ReadTimeout, s.WriteTimeout, s.IdleTimeout} {
+	for _, d := range limitsOf(s) {
 		if limit <= d && d-limit < time.Second && d-limit <= d/10 {
 			return d
 		}

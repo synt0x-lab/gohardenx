@@ -2,6 +2,7 @@ package attack
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -40,26 +41,28 @@ const (
 	fixedTarget                  // no name changed where it leads
 	triedForeign
 	saidAlready // a finding, or it could not be judged
+	notTried    // the report lists it
 )
 
 // attackRedirect gives a route an address in every parameter that may say where to go. A
 // public page often leads somebody on only if they are signed in, such as a login page. So
 // signedIn is tried as well, if there is one.
 func (r *runner) attackRedirect(pl plan, g success, signedIn *success) {
-	p, all := pl.pattern, []redirects{}
+	p, all, there := pl.pattern, []redirects{}, []redirects{}
 	for _, inJSON := range []bool{false, true} {
 		if inJSON && !pl.request.Body.isObject() {
 			break
 		}
-		all = append(all, r.redirectAs(pl, g, inJSON))
+		all, there = append(all, r.redirectAs(pl, g, inJSON)), append(there, r.redirectThere(pl, g, inJSON)...)
 		if signedIn != nil {
-			all = append(all, r.redirectAs(pl, *signedIn, inJSON))
+			all, there = append(all, r.redirectAs(pl, *signedIn, inJSON)), append(there, r.redirectThere(pl, *signedIn, inJSON)...)
 		}
 	}
 	switch {
-	case slices.Contains(all, saidAlready):
+	case slices.Contains(slices.Concat(all, there), saidAlready):
 	case len(pl.request.RedirectIn) > 0 && !slices.Contains(all, triedForeign):
 		note(&r.report.redirectNamed, p.String())
+	case slices.Contains(there, triedForeign) || slices.Contains(there, notTried):
 	case slices.Contains(all, fixedTarget):
 		note(&r.report.redirectUnknown, p.String())
 	}
@@ -112,7 +115,7 @@ func (r *runner) redirectAs(pl plan, g success, inJSON bool) redirects {
 			}
 			usual++
 		}
-		safe, ok := r.redirectAbroad(pl, g.cell, name, inJSON)
+		safe, ok := r.redirectAbroad(pl, g.cell, name, false, inJSON)
 		if !ok {
 			return saidAlready
 		}
@@ -130,6 +133,75 @@ func (r *runner) redirectAs(pl plan, g success, inJSON bool) redirects {
 		return fixedTarget
 	}
 	return noRedirect
+}
+
+// redirectThere is for the usual names that the ordinary request already has. It may need their values, such as
+// the receiver in "to", so another one is only sent if the answer led to the page in the value. They are
+// tried after the others and one by one: a check of this one would hide what the others do. An error is
+// no problem to report, because nobody asked for this. The name is listed then.
+func (r *runner) redirectThere(pl plan, g success, inJSON bool) (out []redirects) {
+	for _, n := range redirectNames {
+		if !pl.request.sets(n, inJSON) || slices.ContainsFunc(pl.request.RedirectIn, func(s string) bool { return s == n || inJSON && strings.EqualFold(s, n) }) {
+			continue
+		}
+		scheme, host := r.spec.Target.origin(pl.pattern)
+		result := notTried
+		if ledTo(g.out.exchange, scheme+"://"+host, pl.request.textOf(n, g.out, inJSON)) {
+			name, _, ok := r.redirectName(pl, g.cell, []string{n}, true, true, inJSON)
+			if !ok {
+				return append(out, saidAlready)
+			}
+			switch safe, ok := r.redirectAbroad(pl, g.cell, n, true, inJSON); {
+			case !safe:
+				result = saidAlready
+			case !ok:
+			case name != "":
+				r.report.hold(pl.pattern.String(), false)
+				result = triedForeign
+			default:
+				result = fixedTarget
+			}
+		}
+		if result == notTried {
+			if !leads(g.out.exchange) {
+				continue
+			}
+			note(&r.report.redirectThere, pl.pattern.String()+": "+n+map[bool]string{true: ", in the JSON body"}[inJSON])
+		}
+		out = append(out, result)
+	}
+	return out
+}
+
+// ledTo reports whether an answer leads to the page of the application that is in the text.
+func ledTo(res exchange, origin, text string) bool {
+	asked, err := url.Parse(strings.TrimPrefix(text, origin))
+	to, err2 := url.Parse(strings.TrimPrefix(res.header.Get("Location"), origin))
+	return leads(res) && err == nil && err2 == nil && asked.Host == "" && to.Host == "" && strings.HasPrefix(asked.Path, "/") && asked.Path == to.Path
+}
+
+// textOf returns the value of a parameter or a field as it was sent.
+func (q Request) textOf(name string, sent outcome, inJSON bool) string {
+	body, prob := q.Body.fill(sent.params)
+	if prob != nil {
+		return ""
+	}
+	data := body.withMarker(sent.marker)
+	if inJSON {
+		var object map[string]any
+		_ = json.Unmarshal([]byte(data), &object)
+		for k, v := range object {
+			if text, ok := v.(string); ok && strings.EqualFold(k, name) {
+				return text
+			}
+		}
+		return ""
+	}
+	if text, ok := q.Query[name]; ok {
+		return fillText(text, sent.params, sent.marker)
+	}
+	form, _ := url.ParseQuery(data)
+	return form.Get(name)
 }
 
 // askRedirect sends an address in each of the names.
@@ -173,8 +245,8 @@ func (r *runner) redirectName(pl plan, c cell, names []string, was, guess, inJSO
 }
 
 // redirectAbroad sends addresses of foreign hosts in the parameter that works. It reports those that a
-// browser would open.
-func (r *runner) redirectAbroad(pl plan, c cell, name string, inJSON bool) (safe, ok bool) {
+// browser would open. If it is a guess, an error is not reported, and only what was found counts.
+func (r *runner) redirectAbroad(pl plan, c cell, name string, guess, inJSON bool) (safe, ok bool) {
 	p := pl.pattern
 	scheme, host := r.spec.Target.origin(p)
 	own := (&url.URL{Host: host}).Hostname()
@@ -189,20 +261,21 @@ func (r *runner) redirectAbroad(pl plan, c cell, name string, inJSON bool) (safe
 		where, field = "the field "+name+" of the JSON body", name+" of the JSON body"
 	}
 	var addresses []string
-	status := 0
+	status, failed := 0, false
 	for _, form := range foreignForms {
 		foreign := newMarker()[3:15] + ".attacker.example"
-		res, ok := r.askRedirect(pl, c, []string{name}, false, inJSON, func(int) string { return fill(form, foreign) })
+		res, ok := r.askRedirect(pl, c, []string{name}, guess, inJSON, func(int) string { return fill(form, foreign) })
 		if !ok {
 			return false, false
 		}
+		failed = failed || cannotJudge(res.status)
 		if at, valid := hostOf(scheme, host, res.header.Get("Location")); leads(res) && valid && strings.HasSuffix(at, foreign) {
 			addresses = append(addresses, fill(form, "attacker.example"))
 			status = cmp.Or(status, res.status)
 		}
 	}
 	if len(addresses) == 0 {
-		return true, true
+		return true, !failed
 	}
 	f := proven(openRedirect, p.String())
 	for i, address := range addresses {

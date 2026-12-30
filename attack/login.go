@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -779,7 +780,7 @@ func differsInTurn(a, b [][]string) difference {
 		return result
 	}
 	// Both sides have pages of several lengths. Those of one length are compared.
-	compared, sure := false, true
+	compared, sure, before := false, true, len(a)-sameAtTheEnd(a, b)
 	for _, n := range slices.Compact(slices.Sorted(slices.Values(la))) {
 		same := func(group [][]string) [][]string {
 			return slices.DeleteFunc(slices.Clone(group), func(g []string) bool { return strconv.Itoa(len(g)) != n })
@@ -789,7 +790,7 @@ func differsInTurn(a, b [][]string) difference {
 			continue
 		}
 		switch c := compare(x, y); {
-		case c == different && min(len(x), len(y)) >= surely/3:
+		case c == different && min(len(x), len(y)) >= surely/3 && neverInOther(x, y, a[:before], b[:before]):
 			return difference{comparison: different}
 		case c == alike:
 			compared = true
@@ -801,6 +802,73 @@ func differsInTurn(a, b [][]string) difference {
 		return difference{comparison: alike}
 	}
 	return difference{comparison: unclear}
+}
+
+// sameAtTheEnd counts the last rounds in which everybody got one and the same page, as if both accounts were
+// locked. What that page says is no reason to doubt a difference before it. Fewer than three may be chance.
+func sameAtTheEnd(a, b [][]string) int {
+	n, last := 0, a[len(a)-1]
+	for n < len(a) && slices.Equal(a[len(a)-1-n], last) && slices.Equal(b[len(b)-1-n], last) {
+		n++
+	}
+	if n < 3 {
+		return 0
+	}
+	return n
+}
+
+// neverInOther makes sure of a difference between a few answers of one length, x of a and y of b. By chance, all
+// of x can have one text and all of y another one. Then the answers of other lengths have both. So at one place
+// that differs, both texts must be missing on the whole other side, or be there less often in every answer, for
+// example because a menu has the word too.
+func neverInOther(x, y, a, b [][]string) bool {
+	missing := func(text string, from, other [][]string, has func(s, text string) bool) bool {
+		count := func(g []string) (n int) {
+			for _, s := range g {
+				if has(s, text) {
+					n++
+				}
+			}
+			return n
+		}
+		least, most := math.MaxInt, 0
+		for _, g := range from {
+			least = min(least, count(g))
+		}
+		for _, g := range other {
+			most = max(most, count(g))
+		}
+		return least > most
+	}
+	// The end of a text is written backwards.
+	endsWith := func(s, end string) bool { return strings.HasSuffix(s, backwards(end)) }
+	for i := range x[0] {
+		if comparePiece(x, y, i) != different {
+			continue
+		}
+		if !varies(x, i) {
+			same := func(s, text string) bool { return s == text }
+			if missing(x[0][i], x, b, same) && missing(y[0][i], y, a, same) {
+				return true
+			}
+			continue
+		}
+		px, py := commonPrefix(x, i, false), commonPrefix(y, i, false)
+		if !strings.HasPrefix(px, py) && !strings.HasPrefix(py, px) && missing(px, x, b, strings.HasPrefix) && missing(py, y, a, strings.HasPrefix) {
+			return true
+		}
+		ex, ey := fromSeparator(commonPrefix(x, i, true)), fromSeparator(commonPrefix(y, i, true))
+		if ex != ey && (ex == "" || missing(ex, x, b, endsWith)) && (ey == "" || missing(ey, y, a, endsWith)) {
+			return true
+		}
+	}
+	return false
+}
+
+func backwards(s string) string {
+	b := []byte(s)
+	slices.Reverse(b)
+	return string(b)
 }
 
 func column(group [][]string, i int) []string {

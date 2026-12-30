@@ -1,5 +1,5 @@
 // Package restfulroute lists the routes of a go-restful container as patterns for
-// gohardenx.
+// GoHardenX.
 //
 //	routes, err := restfulroute.Routes(app.Container)
 //	if err != nil {

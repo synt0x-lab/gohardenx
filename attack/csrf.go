@@ -201,7 +201,7 @@ func (r *runner) judgeForged(pl plan, c cell, out, legit outcome) bool {
 		f.evidence = "the object was changed or gone when " + r.readerText(pl.primary) + " read it back" + with + advice
 		r.report.add(f, c.name, "", out.status)
 	case out.sawText:
-		f.evidence = "the response contained the text in Shows, which only a successful response has" + with + advice
+		f.evidence, f.byShows = provenByShows+with+advice, true
 		r.report.add(f, c.name, "", out.status)
 	case cannotJudge(out.status):
 		r.undecided(p, problem{title: "a request from another site ended in an error", status: out.status,

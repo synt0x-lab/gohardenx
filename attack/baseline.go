@@ -141,6 +141,7 @@ func (r *report) useBaseline(file string, update bool, test string) {
 	if err != nil {
 		old = baseline{}
 	}
+	old.Accepted = r.splitVisitor(old.Accepted)
 	r.baselineFile, r.baseline = file, old
 	switch {
 	case err != nil && !missing:
@@ -198,6 +199,26 @@ func (r *report) useBaseline(file string, update bool, test string) {
 				" and commit the change; only this time, it also accepts what these new attacks find, and the date stays", fresh)
 		}
 	}
+}
+
+// splitVisitor gives the visitor an entry of their own where a file from before visitorSince has them
+// among the others, under the ID that the finding had then. It accepts no more than before: if the
+// rule is another one now, that ID is another one too, and the entry stays as it is.
+func (r *report) splitVisitor(entries []baselineEntry) []baselineEntry {
+	var out []baselineEntry
+	for _, e := range entries {
+		if !slices.Contains(e.Actors, Anonymous) || !slices.ContainsFunc(r.findings, func(f *finding) bool {
+			return f.before != "" && f.before == e.Finding && f.route == e.Route && f.exception == nil
+		}) {
+			out = append(out, e)
+			continue
+		}
+		out = append(out, baselineEntry{visitorGetsIn, e.Route, []string{Anonymous}, e.What})
+		if e.Actors = without(e.Actors, []string{Anonymous}); len(e.Actors) > 0 {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // acceptOld takes out the findings that an entry covers. It returns the entries that are

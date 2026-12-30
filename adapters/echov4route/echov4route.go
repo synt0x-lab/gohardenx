@@ -1,4 +1,4 @@
-// Package echov4route lists the routes of an Echo v4 instance as patterns for gohardenx.
+// Package echov4route lists the routes of an Echo v4 instance as patterns for GoHardenX.
 // For Echo v5, use echoroute.
 //
 //	routes, err := echov4route.Routes(app.Echo)

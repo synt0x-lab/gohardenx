@@ -541,7 +541,7 @@ func TestLinkBroken(t *testing.T) {
 						want = without(want, []wrongCode{noCode, emptyCode})
 					}
 					if owner && slices.Contains(want, noCode) {
-						r := wantLinks(t, a, a.spec(), "BROKEN "+foreignObject, "BROKEN "+foreignObject)
+						r := wantLinks(t, a, a.spec(), "BROKEN "+visitorGetsIn, "BROKEN "+foreignObject, "BROKEN "+visitorGetsIn, "BROKEN "+foreignObject)
 						if strings.Contains(r.String(), withoutRightCode) {
 							t.Errorf("found twice:\n%s", r)
 						}

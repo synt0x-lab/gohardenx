@@ -29,7 +29,7 @@ func (r *runner) attackNobody(pl plan) {
 			r.undecided(p, *out.problem, c.name)
 		case out.sawText:
 			f := proven(nobodyMay, p.String())
-			f.evidence = "the response contained the text in Shows, which only a successful response has"
+			f.evidence, f.byShows = provenByShows, true
 			f.repeat = p.String() + " as " + c.name + " (credentials omitted)"
 			r.report.add(f, c.name, "", out.status)
 			r.measured(pl, c, breaksIn)

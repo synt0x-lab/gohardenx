@@ -1,0 +1,15 @@
+{
+  "written": "2026-12-30T12:12:52+01:00",
+  "about": "What v0.7 is expected to change in the result for gobreakx 0.1.7. It has no new attack. Written before the first run of v0.7, from the stored reports of v0.6.0, and not changed since. The other files with expectations stay as they are. found: the attack is reported on the route. no finding: it is not. actors are those of the finding in the vulnerable image, in the order of the report.",
+  "attacks": [
+    {"case": "VA-INTEG-01", "attack": "GHX-ACCESS-01", "spec": "main", "routes": ["POST /api/v1/payments/notify"], "configuration": "the same as before", "expect": {"vulnerable": "found", "secure": "no finding"}, "actors": ["anonymous"],
+      "why": "Since v0.7, a visitor without a login who gets in is always GHX-ACCESS-01. Before, this one was in the finding of the others, because their role was wrong too."},
+    {"case": "VA-INTEG-01", "attack": "GHX-ACCESS-02", "spec": "main", "routes": ["POST /api/v1/payments/notify"], "configuration": "the same as before", "expect": {"vulnerable": "found", "secure": "no finding"}, "actors": ["olivia", "alice", "sam", "carol", "bob", "ada"],
+      "why": "The same six users as before, now without the visitor. So the case has two attacks, and stays found."}
+  ],
+  "summary": {
+    "vulnerable": {"main": "11 broken, 2 inconclusive", "drafts": "1 broken, 0 inconclusive"},
+    "secure": {"main": "0 broken, 1 inconclusive", "drafts": "0 broken, 0 inconclusive"}
+  },
+  "why_nothing_else": "No request here has a usual parameter that says where to go, and redirects, so GHX-REDIRECT-01 tries no more than before. No page of a refusal has a text that is chosen by chance. The number of checks that held is not predicted."
+}

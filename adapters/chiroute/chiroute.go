@@ -1,4 +1,4 @@
-// Package chiroute lists the routes of a chi router as patterns for gohardenx.
+// Package chiroute lists the routes of a chi router as patterns for GoHardenX.
 //
 //	routes, err := chiroute.Routes(app.Router)
 //	if err != nil {
