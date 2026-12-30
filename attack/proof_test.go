@@ -95,13 +95,15 @@ func traced(tr *Trace, name string) func(string, string) bool {
 
 var proofCase = flag.String("proof-case", "", "run one case of TestProofCase, most of which are meant to fail")
 
-// proofCases are builds and proofs with the output that they must have.
-var proofCases = map[string]struct {
+type proofRun struct {
 	run   func(t *testing.T)
 	green bool
 	want  []string
 	not   []string
-}{
+}
+
+// proofCases are builds and proofs with the output that they must have.
+var proofCases = map[string]proofRun{
 	// The table of verdicts.
 	"broken, no Runs": {proving(func(a *proofApp, _ *Trace) { a.mayRead = everyone }, false, Proof{Defence: "owner", Routes: []string{readDoc}}), true,
 		[]string{"GUARDED  owner: without it, these are broken\n", "GHX-ACCESS-04  " + readDoc,

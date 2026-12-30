@@ -37,4 +37,5 @@ cp "$first" "$out/$name-measured-$(basename "$first")"
 cp measure/gobreakx/expected.json "$out/$name-measured-expected.json"
 cp measure/gobreakx/expected-0.2.json "$out/$name-measured-expected-0.2.json"
 cp measure/gobreakx/expected-0.3.json "$out/$name-measured-expected-0.3.json"
+cp measure/gobreakx/expected-0.7.json "$out/$name-measured-expected-0.7.json"
 (cd "$out" && LC_ALL=C sha256sum -- * >../SHA256SUMS.tmp && mv ../SHA256SUMS.tmp SHA256SUMS && cat SHA256SUMS)

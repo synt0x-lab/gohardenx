@@ -107,6 +107,15 @@ The update adds `what`, and the date stays.
 `GHX-ACCESS-07` is now also tried under a rule without an owner. The file knows its ID, so an update does not
 accept what it finds there. If existence is no secret, add `RevealsExistence` to the rule.
 
+### Files from before v0.7.0
+
+A visitor without a login who gets in is always `GHX-ACCESS-01` since v0.7.0. Before, the visitor could be in the finding of
+the others, such as `GHX-ACCESS-02`.
+
+- **The baseline stays valid.** What it accepted for the visitor on a route stays accepted there, and the next update
+  writes it with the new ID.
+- **The snapshot needs one update** if it has an accepted finding for a visitor. The test says that the new version is why.
+
 ## Limits
 
 - **If you remove a setting, its attack does not run any more.** Without `Hosts`, `Disable`, `TakeRole` or `Extra`, for example,

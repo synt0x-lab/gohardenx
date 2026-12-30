@@ -26,10 +26,13 @@ func (r *runner) attackList(pl plan, got, maybe []success) {
 		for _, kind := range sortedKeys(r.spec.Objects) {
 			switch rule, ok := r.readRule(kind); {
 			case r.spec.Objects[kind].Read == "":
+				note(&r.report.listNoRead, kind)
 			case !ok:
 				note(&r.report.listNoRule, kind)
 			case !r.readsForeign(rule, c.name):
 				kinds = append(kinds, kind)
+			case r.listsAll(kind, rule):
+				note(&r.report.listForAll, kind+": "+r.spec.Objects[kind].Read)
 			}
 		}
 		if len(kinds) == 0 {
@@ -90,6 +93,24 @@ func (r *runner) attackList(pl plan, got, maybe []success) {
 	if tried && !r.listed[p.String()] {
 		note(&r.report.listUnchecked, p.String())
 	}
+}
+
+// listsAll reports whether Read of the kind is a list, and its rule lets at least two owners see the
+// objects of each other. That may be right, as in a forum. But if each sees only their own, then no
+// list is ever checked for this kind.
+func (r *runner) listsAll(kind string, rule access.Rule) bool {
+	p, _ := parsePattern(r.spec.Objects[kind].Read)
+	q := r.requestFor(p).withoutBody()
+	if slices.ContainsFunc((plan{pattern: p, request: q}).keys(), func(k string) bool { return q.Params[k] == "" }) {
+		return false // it needs a value from New
+	}
+	var users []string
+	for _, a := range r.spec.Actors {
+		if slices.Contains(r.ownersOf(kind), a.user()) && r.readsForeign(rule, a.Name) {
+			note(&users, a.user())
+		}
+	}
+	return len(users) > 1
 }
 
 func (r *runner) ownersOf(kind string) []string {

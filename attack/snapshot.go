@@ -279,7 +279,7 @@ func (s snapshot) facts() map[string][]fact {
 			add(a.Route, "rule: "+x, "")
 		}
 		for _, x := range a.Accepted {
-			add(a.Route, "accepted: "+x, "")
+			add(a.Route, acceptedFact(x), "")
 		}
 		for _, u := range a.Access {
 			who := u.Actor
@@ -310,8 +310,20 @@ func (f fact) String() string {
 	return fromFile(f.what) + ": " + fromFile(f.value)
 }
 
+func acceptedFact(finding string) string { return "accepted: " + finding }
+
+// renamedVisitor reports whether a route has visitorGetsIn as something accepted only because the visitor
+// had another ID before, which the old snapshot has.
+func (r *report) renamedVisitor(route string, before, come []fact) bool {
+	return slices.Contains(come, fact{acceptedFact(visitorGetsIn), ""}) &&
+		slices.ContainsFunc(slices.Concat(r.accepted, r.inBaseline), func(f *finding) bool {
+			return f.route == route && f.before != "" && slices.Contains(before, fact{acceptedFact(f.before), ""})
+		})
+}
+
 func (r *report) compareSnapshot(old, now snapshot, test string) {
-	reason := "if this is wanted, run " + updateCommand(snapshotKind, test) + " and commit the change"
+	wanted := "if this is wanted, run " + updateCommand(snapshotKind, test) + " and commit the change"
+	reason := wanted
 	differ := func(route, title string, list []string) {
 		r.add(finding{verdict: inconclusive, coverage: true, route: fromFile(route), title: title, evidence: reason, list: list}, "", "", 0)
 	}
@@ -319,6 +331,7 @@ func (r *report) compareSnapshot(old, now snapshot, test string) {
 	routes := slices.Concat(sortedKeys(before), sortedKeys(after))
 	slices.Sort(routes)
 	for _, route := range slices.Compact(routes) {
+		reason = wanted
 		gone, come := without(before[route], after[route]), without(after[route], before[route])
 		var list []string
 		for _, f := range gone {
@@ -346,6 +359,10 @@ func (r *report) compareSnapshot(old, now snapshot, test string) {
 		case after[route] == nil:
 			differ(route, "the snapshot has a route that is gone", nil)
 		default:
+			if r.renamedVisitor(route, before[route], come) {
+				reason += ". " + acceptedFact(visitorGetsIn) + " is here only because of the new version: since " + visitorSince +
+					", a visitor without a login has this ID, and no longer that of the others"
+			}
 			differ(route, "the permissions differ from the snapshot", list)
 		}
 	}

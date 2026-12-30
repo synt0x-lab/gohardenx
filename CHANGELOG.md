@@ -8,6 +8,44 @@ Each adapter has a version of its own. Its changes are listed here too, under it
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-30
+
+**After this update, a test that was green can become red.** There are three reasons, and each is described below: an
+Exception for a visitor without a login, a snapshot with an accepted finding for one, and an open redirect that was not
+tried before.
+
+### Changed
+
+- **A visitor without a login who gets in is always `GHX-ACCESS-01`.** Until now, that was so only for `access.SignedIn`.
+  With `access.Roles` and `access.Owner`, the visitor was in the finding of the others, `GHX-ACCESS-02` to `04`. Now the
+  visitor has a finding of their own, and it stands first. `access.Nobody` and `access.Link` keep their own IDs.
+  - An `Exception` that accepts the visitor under another ID no longer fits. The test fails and prints the lines to copy.
+  - A baseline stays valid. The next update writes the new ID.
+  - A snapshot with an accepted finding for a visitor needs one update. The test says that this is because of the version.
+- **`GHX-REDIRECT-01` also tries a parameter that the request already has,** such as `next=/me` in a login form. It does so if
+  the answer led to the page in it. If not, the value may be needed, and the report asks for the name in
+  `Request.RedirectIn`.
+- The report says more when something was not checked:
+  - It names objects whose lists were not checked, because they have no `Read`, or because its rule lets everybody see all.
+  - If only the text in `Shows` proves that somebody got in, and the status is an error, a note says so. The page of the
+    refusal may have that text too.
+  - `ProveRoutes` says when a time limit of the server is why a defence is UNGUARDED. Only `Prove` tries slow clients.
+
+### Fixed
+
+- `GHX-LOGIN-02` could report a login form by chance, if its answers have a random length and a random word. This was so in
+  up to 1 of 100 runs on such a page, and is now less than 1 in 10,000.
+- A refusal without an error status was often not recognized if its page has a text that changes, such as a tip of the day.
+  Then the test was INCONCLUSIVE by chance. Now the page is asked for more often in that case, at most 24 times for each
+  `LoginCheck`.
+
+### Adapters
+
+- `echoroute` v0.2.0 needs Echo v5.5.0.
+- `fiberroute` v0.2.0 needs Fiber v3.8.0, which needs fasthttp v1.83.0.
+- `chiroute`, `echov4route`, `ginroute`, `muxroute` and `restfulroute` v0.1.1: only the description changed. In all seven
+  adapters, it now writes the name GoHardenX.
+
 ## [0.6.0] - 2026-12-29
 
 ### Added

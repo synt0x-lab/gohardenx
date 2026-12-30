@@ -1,4 +1,4 @@
-// Package ginroute lists the routes of a Gin engine as patterns for gohardenx.
+// Package ginroute lists the routes of a Gin engine as patterns for GoHardenX.
 //
 // Call Routes before the engine answers its first request. Gin then replaces an
 // escaped colon ("\:") by a plain one in its own list. After that, the fixed text

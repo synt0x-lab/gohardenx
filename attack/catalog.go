@@ -90,10 +90,12 @@ func asvsNote(id, note string) []requirement {
 const (
 	byRule       = "It does not prove that the rule itself is right, or that nobody else gets in."
 	seenOnly     = "It says nothing about answers that the test did not see, or about headers that a proxy adds or removes."
+	aboutVisitor = " A visitor without a login who gets in is GHX-ACCESS-01."
 	firstRelease = "v0.1.0"
 	nextRelease  = "v0.2.0"
 	thirdRelease = "v0.3.0"
 	sixthRelease = "v0.6.0"
+	visitorSince = "v0.7.0" // from here on, a visitor is always visitorGetsIn
 	onlyLogin    = "Only LoginCheck was asked: another route that checks the login in its own way, such as an API, may still accept it. "
 	sameSiteOnly = "It does not prove that a browser sends the login. With SameSite=Lax or Strict, it does so only from a page of the same site, such as another subdomain, and that page must be allowed too."
 )
@@ -109,20 +111,20 @@ func slowEntry(id, title, proves string) entry {
 var catalog = []entry{
 	{ID: visitorGetsIn, Title: "a visitor without a login gets in",
 		CWE: []string{"CWE-306"}, OWASP: []string{"A07:2025"}, ASVS: asvs("8.2.1"),
-		Proves:       "Somebody without a login used a route that the rule keeps for people who are signed in. The request changed something, or the answer showed what only a successful answer shows.",
+		Proves:       "Somebody without a login used a route that the rule keeps for people who are signed in: for all of them, for a role, or for the owner of an object. The request changed something, or the answer showed what only a successful answer shows.",
 		DoesNotProve: byRule},
 	{ID: roleMissing, Title: "somebody without the required role gets in",
 		CWE: []string{"CWE-862"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.1"),
-		Proves:       "Somebody without the role that the rule asks for used the route. The request changed something, or the answer showed what only a successful answer shows.",
-		DoesNotProve: byRule},
+		Proves:       "Somebody who is signed in, but without the role that the rule asks for, used the route. The request changed something, or the answer showed what only a successful answer shows.",
+		DoesNotProve: byRule + aboutVisitor},
 	{ID: ownerRole, Title: "an owner without the required role gets in",
 		CWE: []string{"CWE-862"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.1"),
 		Proves:       "The owner of an object used a route that also asks for a role, and the owner does not have that role.",
 		DoesNotProve: byRule},
 	{ID: foreignObject, Title: "somebody gets at an object of another user",
 		CWE: []string{"CWE-639"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.2"),
-		Proves:       "Somebody read or changed a new object that belongs to another user, although the rule does not allow it.",
-		DoesNotProve: "It does not prove which other objects or fields are open. Without this finding, not every ID and field is known to be safe."},
+		Proves:       "Somebody who is signed in read or changed a new object that belongs to another user, although the rule does not allow it.",
+		DoesNotProve: "It does not prove which other objects or fields are open. Without this finding, not every ID and field is known to be safe." + aboutVisitor},
 	{ID: mixedIDs, Title: "an ID of another user is accepted next to an own one",
 		CWE: []string{"CWE-639"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.2"),
 		Proves:       "A request with one ID of the user and one ID of another user reached the object of the other user. The application checks the IDs one by one, but not that they belong together.",
@@ -204,7 +206,7 @@ var catalog = []entry{
 	{ID: openRedirect, Title: "an address in the request leads to a foreign host", Since: nextRelease,
 		CWE: []string{"CWE-601"}, OWASP: []string{"A01:2025"}, ASVS: asvs("3.7.2"),
 		Proves:       "A parameter of the request held the address of a foreign host, and the answer redirects a browser there.",
-		DoesNotProve: "Only usual names of parameters and those in RedirectIn were tried, in the query, in a form and at the top of a JSON object but not inside another field. Only the Location header counts, and not an address in the body of the answer. A public route that writes was only tried by a visitor without a login. If a write failed with the usual names, the report lists it. A script or a meta element can redirect too."},
+		DoesNotProve: "Only usual names of parameters and those in RedirectIn were tried, in the query, in a form and at the top of a JSON object but not inside another field. If the ordinary request already has a usual one, it was only tried if the answer led to the page in it. Otherwise, the report lists it. Only the Location header counts, and not an address in the body of the answer. A public route that writes was only tried by a visitor without a login. If a write failed with the usual names, the report lists it. A script or a meta element can redirect too."},
 	{ID: storedPublic, Title: "a public page with personal data may be stored", Since: nextRelease,
 		CWE: []string{"CWE-525"}, OWASP: []string{"A06:2025"}, ASVS: asvs("14.3.2"),
 		Proves:       "A public page showed data of a signed-in user that a visitor does not get, and went out without no-store. So the browser may keep it on the computer.",

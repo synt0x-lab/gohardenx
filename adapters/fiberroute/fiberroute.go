@@ -1,4 +1,4 @@
-// Package fiberroute lists the routes of a Fiber v3 app as patterns for gohardenx.
+// Package fiberroute lists the routes of a Fiber v3 app as patterns for GoHardenX.
 //
 //	routes, err := fiberroute.Routes(app)
 //	if err != nil {

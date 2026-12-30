@@ -66,6 +66,8 @@ type runner struct {
 	links map[pattern]access.Rule // the rules with Link
 	codes map[string][]string     // every code that New returned, by kind
 	once  map[string]bool         // kinds whose Read shows an object only once
+
+	refusals map[string][][]Page // more pages of Spec.Refusals for each actor, see onlyByChance
 }
 
 // problem says why an attack could not be judged.
@@ -84,7 +86,8 @@ func check(spec Spec) *report { return checkOnly(spec, nil, false) }
 func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 	r := &runner{alive: map[loginUse]session{}, only: only, nowhere: "none-" + newMarker()[3:15], last: map[string]session{}, aliveAt: map[string]int{}, ended: map[string]string{},
 		report:  &report{good: map[string][]seenAnswer{}, heldOn: map[string]int{}, ran: map[attackKind]ranOn{}, ranAny: ranOn{}, notTried: spec.notTried(), access: map[string][]userAccess{}, slowBody: slow},
-		answers: answers{checks: map[string]*tally{}}, listed: map[string]bool{}, compared: map[string]pattern{}}
+		answers: answers{checks: map[string]*tally{}}, listed: map[string]bool{}, compared: map[string]pattern{}, refusals: map[string][][]Page{}}
+	r.report.limits = limitsOf(spec.Target.server)
 	spec.useHosts()
 	r.spec = spec.caught(func(err error) {
 		r.report.add(finding{verdict: inconclusive, title: "Refusals did not return", evidence: explain("Refusals returned an error", err)}, "", "", 0)
@@ -217,6 +220,7 @@ func (r *runner) validate() bool {
 type login struct {
 	pattern pattern
 	refusal []outcome
+	more    []outcome // taken later, see onlyByChance
 }
 
 // addLogin remembers each LoginCheck once.

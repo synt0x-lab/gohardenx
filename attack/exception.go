@@ -24,7 +24,7 @@ type Exception struct {
 	// has no ID, so for one of those this is its title.
 	Finding string
 	// Actors are exactly those that the finding lists. If one more gets in, or one
-	// less, the exception no longer fits.
+	// less, the exception no longer fits. Without Actors, it fits only a finding that lists none.
 	Actors []string
 	// Evidence is the line of that name in the report, or the reason. It is needed if the attack
 	// can succeed in several ways, such as with one field or with another one. Without it, the
@@ -166,6 +166,10 @@ func (r *report) accept(exceptions []Exception) {
 		switch {
 		case len(lines) > 0:
 			complain("an exception does not say what exactly it accepts", "this attack can succeed in several ways, and another one would be accepted unnoticed; look at the finding, and copy the line into the Exception")
+		case len(fits) == 0 && len(r.visitorMoved(e, found)) > 0:
+			lines = r.visitorMoved(e, found)
+			complain("a visitor without a login has another ID than in this exception", "since "+visitorSince+", that is always "+visitorGetsIn+
+				". If you still accept what was found, write an Exception for each of the lines")
 		case len(fits) == 0:
 			complain("an exception is not needed", "no finding has this ID (or title, if it is inconclusive) with exactly these actors; remove it, or look at what changed")
 		case len(fits) > 1:
@@ -178,6 +182,44 @@ func (r *report) accept(exceptions []Exception) {
 		}
 	}
 	r.findings = slices.DeleteFunc(r.findings, func(f *finding) bool { return slices.Contains(r.accepted, f) })
+}
+
+// visitorMoved returns what to write in place of an exception from before visitorSince, for a visitor who
+// had the ID of the others then. It returns nothing if that is not what is wrong. An exception for
+// more or fewer actors than now gets no line for them.
+func (r *report) visitorMoved(e Exception, found []*finding) []string {
+	if len(e.Actors) > 0 && !slices.Contains(e.Actors, Anonymous) {
+		return nil
+	}
+	same := func(f *finding) bool { return f.route == e.route() && (e.Evidence == "" || e.Evidence == f.evidence) }
+	line := func(f *finding) string {
+		quoted := quoted(f.actors)
+		text := "Finding: " + strconv.Quote(f.id) + ", Actors: []string{" + strings.Join(quoted, ", ") + "},"
+		if len(f.what) > 0 || e.Evidence != "" {
+			text += " Evidence: " + strconv.Quote(f.evidence) + ","
+		}
+		return text
+	}
+	var out []string
+	moved := false
+	for _, f := range found {
+		if f.before == e.Finding && same(f) {
+			moved = true
+			if !slices.ContainsFunc(r.exceptions, func(o Exception) bool { return o.sameAttack(f) }) {
+				out = append(out, line(f))
+			}
+		}
+	}
+	if !moved {
+		return nil
+	}
+	for _, f := range found {
+		others := without(e.Actors, []string{Anonymous})
+		if f.id == e.Finding && same(f) && (len(e.Actors) == 0 || sameNames(others, f.actors)) {
+			out = append(out, line(f))
+		}
+	}
+	return out
 }
 
 // known reports whether an exception or the baseline already tells of this finding, with

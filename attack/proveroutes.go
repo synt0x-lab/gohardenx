@@ -43,7 +43,8 @@ type Proof struct {
 //		attack.Proof{Unproven: "public page, no defence to take out", Routes: []string{"GET /{$}"}},
 //	)
 //
-// Proofs with the same Defence share one build.
+// Proofs with the same Defence share one build. The time limits of attack.Server are for Prove: they
+// belong to the server and not to a route, so ProveRoutes tries no slow clients.
 func ProveRoutes(t *testing.T, build func(t *testing.T, off string) Spec, proofs ...Proof) {
 	t.Helper()
 	onlyInTests()
@@ -315,5 +316,10 @@ func (r *report) loss(full *report, w wantedLoss, trace *Trace) (by []*finding, 
 		return nil, "UNPROVEN  no attack reached the code in its place " + inParens(missing) + "\n" +
 			"  Something refused the requests earlier, or the application uses other code there.", false
 	}
-	return nil, "UNGUARDED  " + unguarded(trace, slices.Sorted(maps.Keys(ran[w.route]))), false
+	text = "UNGUARDED  " + unguarded(trace, slices.Sorted(maps.Keys(ran[w.route])))
+	if r.limits != full.limits {
+		text += "\n  The time limits of the server are others here, and ProveRoutes tries no slow clients: those attacks are\n" +
+			"  about the server, and not about one route. Name this defence in Prove."
+	}
+	return nil, text, false
 }

@@ -19,7 +19,7 @@ never replaces a result that is there.
 
 ## Result for GoBreakX 0.1.7
 
-Measured on 2026-12-29 with the source code of GoHardenX v0.6.0.
+Measured on 2026-12-30 with the source code of GoHardenX v0.7.0.
 
 | Case | Attack | What the Spec has for it, besides rules, objects and requests | Vulnerable image | Secure image |
 |---|---|---|---|---|
@@ -27,7 +27,7 @@ Measured on 2026-12-29 with the source code of GoHardenX v0.6.0.
 | VA-MISC-01, runtime profiles are public | GHX-RULE-01 | nothing, but see below | found | held |
 | VA-MISC-02, session cookie without HttpOnly and Secure | GHX-COOKIE-01 and -03 | nothing | found | held |
 | VA-CSRF-01, a GET link cancels tickets | GHX-CSRF-03 | nothing | found | held |
-| VA-INTEG-01, unsigned payment notifications | GHX-ACCESS-02 | the ID of a fresh ticket in the body of the request | found | held |
+| VA-INTEG-01, unsigned payment notifications | GHX-ACCESS-01 and -02 | the ID of a fresh ticket in the body of the request | found | held |
 | VA-CORS-01, the API lets every origin read | GHX-CORS-01 | nothing | found, on 11 routes | held |
 | VA-AUTH-01, the login tells which accounts exist | GHX-LOGIN-02 | the two fields of the form | found | held |
 | VA-AUTH-02, the login keeps a known session ID | GHX-LOGIN-01 | the route of the form | found | held |
@@ -39,7 +39,7 @@ draft needs a second rule for `GHX-LINK-01`, so it has a Spec of its own.
 
 | The whole run | Vulnerable image | Secure image |
 |---|---|---|
-| all routes | 10 broken, 2 inconclusive, 677 checks held | 0 broken, 1 inconclusive, 699 checks held |
+| all routes | 11 broken, 2 inconclusive, 677 checks held | 0 broken, 1 inconclusive, 699 checks held |
 | the page of a draft | 1 broken, 0 inconclusive, 42 checks held | 0 broken, 0 inconclusive, 74 checks held |
 
 ## What this does not show
@@ -77,3 +77,5 @@ personal data, and no `Cache-Control`. GoBreakX 0.1.7 repaired it.
   files that end in `-first` or `-second` are from the first runs, and were not changed.
 - [expected.json](expected.json), [expected-0.2.json](expected-0.2.json) and [expected-0.3.json](expected-0.3.json) say what we
   expected. Each was written before the first run of the attacks it is about, and was not changed.
+- [expected-0.7.json](expected-0.7.json) says what v0.7 should change, and was written before its first run. It has no new
+  attack, but the visitor in VA-INTEG-01 has a finding of their own now. So there is one more, for the same hole.

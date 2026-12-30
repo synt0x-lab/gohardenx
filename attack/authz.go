@@ -1117,7 +1117,12 @@ func (r *runner) judgeRefused(pl plan, c cell, out outcome, succeeded, proof boo
 	} else if slices.ContainsFunc(pl.rule.Grants, func(g access.Grant) bool { return g.Who == access.WhoSignedIn }) {
 		id = visitorGetsIn
 	}
+	before := ""
+	if c.name == Anonymous && id != visitorGetsIn { // whatever else the rule asks for, a login is missing first
+		id, before = visitorGetsIn, id
+	}
 	f := proven(id, p.String())
+	f.before = before
 	f.what = out.did(p)
 	f.repeat = fmt.Sprintf("%s as %s%s (credentials omitted)", p, c.name, object)
 	switch {
@@ -1126,7 +1131,7 @@ func (r *runner) judgeRefused(pl plan, c cell, out outcome, succeeded, proof boo
 	case out.sawMarker:
 		f.evidence = "the response contained the unique marker of the object"
 	case out.sawText:
-		f.evidence = "the response contained the text in Shows, which only a successful response has"
+		f.evidence, f.byShows = provenByShows, true
 	default:
 		r.judgeNoEvidence(pl, c, out, succeeded, proof)
 		return false

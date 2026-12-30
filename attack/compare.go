@@ -259,7 +259,13 @@ func (r *runner) isRefusal(out outcome, actor string) bool {
 		if res, prob := r.openLogin(session{}, l.pattern); prob == nil {
 			group = append(group[:len(group):len(group)], outcome{exchange: res, path: l.pattern.path})
 		}
-		if equalsRefusal(out, group) {
+		if equalsRefusal(out, group) || onlyByChance(out, group, func(n int) outcome {
+			if n == len(l.more) {
+				res, _ := r.openLogin(session{}, l.pattern) // without an answer, it is like no sample
+				l.more = append(l.more, outcome{exchange: res, path: l.pattern.path})
+			}
+			return l.more[n]
+		}) {
 			return true
 		}
 	}
@@ -269,24 +275,90 @@ func (r *runner) isRefusal(out outcome, actor string) bool {
 	first, second := r.spec.Refusals(actor), r.spec.Refusals(actor)
 	for i := range min(len(first), len(second)) {
 		group := []outcome{first[i].outcome(out), second[i].outcome(out)}
-		if equalsRefusal(out, group) {
+		if equalsRefusal(out, group) || onlyByChance(out, group, func(n int) outcome {
+			more := r.refusals[actor]
+			if n == len(more) {
+				more = append(more, r.spec.Refusals(actor))
+				r.refusals[actor] = more
+			}
+			if i >= len(more[n]) {
+				return outcome{}
+			}
+			return more[n][i].outcome(out)
+		}) {
 			return true
 		}
 	}
 	return false
 }
 
-func equalsRefusal(out outcome, group []outcome) bool {
-	bodies, raw := make([][]string, len(group)), make([][]string, len(group))
-	for i, g := range group {
-		bothRedirect := isRedirect(g.status) && isRedirect(out.status)
-		if g.status != out.status && !bothRedirect {
+// onlyByChance is for a refusal with a text that is one of a few, such as a tip of the day. The group is too
+// small to show all of them. So more answers are taken, and each text that is not as in the group must be in
+// one of them at the same place. They are kept: a LoginCheck is asked at most 2*surely times for this in the
+// whole run, half as often if none of these places ever changes, and never if the answer has another form.
+func onlyByChance(out outcome, group []outcome, more func(n int) outcome) bool {
+	if !sameForm(out, group) {
+		return false
+	}
+	split := [2]func(outcome) []string{bodyPieces, func(o outcome) []string { return bodyPieces(outcome{exchange: o.exchange}) }}
+	var open [2][]int // places where the answer has another text, for each way to split it
+	for k, f := range split {
+		one, all := f(out), make([][]string, len(group))
+		for i, g := range group {
+			all[i] = f(g)
+		}
+		if n, ok := sameLen(all); !ok || n != len(one) {
+			continue
+		}
+		for i := range one {
+			if !varies(all, i) && one[i] != all[0][i] {
+				open[k] = append(open[k], i)
+			}
+		}
+	}
+	changes := false
+	for n := range 2 * surely {
+		if len(open[0])+len(open[1]) == 0 || n == surely && !changes {
 			return false
 		}
-		bodies[i], raw[i] = bodyPieces(g), bodyPieces(outcome{exchange: g.exchange})
+		g := more(n)
+		if !sameForm(out, []outcome{g}) {
+			continue
+		}
+		for k, f := range split {
+			one, first, now := f(out), f(group[0]), f(g)
+			if len(open[k]) == 0 || len(now) != len(one) {
+				continue
+			}
+			open[k] = slices.DeleteFunc(open[k], func(i int) bool {
+				changes = changes || now[i] != first[i]
+				return now[i] == one[i]
+			})
+			if len(open[k]) == 0 {
+				return true
+			}
+		}
 	}
-	if !sameRedirect(out, group) {
+	return false
+}
+
+// sameForm reports whether the answer has the status and the redirect of the group.
+func sameForm(out outcome, group []outcome) bool {
+	for _, g := range group {
+		if g.status != out.status && (!isRedirect(g.status) || !isRedirect(out.status)) {
+			return false
+		}
+	}
+	return sameRedirect(out, group)
+}
+
+func equalsRefusal(out outcome, group []outcome) bool {
+	if !sameForm(out, group) {
 		return false
+	}
+	bodies, raw := make([][]string, len(group)), make([][]string, len(group))
+	for i, g := range group {
+		bodies[i], raw[i] = bodyPieces(g), bodyPieces(outcome{exchange: g.exchange})
 	}
 	// Go sends a redirect without a body unless the method is GET.
 	return isRedirect(out.status) && out.body == "" || matches(bodyPieces(out), bodies) ||

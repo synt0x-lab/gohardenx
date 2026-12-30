@@ -17,7 +17,7 @@
           "note": ""
         }
       ],
-      "proves": "Somebody without a login used a route that the rule keeps for people who are signed in. The request changed something, or the answer showed what only a successful answer shows.",
+      "proves": "Somebody without a login used a route that the rule keeps for people who are signed in: for all of them, for a role, or for the owner of an object. The request changed something, or the answer showed what only a successful answer shows.",
       "does_not_prove": "It does not prove that the rule itself is right, or that nobody else gets in.",
       "skip": [],
       "since": "v0.1.0",
@@ -39,8 +39,8 @@
           "note": ""
         }
       ],
-      "proves": "Somebody without the role that the rule asks for used the route. The request changed something, or the answer showed what only a successful answer shows.",
-      "does_not_prove": "It does not prove that the rule itself is right, or that nobody else gets in.",
+      "proves": "Somebody who is signed in, but without the role that the rule asks for, used the route. The request changed something, or the answer showed what only a successful answer shows.",
+      "does_not_prove": "It does not prove that the rule itself is right, or that nobody else gets in. A visitor without a login who gets in is GHX-ACCESS-01.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -83,8 +83,8 @@
           "note": ""
         }
       ],
-      "proves": "Somebody read or changed a new object that belongs to another user, although the rule does not allow it.",
-      "does_not_prove": "It does not prove which other objects or fields are open. Without this finding, not every ID and field is known to be safe.",
+      "proves": "Somebody who is signed in read or changed a new object that belongs to another user, although the rule does not allow it.",
+      "does_not_prove": "It does not prove which other objects or fields are open. Without this finding, not every ID and field is known to be safe. A visitor without a login who gets in is GHX-ACCESS-01.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -552,7 +552,7 @@
         }
       ],
       "proves": "A parameter of the request held the address of a foreign host, and the answer redirects a browser there.",
-      "does_not_prove": "Only usual names of parameters and those in RedirectIn were tried, in the query, in a form and at the top of a JSON object but not inside another field. Only the Location header counts, and not an address in the body of the answer. A public route that writes was only tried by a visitor without a login. If a write failed with the usual names, the report lists it. A script or a meta element can redirect too.",
+      "does_not_prove": "Only usual names of parameters and those in RedirectIn were tried, in the query, in a form and at the top of a JSON object but not inside another field. If the ordinary request already has a usual one, it was only tried if the answer led to the page in it. Otherwise, the report lists it. Only the Location header counts, and not an address in the body of the answer. A public route that writes was only tried by a visitor without a login. If a write failed with the usual names, the report lists it. A script or a meta element can redirect too.",
       "skip": [],
       "since": "v0.2.0",
       "retired": ""

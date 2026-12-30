@@ -1,4 +1,4 @@
-// Package muxroute lists the routes of a gorilla/mux router as patterns for gohardenx.
+// Package muxroute lists the routes of a gorilla/mux router as patterns for GoHardenX.
 //
 //	routes, err := muxroute.Routes(app.Router)
 //	if err != nil {

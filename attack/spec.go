@@ -51,7 +51,8 @@ type Spec struct {
 	// error status. The login page is known and need not be listed. An answer
 	// must equal a page as a whole. The function is called twice, and only what
 	// differs between the two calls may differ in the answer, so render a page
-	// with a new random token each time if the real one has one.
+	// with a new random token each time if the real one has one. If a text differs
+	// from both, it is called more often, until a page has the same text there.
 	Refusals func(actor string) []Page
 	// SkipChecks leaves out checks of the answers, for example because a proxy in
 	// front of the application adds a header. The key is Headers, Cookies, NoStore,
@@ -164,7 +165,9 @@ type Object struct {
 	// it for its form, and that looks like a sign that the other object exists.
 	Missing Params
 	// Read is the route that shows the marker. It is used after an attack to
-	// see whether the data changed.
+	// see whether the data changed. If only a list shows the object, as with API tokens, name the
+	// list, and let its rule be access.Owner. Then lists are checked for it too. With guard.WithRules,
+	// that rule also needs an Off for "owner" on this route, because the address names no object.
 	Read string
 	// ReadAs is the Name of the actor who uses Read. By default it is the first
 	// one in Actors whose User is the owner, so list a user's full login first.
