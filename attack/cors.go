@@ -222,7 +222,11 @@ func personal(public bool, got []success, a *Actor, params Params, res exchange)
 }
 
 func failedFor(what string, status int) *problem {
-	return &problem{title: what + " ended in an error", status: status, reason: "a server error, a timeout or a rate limit is not a refusal"}
+	p := &problem{title: what + " ended in an error", status: status, reason: "a server error, a timeout or a rate limit is not a refusal"}
+	if status == http.StatusTooManyRequests {
+		p.reason = "a rate limit is not a refusal; raise it in the test"
+	}
+	return p
 }
 
 // preflight sends the question that a browser sends first, if it sends one, and says whether

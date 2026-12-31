@@ -810,7 +810,7 @@ func TestRedirectBySeveralNames(t *testing.T) {
 		if tt.more && !strings.Contains(r.String(), "More than 4 usual parameters change where these lead, and the others were not\ntried. Name them in Request.RedirectIn:\n  GET /page\n") {
 			t.Errorf("%s: got:\n%s", name, r)
 		}
-		if sent > 70 {
+		if sent > 100 {
 			t.Errorf("%s: %d requests", name, sent)
 		}
 		held[tt.want != ""] = r.heldOn["GET /page"]
@@ -1099,7 +1099,7 @@ func FuzzHostOf(f *testing.F) {
 
 // Whatever LocalPath lets through, a browser stays on this site, with http.Redirect and without.
 func FuzzLocalPath(f *testing.F) {
-	for _, s := range append(slices.Clone(foreignForms), cleanedForm, "/a?next=//a.example", "/a/../..//a.example", "/%5ca.example", "/%2fa.example", "/;@a.example") {
+	for _, s := range append(slices.Concat(foreignForms, laterForms), "/a?next=//a.example", "/a/../..//a.example", "/%5ca.example", "/%2fa.example", "/;@a.example") {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, next string) {
@@ -1114,27 +1114,6 @@ func FuzzLocalPath(f *testing.F) {
 			}
 		}
 	})
-}
-
-// The last form is only tried if no other one works. So the evidence of a finding from before v0.8.0 is the same.
-func TestCleanedFormComesLast(t *testing.T) {
-	for name, tt := range map[string]struct {
-		check func(string) bool
-		tried bool
-	}{"open": {func(string) bool { return true }, false}, "checked": {local, true}} {
-		tried := 0
-		s := pageFor(access.SignedIn, "PUT", shortening(func(s string) bool {
-			if strings.HasPrefix(s, "/./") {
-				tried++
-			}
-			return tt.check(s)
-		}), plain)
-		s.SkipChecks[NoStore] = "same"
-		s.Requests["GET /page"] = Request{}
-		if r := check(s); (tried > 0) != tt.tried || strings.Contains(r.String(), "/./") {
-			t.Errorf("%s: tried %d times:\n%s", name, tried, r)
-		}
-	}
 }
 
 func TestForeignOrigins(t *testing.T) {

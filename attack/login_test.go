@@ -2,6 +2,7 @@ package attack
 
 import (
 	"crypto/rand"
+	"encoding/base32"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -258,7 +259,8 @@ func TestLoginKeepsOne(t *testing.T) {
 		"given before": {func(a *formApp, id string) bool { visitor, _ := a.known(id); return visitor }, "with a value that the application gave before the login;"},
 		"invented": {func(a *formApp, id string) bool {
 			visitor, live := a.known(id)
-			return !visitor && !live && len(id) == 26
+			_, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(id) // the form of a real one
+			return !visitor && !live && len(id) == 26 && err == nil
 		}, "with a value that was invented;"},
 		"of another user": {func(a *formApp, id string) bool { _, live := a.known(id); return live && a.sessions[id].Sub != "root" }, "with a value of a session of anna;"},
 	} {

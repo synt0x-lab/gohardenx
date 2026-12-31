@@ -469,8 +469,9 @@ const (
 )
 
 // inventLike returns a text of the same length and form: a digit stays a digit, and a letter a letter of the
-// same case. What keep names stays, and so does every other character.
-func inventLike(s string, hex bool, keep func(i int) bool) string {
+// same case. What keep names stays, and so does every other character. If mayBe is not nil, it says whether a
+// character may take the place of another one.
+func inventLike(s string, hex bool, keep func(i int) bool, mayBe func(i int, c rune) bool) string {
 	letters := smallLetters
 	if hex {
 		letters = smallLetters[:6]
@@ -489,6 +490,14 @@ func inventLike(s string, hex bool, keep func(i int) bool) string {
 		case c >= 'A' && c <= 'Z':
 			from = strings.ToUpper(letters)
 		}
+		if mayBe != nil {
+			from = strings.Map(func(c rune) rune {
+				if mayBe(i, c) {
+					return c
+				}
+				return -1
+			}, from)
+		}
 		if from != "" {
 			out[i] = from[int(random[i])%len(from)]
 		}
@@ -498,8 +507,30 @@ func inventLike(s string, hex bool, keep func(i int) bool) string {
 
 var hexOnly = regexp.MustCompile(`^(?:[^g-zG-Z%]|%[0-9A-Fa-f]{2})*$`)
 
+// The characters of base64 and base64url in their order, without the last two.
+const base64Order = "ABCDEFGHIJKLMNOPQRSTUVWXYZ" + smallLetters + tenDigits
+
+// strictForm says which characters may take the place of those in value, so that a strict decoder accepts an invented
+// value if it accepts the real one. The last character of base64 often has 2 or 4 bits that belong to no byte, and
+// a strict decoder wants them to be 0. How many there are is not known, because a fixed part may stand before
+// the base64. So what is 0 there stays 0, at the end of each piece. Base32, such as from rand.Text, has no 0, 1, 8 and 9.
+func strictForm(value string) func(i int, c rune) bool {
+	base32 := !strings.ContainsAny(value, "0189")
+	return func(i int, c rune) bool {
+		if base32 && strings.ContainsRune("0189", c) {
+			return false
+		}
+		if i+1 < len(value) && strings.IndexByte(base64Order+"+/-_", value[i+1]) >= 0 {
+			return true
+		}
+		was, is := strings.IndexByte(base64Order, value[i]), strings.IndexRune(base64Order, c)
+		return (was%4 != 0 || is%4 == 0) && (was%16 != 0 || is%16 == 0)
+	}
+}
+
 // inventID returns a session ID that the application never gave. What another one begins with too may be
-// a fixed part, such as a version.
+// a fixed part, such as a version. A strict decoder of base64 or base32 accepts it if it accepts the real one. A
+// signature or a checksum cannot be invented: the application refuses the value because of it.
 func inventID(value, another string) string {
 	fixed := 0
 	for fixed < len(value) && fixed < len(another) && value[fixed] == another[fixed] {
@@ -512,8 +543,12 @@ func inventID(value, another string) string {
 	keep := func(i int) bool {
 		return i < fixed || slices.ContainsFunc(escaped, func(at []int) bool { return i >= at[0] && i < at[1] })
 	}
+	form := strictForm(value)
+	if len(value) < 8 {
+		form = nil // the users may have every value of the strict form
+	}
 	for range 100 {
-		if out := inventLike(value, hexOnly.MatchString(value), keep); out != value {
+		if out := inventLike(value, hexOnly.MatchString(value), keep, form); out != value {
 			return out
 		}
 	}
@@ -629,7 +664,7 @@ func (r *runner) inventAccount(name string) (string, bool) {
 		at = at[1:]
 	}
 	for range 100 {
-		out := inventLike(name, false, func(i int) bool { return !slices.Contains(at, i) })
+		out := inventLike(name, false, func(i int) bool { return !slices.Contains(at, i) }, nil)
 		if !strings.EqualFold(out, name) && !slices.ContainsFunc(r.spec.Actors, func(a Actor) bool {
 			return slices.ContainsFunc([]string{a.Name, a.user(), a.Sees}, func(s string) bool {
 				return strings.EqualFold(s, out) || strings.EqualFold(s, out[from:to])
@@ -644,7 +679,7 @@ func (r *runner) inventAccount(name string) (string, bool) {
 // wrongPassword has the form of the right one, so that no rule for passwords refuses it earlier.
 func wrongPassword(right string) string {
 	for range 100 {
-		if out := inventLike(right, false, func(int) bool { return false }); out != right {
+		if out := inventLike(right, false, func(int) bool { return false }, nil); out != right {
 			return out
 		}
 	}

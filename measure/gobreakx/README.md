@@ -19,7 +19,7 @@ never replaces a result that is there.
 
 ## Result for GoBreakX 0.1.8
 
-Measured on 2026-12-31 with the source code of GoHardenX v0.8.0.
+Measured on 2026-12-31 with the source code of GoHardenX v0.8.1.
 
 | Case | Attack | What the Spec has for it, besides rules, objects and requests | Vulnerable image | Secure image |
 |---|---|---|---|---|
@@ -64,8 +64,9 @@ The two findings of the last line are `GHX-HOST-01`, and `GHX-CORS-01` on the sa
   nobody who is signed in can change their password. `GHX-LINK-02` in the vulnerable image: every user already gets in with
   another wrong code, so it does not run.
 - **`GHX-SLOW-01` to `04` do not run in this measurement.** They need `attack.Server`, and the images run behind a network.
-- **It says nothing about the new form of an address in v0.8.** With all routes, `GHX-REDIRECT-01` sent no foreign address to
-  either image. The only page that redirects always leads to the same place. The tests of package `attack` try that form.
+- **It says nothing about the forms of an address that are new in v0.8.0 and v0.8.1.** With all routes, `GHX-REDIRECT-01`
+  sent no foreign address to either image. The only page that redirects always leads to the same place. The tests of
+  package `attack` try those forms.
 - **An invented session cookie was refused on 19 of 20 routes of the vulnerable image,** and on all 20 of the secure one. On
   `GET /t/{ticketId}/cancel`, the vulnerable image answered 404 to every user, because it looks for the ticket among their
   own, and the attack gives them one of somebody else. So a refusal there proves nothing, and the cookie was not tried.
@@ -85,10 +86,13 @@ personal data, and no `Cache-Control`. GoBreakX 0.1.7 repaired it.
 - [results](results) has the full results, also those of earlier versions and images. The last ones for 0.1.8 are
   [gobreakx-0.1.8.json](results/gobreakx-0.1.8.json), [-v0.2](results/gobreakx-0.1.8-v0.2.json) for the attacks that were
   new in v0.2, and [-v0.3](results/gobreakx-0.1.8-v0.3.json) for those of v0.3 and the foreign hosts. They are measured
-  again for a release. The files that end in `-first` or `-second` are from the first runs, and were not changed.
+  again for a release, and the ones before are in the release of that version. The files that end in `-first` or `-second`
+  are from the first runs, and were not changed.
 - [expected.json](expected.json), [expected-0.2.json](expected-0.2.json) and [expected-0.3.json](expected-0.3.json) say what we
   expected. Each was written before the first run of the attacks it is about, and was not changed.
 - [expected-0.7.json](expected-0.7.json) says what v0.7 should change, and was written before its first run. It has no new
   attack, but the visitor in VA-INTEG-01 has a finding of their own now. So there is one more, for the same hole.
 - [expected-0.8.json](expected-0.8.json) says what v0.8 should find in 0.1.8, and was written before the first run. In that
   run, `GHX-HOST-01` did not run, because of how the measurement was set up. The setup was changed, and the expectation was not.
+- [expected-0.8.1.json](expected-0.8.1.json) says that v0.8.1 should find the same as v0.8.0, down to the number of checks. It
+  was written before the first run, and was not changed.
