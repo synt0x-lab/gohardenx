@@ -8,6 +8,44 @@ Each adapter has a version of its own. Its changes are listed here too, under it
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-31
+
+**After this update, a test that was green can become red.** There are three reasons, and each is described below: `Prove`
+and `ProveRoutes` with a build that calls `t.Parallel` or a part that calls `t.Skip`, an invented session cookie, and an
+open redirect that was not tried before.
+
+### Added
+
+- **`guard.LocalPath(next, fallback)`** is for an address from the request, such as `next` of a login form. It returns
+  `next` only if it is a path on this site.
+- **`GHX-ACCESS-01` also tries an invented session cookie.** Each `GET` that refuses a visitor without a login gets one more
+  request, with a value in the session cookie that your application never gave. It finds a page that asks only whether
+  there is a cookie, or takes an unknown session for a user.
+  - The visitor is called `invalid session` in the report. An `Exception` can accept it with that name,
+    `attack.InvalidSession`. An update of a baseline does not accept it. A snapshot stays the same.
+  - The result is INCONCLUSIVE if a page without `Request.Shows` answers with 200, and that answer is not known as a refusal.
+    Set `Request.Shows` there and on `LoginCheck`.
+  - These requests come after all others. Writes and tokens in a header are not tried.
+  - No actor can have the name `invalid session` any more.
+
+### Changed
+
+- **`GHX-REDIRECT-01` tries one more form of an address,** `/./\attacker.example/`. `http.Redirect` shortens it to
+  `/\attacker.example/`, and a browser takes that for another site. It is only tried if no other form works, so an
+  `Exception` and a baseline still fit.
+- The report says so if `GHX-CORS-02` was not tried, because a browser sends every write of the application without asking
+  first.
+
+### Fixed
+
+- **`attack.Prove` and `attack.ProveRoutes` could pass without a proof.** This was so from v0.2.0 to v0.7.0, in these cases:
+  - `build` calls `t.Parallel` for the complete application too. Run these tests again after the update. `build` may
+    now call `t.Parallel` whenever it wants.
+  - A function in the `Spec`, such as `Login`, calls `t.Skip`. The result is now UNPROVEN.
+  - `go test -run` or `-skip` leaves the part `complete` out. The result is now UNPROVEN.
+- With a `build` that calls `t.Parallel` only without a defence, `Prove` had a data race, and listed every route as one
+  where no loss was noticed. The verdicts were right.
+
 ## [0.7.0] - 2026-12-30
 
 **After this update, a test that was green can become red.** There are three reasons, and each is described below: an

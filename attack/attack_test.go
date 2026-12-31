@@ -755,16 +755,12 @@ func withPublish(late bool, extra func() string) (*tiny, Spec) {
 	return a, s
 }
 
-// ticking returns a clock that moves on with every look. Time.Now does not on Windows, where two
-// looks one after the other often get the same time.
+// ticking returns a clock that moves on with every look, and soon gets to another second. It does not show the
+// real time: when a minute begins, two numbers change at once, and that can make a result INCONCLUSIVE.
 func ticking() func() time.Time {
-	var last time.Time
+	now := time.Date(2026, 12, 31, 14, 27, 51, 998_000_000, time.UTC)
 	return func() time.Time {
-		now := time.Now().Round(0) // the time that is shown; After would look at another clock
-		if !now.After(last) {
-			now = last.Add(time.Microsecond)
-		}
-		last = now
+		now = now.Add(137_003 * time.Nanosecond)
 		return now
 	}
 }

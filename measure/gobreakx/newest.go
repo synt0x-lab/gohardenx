@@ -50,7 +50,7 @@ type other struct {
 }
 
 const (
-	mainSpec, draftSpec = "main", "drafts"
+	mainSpec, draftSpec, hostSpec = "main", "drafts", "hosts"
 
 	broke        = "found"
 	heldOut      = "held"
@@ -86,6 +86,8 @@ func asks(s attack.Spec, id string) bool {
 		return session(func(s attack.Session) bool { return s.SignIn != "" })
 	case "GHX-LOGIN-02":
 		return slices.ContainsFunc(slices.Collect(maps.Values(s.Requests)), func(q attack.Request) bool { return q.AccountIn != "" })
+	case "GHX-HOST-01":
+		return len(s.Hosts) > 0
 	case wrongCode, codeOfAnother:
 		return slices.ContainsFunc(slices.Collect(maps.Values(s.Rules)), func(rule access.Rule) bool {
 			return slices.ContainsFunc(rule.Grants, func(g access.Grant) bool { return g.Who == access.WhoLink })

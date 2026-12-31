@@ -173,6 +173,7 @@ func cookiesSetBy(route string, out exchange) []seenCookie {
 // known by it alone.
 func (r *runner) findSessionCookies() {
 	r.answers.session = map[string][]string{}
+	var brought []map[string]string // the session cookies of each actor
 	for i := range r.spec.Actors {
 		a := &r.spec.Actors[i]
 		s, prob := r.signIn(a.Name, false)
@@ -188,14 +189,14 @@ func (r *runner) findSessionCookies() {
 			res, prob := r.idle(s)
 			return prob == nil && res.status < 400 && res.contains(a.Sees), prob == nil && !cannotJudge(res.status)
 		}
-		found := false
+		found, mine := false, map[string]string{}
 		for _, c := range cookies {
 			alone := s
 			alone.auth = func(req *http.Request) error { req.AddCookie(c); return nil }
 			with, sure := known(s, c)
 			enough, _ := known(alone)
 			if sure && !with || enough {
-				found = true
+				found, mine[c.Name] = true, credentials{header: ambient(s)}.cookies()[c.Name]
 				if names := r.answers.session[c.Name]; !slices.Contains(names, a.Name) {
 					r.answers.session[c.Name] = append(names, a.Name)
 				}
@@ -206,7 +207,9 @@ func (r *runner) findSessionCookies() {
 				note(&r.report.cookieUnknown, a.Name)
 			}
 		}
+		brought = append(brought, mine)
 	}
+	r.inventSessions(brought)
 	clear(r.alive)
 }
 

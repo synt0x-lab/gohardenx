@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/synt0x-lab/gohardenx/access"
+	"github.com/synt0x-lab/gohardenx/guard"
 )
 
 // CORS, redirects and public pages for somebody who is signed in.
@@ -211,6 +212,71 @@ func TestCORSWithPost(t *testing.T) {
 	}
 }
 
+// Where a browser sends every write without asking, GHX-CORS-02 is not tried at all, and the report says so once.
+func TestCORSNotTriedForForms(t *testing.T) {
+	const line = "Not tried whether another origin may send a write with CORS (GHX-CORS-02)"
+	form := Form(url.Values{"text": {Marker}})
+	for name, tt := range map[string]struct {
+		method, login string
+		body          Body
+		header        map[string]string
+		change        func(*Spec)
+		want          bool
+	}{
+		"form":                {"POST", "cookie", form, nil, nil, true},
+		"no body":             {"POST", "cookie", Body{}, nil, nil, true},
+		"JSON":                {"POST", "cookie", JSON(Marker), nil, nil, false},
+		"a header":            {"POST", "cookie", form, map[string]string{"X-Asked": "yes"}, nil, false},
+		"PUT":                 {"PUT", "cookie", form, nil, nil, false},
+		"login not sent":      {"POST", "bearer", form, nil, nil, false}, // listed as such
+		"PUT, login not sent": {"PUT", "bearer", form, nil, nil, false},
+		"nobody writes": {"POST", "cookie", form, nil, func(s *Spec) {
+			s.Rules[editDoc] = access.Nobody
+			delete(s.Requests, editDoc)
+		}, false},
+	} {
+		a, s := editor(tt.method)
+		s.Requests[tt.method+" /docs/{n}"] = Request{Body: tt.body, Header: tt.header}
+		if tt.change != nil {
+			tt.change(&s)
+		}
+		r := check(withLogin(s, a, tt.login))
+		if n := strings.Count(r.String(), line); n != map[bool]int{true: 1}[tt.want] {
+			t.Errorf("%s: %d lines, want %v:\n%s", name, n, tt.want, r)
+		}
+	}
+	// A write that nobody may use does not count. One whose rule cannot be tested does, because nobody knows.
+	for name, tt := range map[string]struct {
+		rule access.Rule
+		want bool
+	}{"nobody": {access.Nobody, true}, "no plan": {access.Owner("ghost"), false}} {
+		a, s := editor("POST")
+		s.Requests[editDoc] = Request{Body: form}
+		const other = "PUT /ghosts/1"
+		a.HandleFunc(other, http.NotFound)
+		s.Routes = append(s.Routes, other)
+		s.Rules[other] = tt.rule
+		if r := check(withLogin(s, a, "cookie")); strings.Contains(r.String(), line) != tt.want {
+			t.Errorf("%s: want %v:\n%s", name, tt.want, r)
+		}
+	}
+	// One write that needs the question is enough, in either order.
+	for _, other := range []string{"DELETE /docs/{n}/a", "PUT /docs/{n}/z"} {
+		a, s := editor("POST")
+		a.HandleFunc(other, a.in(func(w http.ResponseWriter, r *http.Request) {
+			if _, ok := a.docs[who(r)+"/"+r.PathValue("n")]; !ok {
+				http.NotFound(w, r)
+			}
+		}))
+		s.Routes = append(s.Routes, other)
+		s.Rules[other] = s.Rules[editDoc]
+		s.Requests[editDoc] = Request{Body: form}
+		if r := check(withLogin(s, a, "cookie")); strings.Contains(r.String(), line) {
+			t.Errorf("%s:\n%s", other, r)
+		}
+	}
+}
+
 // What the report says about who can use it.
 func TestCORSAndSameSite(t *testing.T) {
 	for cookie, want := range map[string]string{
@@ -372,6 +438,19 @@ func here(s string) bool {
 	return err == nil && u.Host == "" && u.Scheme == "" && strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") && !strings.ContainsAny(s, "\\\t\r\n")
 }
 
+// shortening is going with http.Redirect, which shortens a path.
+func shortening(check func(string) bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		to := r.FormValue("next")
+		if to == "" || !check(to) {
+			to = "/me"
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
+	}
+}
+
+func local(s string) bool { return guard.LocalPath(s, "") != "" }
+
 func TestRedirect(t *testing.T) {
 	yes := func(string) bool { return true }
 	for name, tt := range map[string]struct {
@@ -403,8 +482,19 @@ func TestRedirect(t *testing.T) {
 			}
 			http.Redirect(w, r, to, http.StatusFound)
 		}, `"/\\attacker.example/"`},
+		"http.Redirect, two slashes forgotten in the middle": {shortening(func(s string) bool {
+			u, err := url.Parse(s)
+			return err == nil && u.Host == "" && strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") && !strings.HasPrefix(s, `/\`)
+		}), `"/./\\attacker.example/"`},
 		// Safe.
-		"checked": {going(here), ""},
+		"checked":                        {going(here), ""},
+		"checked, http.Redirect":         {shortening(here), ""},
+		"guard.LocalPath":                {going(local), ""},
+		"guard.LocalPath, http.Redirect": {shortening(local), ""},
+		// Without http.Redirect, the path stays as it is, and a browser stays here.
+		"a backslash later in the path": {going(func(s string) bool {
+			return strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") && !strings.HasPrefix(s, `/\`) && !strings.Contains(s, "\t")
+		}), ""},
 		"only in a parameter": {func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Location", "/me?next="+url.QueryEscape(r.URL.Query().Get("next")))
 			w.WriteHeader(http.StatusSeeOther)
@@ -427,7 +517,7 @@ func TestRedirect(t *testing.T) {
 			if !r.green() {
 				t.Errorf("%s: want green, got:\n%s", name, r)
 			}
-			listed := name != "checked" && name != "not followed" && name != "no redirect"
+			listed := name == "only in a parameter" || name == "always a partner"
 			if slices.Contains(r.redirectUnknown, "GET /page") != listed {
 				t.Errorf("%s: listed %v", name, r.redirectUnknown)
 			}
@@ -1005,6 +1095,46 @@ func FuzzHostOf(f *testing.F) {
 			t.Errorf("%q is not valid, and has the host %q", location, name)
 		}
 	})
+}
+
+// Whatever LocalPath lets through, a browser stays on this site, with http.Redirect and without.
+func FuzzLocalPath(f *testing.F) {
+	for _, s := range append(slices.Clone(foreignForms), cleanedForm, "/a?next=//a.example", "/a/../..//a.example", "/%5ca.example", "/%2fa.example", "/;@a.example") {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, next string) {
+		if !local(next) {
+			return
+		}
+		w := httptest.NewRecorder()
+		http.Redirect(w, httptest.NewRequest(http.MethodGet, "/deep/login", nil), next, http.StatusSeeOther)
+		for _, to := range []string{next, w.Header().Get("Location")} {
+			if at, valid := hostOf("https", "app.example", to); !valid || at != "app.example" {
+				t.Errorf("%q leads to %q, %v", to, at, valid)
+			}
+		}
+	})
+}
+
+// The last form is only tried if no other one works. So the evidence of a finding from before v0.8.0 is the same.
+func TestCleanedFormComesLast(t *testing.T) {
+	for name, tt := range map[string]struct {
+		check func(string) bool
+		tried bool
+	}{"open": {func(string) bool { return true }, false}, "checked": {local, true}} {
+		tried := 0
+		s := pageFor(access.SignedIn, "PUT", shortening(func(s string) bool {
+			if strings.HasPrefix(s, "/./") {
+				tried++
+			}
+			return tt.check(s)
+		}), plain)
+		s.SkipChecks[NoStore] = "same"
+		s.Requests["GET /page"] = Request{}
+		if r := check(s); (tried > 0) != tt.tried || strings.Contains(r.String(), "/./") {
+			t.Errorf("%s: tried %d times:\n%s", name, tried, r)
+		}
+	}
 }
 
 func TestForeignOrigins(t *testing.T) {

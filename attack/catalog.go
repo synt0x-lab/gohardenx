@@ -88,16 +88,17 @@ func asvsNote(id, note string) []requirement {
 }
 
 const (
-	byRule       = "It does not prove that the rule itself is right, or that nobody else gets in."
-	seenOnly     = "It says nothing about answers that the test did not see, or about headers that a proxy adds or removes."
-	aboutVisitor = " A visitor without a login who gets in is GHX-ACCESS-01."
-	firstRelease = "v0.1.0"
-	nextRelease  = "v0.2.0"
-	thirdRelease = "v0.3.0"
-	sixthRelease = "v0.6.0"
-	visitorSince = "v0.7.0" // from here on, a visitor is always visitorGetsIn
-	onlyLogin    = "Only LoginCheck was asked: another route that checks the login in its own way, such as an API, may still accept it. "
-	sameSiteOnly = "It does not prove that a browser sends the login. With SameSite=Lax or Strict, it does so only from a page of the same site, such as another subdomain, and that page must be allowed too."
+	byRule        = "It does not prove that the rule itself is right, or that nobody else gets in."
+	seenOnly      = "It says nothing about answers that the test did not see, or about headers that a proxy adds or removes."
+	aboutVisitor  = " A visitor without a login who gets in is GHX-ACCESS-01."
+	firstRelease  = "v0.1.0"
+	nextRelease   = "v0.2.0"
+	thirdRelease  = "v0.3.0"
+	sixthRelease  = "v0.6.0"
+	eighthRelease = "v0.8.0"
+	visitorSince  = "v0.7.0" // from here on, a visitor is always visitorGetsIn
+	onlyLogin     = "Only LoginCheck was asked: another route that checks the login in its own way, such as an API, may still accept it. "
+	sameSiteOnly  = "It does not prove that a browser sends the login. With SameSite=Lax or Strict, it does so only from a page of the same site, such as another subdomain, and that page must be allowed too."
 )
 
 // slowEntry describes what all slow clients have in common.
@@ -111,8 +112,8 @@ func slowEntry(id, title, proves string) entry {
 var catalog = []entry{
 	{ID: visitorGetsIn, Title: "a visitor without a login gets in",
 		CWE: []string{"CWE-306"}, OWASP: []string{"A07:2025"}, ASVS: asvs("8.2.1"),
-		Proves:       "Somebody without a login used a route that the rule keeps for people who are signed in: for all of them, for a role, or for the owner of an object. The request changed something, or the answer showed what only a successful answer shows.",
-		DoesNotProve: byRule},
+		Proves:       "Somebody without a login used a route that the rule keeps for people who are signed in: for all of them, for a role, or for the owner of an object. The request changed something, or the answer showed what only a successful answer shows. If the actor is \"invalid session\", the request had a session cookie with an invented value.",
+		DoesNotProve: byRule + " Without this finding, an invented session cookie was only refused where the request is a GET. A session that is over, a signed cookie that was changed, and a token in a header were not tried on each route."},
 	{ID: roleMissing, Title: "somebody without the required role gets in",
 		CWE: []string{"CWE-862"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.1"),
 		Proves:       "Somebody who is signed in, but without the role that the rule asks for, used the route. The request changed something, or the answer showed what only a successful answer shows.",

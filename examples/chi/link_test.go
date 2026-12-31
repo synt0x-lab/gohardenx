@@ -43,7 +43,7 @@ func TestSecretLinkInPath(t *testing.T) {
 			}
 		})
 		m.Get("/account", func(w http.ResponseWriter, r *http.Request) {
-			if c, err := r.Cookie("who"); err == nil {
+			if c, err := r.Cookie("who"); err == nil && (c.Value == "anna" || c.Value == "ben") {
 				w.Header().Set("Cache-Control", "no-store")
 				_, _ = io.WriteString(w, "signed in as "+c.Value)
 				return

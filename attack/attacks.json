@@ -17,8 +17,8 @@
           "note": ""
         }
       ],
-      "proves": "Somebody without a login used a route that the rule keeps for people who are signed in: for all of them, for a role, or for the owner of an object. The request changed something, or the answer showed what only a successful answer shows.",
-      "does_not_prove": "It does not prove that the rule itself is right, or that nobody else gets in.",
+      "proves": "Somebody without a login used a route that the rule keeps for people who are signed in: for all of them, for a role, or for the owner of an object. The request changed something, or the answer showed what only a successful answer shows. If the actor is \"invalid session\", the request had a session cookie with an invented value.",
+      "does_not_prove": "It does not prove that the rule itself is right, or that nobody else gets in. Without this finding, an invented session cookie was only refused where the request is a GET. A session that is over, a signed cookie that was changed, and a token in a header were not tried on each route.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""

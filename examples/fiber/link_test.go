@@ -48,7 +48,7 @@ func TestSecretLinkInPath(t *testing.T) {
 		})
 		m.Get("/account", func(c fiber.Ctx) error {
 			who := c.Cookies("who")
-			if who == "" {
+			if who != "anna" && who != "ben" {
 				return c.SendStatus(http.StatusUnauthorized)
 			}
 			c.Set("Cache-Control", "no-store")

@@ -16,7 +16,7 @@ import (
 
 const (
 	newestFile = "results/gobreakx-" + version + "-v0.3.json"
-	firstFile  = "results/gobreakx-" + version + "-v0.3-first.json" // before the attacks were changed
+	firstFile  = "results/gobreakx-" + olderVersion + "-v0.3-first.json" // before the attacks were changed
 	draftPage  = "GET /e/{org}/{slug}"
 )
 
@@ -32,9 +32,10 @@ type newestMeasurement struct {
 	Summary   map[string]map[string]string   `json:"summary"`
 	Attacks   []aimed                        `json:"attacks"`
 	Codes     []codeOutcome                  `json:"codes"`
-	Secure    []finding                      `json:"secure_image"`      // by the new attacks
-	More      []other                        `json:"not_there_before"`  // see moreFound
-	Reports   map[string]map[string][]string `json:"reports,omitempty"` // by line, not compared
+	Secure    []finding                      `json:"secure_image"`                        // by the new attacks
+	More      []other                        `json:"not_there_before"`                    // see moreFound
+	Foreign   map[string]map[string]int      `json:"answers_for_foreign_hosts,omitempty"` // in the Spec "hosts", by image, route and status
+	Reports   map[string]map[string][]string `json:"reports,omitempty"`                   // by line, not compared
 }
 
 // finish stores the result or compares it with the stored one.
@@ -61,7 +62,7 @@ func (m *newestMeasurement) finish(t testing.TB, file string, write bool, traps 
 		var stored newestMeasurement
 		read(t, file, &stored)
 		if !reflect.DeepEqual(m.Attacks, stored.Attacks) || !reflect.DeepEqual(m.Codes, stored.Codes) ||
-			!reflect.DeepEqual(m.Secure, stored.Secure) || !reflect.DeepEqual(m.More, stored.More) {
+			!reflect.DeepEqual(m.Secure, stored.Secure) || !reflect.DeepEqual(m.More, stored.More) || !reflect.DeepEqual(m.Foreign, stored.Foreign) {
 			t.Errorf("the result of the attacks of v0.3 is not the one in %s", file)
 		}
 	}
@@ -84,13 +85,13 @@ func expectedNewest(t testing.TB) newestExpectation {
 	return file
 }
 
-// knownBefore reads the last results from before v0.3.
+// knownBefore reads what the attacks from before v0.3 found in the version before.
 func knownBefore(t testing.TB) known {
 	t.Helper()
 	var older measurement
 	var newer newerMeasurement
-	read(t, resultFile, &older)
-	read(t, newerFile, &newer)
+	read(t, olderFile, &older)
+	read(t, olderNewer, &newer)
 	k := known{cases: older.Cases, routes: map[string]string{}, unexpected: older.Unexpected, secure: slices.Concat(older.Secure, newer.Secure), newer: newer.Attacks}
 	for _, c := range expectations(t) {
 		k.routes[c.ID] = c.Route
@@ -314,7 +315,7 @@ INCONCLUSIVE  GET /t/{ticketId}/cancel: an allowed actor was turned away
 
 // The first and the last result are about these expectations.
 func TestNewestStored(t *testing.T) {
-	for _, file := range []string{firstFile, newestFile} {
+	for _, file := range []string{firstFile, olderNewest, newestFile} {
 		var stored newestMeasurement
 		read(t, file, &stored)
 		var got newestExpectation

@@ -29,6 +29,10 @@ var foreignForms = []string{
 	"https://{host}/", "//{host}/", `/\{host}/`, `\\{host}/`, "{other}:{host}/", "/\t/{host}/", "https://{own}.{host}/", "https://{own}@{host}/",
 }
 
+// cleanedForm is a path of the application until http.Redirect shortens it to /\{host}/. It is only tried
+// if no other form works, so that the evidence of findings from before v0.8.0 stays the same.
+const cleanedForm = `/./\{host}/`
+
 // maxRedirects is the number of usual names that are tried one after the other on a route, if
 // each of them works. Those in RedirectIn do not count.
 const maxRedirects = 4
@@ -262,7 +266,10 @@ func (r *runner) redirectAbroad(pl plan, c cell, name string, guess, inJSON bool
 	}
 	var addresses []string
 	status, failed := 0, false
-	for _, form := range foreignForms {
+	for _, form := range slices.Concat(foreignForms, []string{cleanedForm}) {
+		if form == cleanedForm && len(addresses) > 0 {
+			break
+		}
 		foreign := newMarker()[3:15] + ".attacker.example"
 		res, ok := r.askRedirect(pl, c, []string{name}, guess, inJSON, func(int) string { return fill(form, foreign) })
 		if !ok {

@@ -41,7 +41,7 @@ func withLogin(s Spec, h http.Handler, how string) Spec {
 	s.Target = Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Del("X-User")
 		if c, err := r.Cookie("session"); err == nil {
-			r.Header.Set("X-User", c.Value)
+			r.Header.Set("X-User", knownUser(c.Value))
 		} else if name, _, ok := r.BasicAuth(); ok {
 			r.Header.Set("X-User", name)
 		} else if name, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {

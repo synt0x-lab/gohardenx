@@ -215,6 +215,8 @@ refused.
   that asks by IP address, there is `Off` with `"host"`. Add `localhost` if you also open the application there.
 - **Your login must call `guard.Cookie`.** It makes a session cookie with `HttpOnly`, `Secure` and `SameSite`. `guard`
   changes no cookie by itself. Without the call, only an attack shows it, if the test names the login.
+- **An address from the request, such as `next` of a login form, must go through `guard.LocalPath`.** Otherwise, a link to
+  your application can lead to the website of an attacker: `http.Redirect` does not check the address.
 - **A list must show only what the user may see.** `guard` looks at the address, and not at what is on the page. An attack
   looks for this too.
 - **The default Content-Security-Policy is strict, and can break the pages that you have.** It blocks scripts and styles
@@ -309,7 +311,7 @@ whole sample](examples/start/sessions_test.go) shows for four defences that the 
 
 | Attacks | Question |
 |---|---|
-| `GHX-ACCESS` | Can somebody use a route or an object that is not theirs? |
+| `GHX-ACCESS` | Can somebody use a route or an object that is not theirs? Does an invented session cookie open a page? |
 | `GHX-CSRF` | Can another website send a request in the name of a user? Does a GET link change something? |
 | `GHX-CORS` | Do the CORS headers let another origin read or change something as the user? |
 | `GHX-METHOD` | Can somebody get past a check by naming another method in a header or in a field? |
@@ -400,7 +402,8 @@ The time limits belong to the server and not to the handler. To take them out, g
 `http.Server` that has none, as `TestTimeLimits` in the [same file](examples/start/defences_test.go) does. Only `Prove`
 notices that: `ProveRoutes` tries no slow clients.
 
-`Prove` is content if one route shows the loss, and lists the routes that showed none.
+`Prove` is content if one route shows the loss, and lists the routes that showed none. Your function may call `t.Parallel`
+if each application that it builds has its own data.
 `attack.ProveRoutes` asks for every route that is attacked. If a route needs no proof, say why in `Unproven`. `without`
 is the function that the call of `Prove` above gets:
 
@@ -538,7 +541,7 @@ GOHARDENX_UPDATE=snapshot go test -run '^TestSecurity$' .
 ## Measured
 
 We ran GoHardenX against [GoBreakX](https://github.com/synt0x-lab/gobreakx-vulnerable-go-web-app)
-0.1.7, an application that is insecure on purpose, and its secure twin.
+0.1.8, an application that is insecure on purpose, and its secure twin.
 
 - GoHardenX finds **5 of the 5** cases that it was made for.
 - One of the attacks that are new in v0.2 finds one more case, an API that every website may read.

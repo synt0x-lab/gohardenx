@@ -1327,7 +1327,7 @@ func TestAccountsComeLast(t *testing.T) {
 			s.Sessions = []Session{base}
 			s.LeftOut = []LeftOut{{Routes: []string{logout, password}, Reason: "x"}}
 			change(a, &s)
-			return a, check(s)
+			return a, checkAndCut(s, &a.calls)
 		}
 		lock := func(a *formApp, _ *Spec) {
 			locked := false

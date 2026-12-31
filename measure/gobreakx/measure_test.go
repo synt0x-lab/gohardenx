@@ -37,17 +37,19 @@ func TestMeasure(t *testing.T) {
 		Gohardenx: "unreleased", Source: sourceHash(t), Gobreakx: version, Images: images, Database: mysqlImage, Go: runtime.Version(),
 		Seconds: map[string]int{}, Summary: map[string]string{}, Counts: map[string]int{},
 	}
-	variants, specs := []string{"vulnerable", "secure"}, []string{mainSpec, draftSpec}
-	var measured [2][2]struct { // by image and Spec
+	variants, specs := []string{"vulnerable", "secure"}, []string{mainSpec, draftSpec, hostSpec}
+	var measured [2][3]struct { // by image and Spec
 		run
 		seconds int
 	}
+	var foreign [2]map[string]int // by image
 	t.Run("images", func(t *testing.T) {
 		for i, variant := range variants {
 			t.Run(variant, func(t *testing.T) {
 				t.Parallel()
-				main, drafts := newSpecs(t, start(t, images[variant]), routesOf(t, variant))
-				for j, spec := range []attack.Spec{main, drafts} {
+				env := start(t, images[variant])
+				main, drafts, hosts := newSpecs(t, env, routesOf(t, variant))
+				for j, spec := range []attack.Spec{main, drafts, hosts} {
 					if err := nothingAccepted(spec); err != nil {
 						t.Fatal(err)
 					}
@@ -57,18 +59,19 @@ func TestMeasure(t *testing.T) {
 					m.spec, m.text, m.seconds = spec, strings.TrimSpace(r.text), int(time.Since(began).Seconds())
 					t.Log(specs[j] + "\n" + m.text)
 				}
+				foreign[i] = env.answersToForeign() // only the Spec "hosts" sends such requests
 			})
 		}
 	})
 	if t.Failed() {
 		return
 	}
-	runs, seconds := map[string]map[string]run{}, map[string]map[string]int{}
+	runs, seconds, answers := map[string]map[string]run{}, map[string]map[string]int{}, map[string]map[string]int{}
 	for i, variant := range variants {
-		runs[variant], seconds[variant] = map[string]run{}, map[string]int{}
+		runs[variant], seconds[variant], answers[variant] = map[string]run{}, map[string]int{}, foreign[i]
 		for j, spec := range specs {
 			runs[variant][spec], seconds[variant][spec] = measured[i][j].run, measured[i][j].seconds
 		}
 	}
-	conclude(t, m, runs, seconds, slices.Collect(maps.Keys(rules())), files{resultFile, newerFile, newestFile}, *write)
+	conclude(t, m, runs, seconds, answers, slices.Collect(maps.Keys(rules())), files{resultFile, newerFile, newestFile}, *write)
 }

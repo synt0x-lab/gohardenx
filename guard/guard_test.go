@@ -719,7 +719,7 @@ func TestExportedNames(t *testing.T) {
 	slices.Sort(got)
 	want := []string{"Basics", "Basics.CSP", "Basics.HSTS", "Basics.Hosts", "Basics.MaxBody", "Basics.MaxBodyOn", "Basics.Off", "Basics.Refuse", "Basics.TimeOn", "Basics.TrustedOrigins",
 		"Config", "Config.Basics", "Config.Limited", "Config.Log", "Config.Owns", "Config.Roles", "Config.Rules", "Config.User",
-		"Cookie", "Off", "Off.Defence", "Off.Reason", "Off.Route", "Owns", "Server", "User", "User.ID", "User.Roles", "UserOf", "WithRules", "WithoutRules"}
+		"Cookie", "LocalPath", "Off", "Off.Defence", "Off.Reason", "Off.Route", "Owns", "Server", "User", "User.ID", "User.Roles", "UserOf", "WithRules", "WithoutRules"}
 	if !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}

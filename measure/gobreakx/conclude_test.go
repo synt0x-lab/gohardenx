@@ -11,8 +11,9 @@ import (
 type files struct{ older, newer, newest string }
 
 // conclude judges the reports, and stores each result or compares it with the stored one. m says when and
-// with what they were made. attacked are the routes with a rule in the main Spec.
-func conclude(t testing.TB, m measurement, runs map[string]map[string]run, seconds map[string]map[string]int, attacked []string, to files, write bool) {
+// with what they were made. foreign are the answers for foreign hosts, by image. attacked are the routes with a
+// rule in the main Spec.
+func conclude(t testing.TB, m measurement, runs map[string]map[string]run, seconds, foreign map[string]map[string]int, attacked []string, to files, write bool) {
 	t.Helper()
 	variants := []string{"vulnerable", "secure"}
 	_, newestIDs := knownAttacks(t, "v0.3.")
@@ -20,7 +21,7 @@ func conclude(t testing.TB, m measurement, runs map[string]map[string]run, secon
 	newest := newestMeasurement{
 		About: "What the attacks that are new in v0.3 find in gobreakx, compared with expected-0.3.json, and what else was not there before. " + m.About,
 		Date:  m.Date, Gohardenx: m.Gohardenx, Source: m.Source, Gobreakx: m.Gobreakx, Images: m.Images, Go: m.Go,
-		Seconds: seconds, Summary: map[string]map[string]string{}, Reports: map[string]map[string][]string{},
+		Seconds: seconds, Foreign: foreign, Summary: map[string]map[string]string{}, Reports: map[string]map[string][]string{},
 	}
 	reports, byNewest := map[string][]finding{}, map[string][]finding{}
 	for _, variant := range variants {
@@ -83,7 +84,7 @@ BROKEN  GHX-COOKIE-01  POST /api/v1/session: the session cookie has no HttpOnly 
 		runs := map[string]map[string]run{"vulnerable": {mainSpec: {main, text}, draftSpec: {drafts, linkReport}}, "secure": {mainSpec: {main, quietReport}, draftSpec: {drafts, quietReport}}}
 		seconds := map[string]map[string]int{"vulnerable": {mainSpec: 5, draftSpec: 2}, "secure": {mainSpec: 4, draftSpec: 1}}
 		f := &failures{TB: t}
-		conclude(f, measurement{Seconds: map[string]int{}, Summary: map[string]string{}, Counts: map[string]int{}}, runs, seconds, nil, to, write)
+		conclude(f, measurement{Seconds: map[string]int{}, Summary: map[string]string{}, Counts: map[string]int{}}, runs, seconds, nil, nil, to, write)
 		return f.text
 	}
 	if first, second := measure(older, true), measure(older, false); len(first)+len(second) > 0 {

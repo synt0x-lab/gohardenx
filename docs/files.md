@@ -68,7 +68,7 @@ An old application may have more findings than you can repair today. With a base
 green with these, and fails for each new one. The report still counts them:
 
 ```text
-gohardenx: 0 broken, 0 inconclusive, 34 checks held, 2 accepted by the baseline
+gohardenx: 0 broken, 0 inconclusive, 37 checks held, 2 accepted by the baseline
 ```
 
 - **It can only get shorter.** An update removes what was repaired. It never adds a finding.

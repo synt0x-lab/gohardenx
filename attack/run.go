@@ -67,6 +67,9 @@ type runner struct {
 	codes map[string][]string     // every code that New returned, by kind
 	once  map[string]bool         // kinds whose Read shows an object only once
 
+	visits   []refusedVisit // for attackInvented
+	invented []invented
+
 	refusals map[string][][]Page // more pages of Spec.Refusals for each actor, see onlyByChance
 }
 
@@ -114,6 +117,9 @@ func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 	r.judgeCookies()
 	if only == nil {
 		r.attackSlowly()
+	}
+	r.attackInvented()
+	if only == nil {
 		r.explainLeftRules()
 		r.compareRoutes()
 	}
@@ -154,10 +160,10 @@ func (r *runner) validate() bool {
 			bad("actor "+a.Name+" has no usable LoginCheck", form)
 		}
 		switch {
-		case a.Name == "" || a.Name == Anonymous || slices.Contains(names, a.Name):
-			bad("bad actor name", "every actor needs a unique name other than "+Anonymous)
-		case a.User == Anonymous:
-			bad("actor "+a.Name+" has a bad User", Anonymous+" is the visitor without a login")
+		case a.Name == "" || a.Name == Anonymous || a.Name == InvalidSession || slices.Contains(names, a.Name):
+			bad("bad actor name", "every actor needs a unique name other than "+Anonymous+" and "+InvalidSession)
+		case a.User == Anonymous || a.User == InvalidSession:
+			bad("actor "+a.Name+" has a bad User", a.User+" is a visitor without a login")
 		case a.Login == nil:
 			bad("actor "+a.Name+" has no Login", "the actor cannot sign in")
 		case a.Sees == "" || sees[a.Sees] != "" && sees[a.Sees] != a.user():

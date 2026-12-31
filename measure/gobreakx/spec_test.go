@@ -99,8 +99,9 @@ func rules() access.Rules {
 }
 
 // newSpecs describes the application. It is the same for both images. The page of an event is public,
-// and that of a draft needs a code. One route has one rule, so drafts has a Spec of its own.
-func newSpecs(t *testing.T, env *environment, routes []string) (main, drafts attack.Spec) {
+// and that of a draft needs a code. One route has one rule, so drafts has a Spec of its own. So has the
+// attack with foreign hosts, so that the numbers of the others can be compared with those before.
+func newSpecs(t *testing.T, env *environment, routes []string) (main, drafts, hosts attack.Spec) {
 	t.Helper()
 	db := env.db
 	roleOf := map[string]string{}
@@ -182,7 +183,7 @@ func newSpecs(t *testing.T, env *environment, routes []string) (main, drafts att
 	json := func(s string) attack.Body { return attack.Body{ContentType: "application/json", Data: s} }
 
 	main = attack.Spec{
-		Target:     attack.Loopback(env.proxy.URL).WithCertificate(env.proxy.Certificate()),
+		Target:     attack.Loopback(env.proxy.URL).WithCertificate(env.proxy.Certificate()).WithHost(publicHost),
 		Routes:     routes,
 		LoginCheck: "GET /api/v1/me",
 		Actors: []attack.Actor{
@@ -363,7 +364,13 @@ func newSpecs(t *testing.T, env *environment, routes []string) (main, drafts att
 		LeftOut: []attack.LeftOut{{Reason: "the other Spec of this measurement attacks it",
 			Routes: slices.DeleteFunc(slices.Clone(routes), func(s string) bool { return s == page })}},
 	}
-	return main, drafts
+	const me = "GET /api/v1/me"
+	hosts = attack.Spec{
+		// The other routes are not in LeftOut: "/" serves this address too, and then no foreign host would be tried.
+		Target: main.Target, Routes: []string{me}, LoginCheck: main.LoginCheck, Actors: main.Actors, Hosts: []string{publicHost},
+		Rules: access.Rules{me: access.SignedIn},
+	}
+	return main, drafts, hosts
 }
 
 // setUp adds what the demo data lacks: a guest who attacks nobody, an account for the
@@ -411,6 +418,7 @@ func send(env *environment, email, method, path string, body attack.Body, out io
 		return err
 	}
 	r.AddCookie(cookie)
+	r.Host = publicHost
 	r.Header.Set("Content-Type", body.ContentType)
 	res, err := env.proxy.Client().Do(r)
 	if err != nil {
