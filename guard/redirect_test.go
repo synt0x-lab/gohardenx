@@ -3,6 +3,8 @@ package guard_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/synt0x-lab/gohardenx/guard"
@@ -45,5 +47,14 @@ func TestLocalPathWithRedirect(t *testing.T) {
 		if got := w.Header().Get("Location"); got != want {
 			t.Errorf("%q: got %q, want %q", next, got, want)
 		}
+	}
+}
+
+// Why the comment says to use the result as it is. If this fails, url.Parse has changed, and the sentence may go.
+func TestLocalPathParsedAgain(t *testing.T) {
+	next := guard.LocalPath("/%2f @a.example/", "/start")
+	u, err := url.Parse(next)
+	if err != nil || !strings.HasPrefix(u.Path, "//") || !strings.HasPrefix(u.String(), "//") {
+		t.Errorf("%q: the path is %q, and the text %q, %v", next, u.Path, u, err)
 	}
 }

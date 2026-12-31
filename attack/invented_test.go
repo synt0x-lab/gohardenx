@@ -30,10 +30,11 @@ type inventedApp struct {
 	sent     []string        // every other one, with the path
 	logins   int
 	cookie   string
+	token    func() string
 }
 
 func newInventedApp(unknown func(w http.ResponseWriter, r *http.Request) bool) *inventedApp {
-	a := &inventedApp{mux: http.NewServeMux(), sessions: map[string]string{}, notes: map[string][2]string{}, unknown: unknown, cookie: "session", open: map[string]bool{},
+	a := &inventedApp{mux: http.NewServeMux(), sessions: map[string]string{}, notes: map[string][2]string{}, unknown: unknown, cookie: "session", token: rand.Text, open: map[string]bool{},
 		visitor: func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "sign in", http.StatusUnauthorized) }}
 	page := func(pattern string, h func(w http.ResponseWriter, r *http.Request, name string)) {
 		a.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -77,7 +78,7 @@ func (a *inventedApp) spec() Spec {
 	actor := func(name, role string) Actor {
 		return Actor{Name: name, Role: role, Sees: "I am " + name + "!", Login: func() (Auth, error) {
 			a.logins++
-			token := rand.Text()
+			token := a.token()
 			a.sessions[token], a.real = name, append(a.real, token)
 			return func(r *http.Request) error { r.AddCookie(&http.Cookie{Name: a.cookie, Value: token}); return nil }, nil
 		}}

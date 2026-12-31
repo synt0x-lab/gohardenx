@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -29,9 +30,23 @@ var foreignForms = []string{
 	"https://{host}/", "//{host}/", `/\{host}/`, `\\{host}/`, "{other}:{host}/", "/\t/{host}/", "https://{own}.{host}/", "https://{own}@{host}/",
 }
 
-// cleanedForm is a path of the application until http.Redirect shortens it to /\{host}/. It is only tried
-// if no other form works, so that the evidence of findings from before v0.8.0 stays the same.
-const cleanedForm = `/./\{host}/`
+// laterForms are newer than v0.7.0. Each gets past a check that stops all the others. They are only tried if no
+// other form works, and only until one does, so that the evidence of older findings stays the same. {scheme} and
+// {here} are those of the application, {here} with its port.
+var laterForms = []string{
+	`/./\{host}/`,                // http.Redirect shortens it to /\{host}/
+	"/#/../\t/{host}/",           // and this to /<tab>/{host}/. After a #, url.Parse allows a tab.
+	"///{host}/",                 // url.Parse finds no host
+	"/%2f @{host}/",              // Path and String of url.Parse begin with two slashes, also if the check was of the text before
+	"/%09/{host}/",               // Path has a tab, also if the check was of Path
+	"{scheme}:///{host}/",        // no host, and a harmless Path
+	"{scheme}://{here}//{host}/", // the host is right, but Path alone leads away
+	"%2f@{host}/",                // after the address of the application, all of that becomes a user name
+	lookalike,
+}
+
+// lookalike has {like}, a foreign host whose name ends like the one of the application.
+const lookalike = "{scheme}://{like}/"
 
 // maxRedirects is the number of usual names that are tried one after the other on a route, if
 // each of them works. Those in RedirectIn do not count.
@@ -254,31 +269,49 @@ func (r *runner) redirectAbroad(pl plan, c cell, name string, guess, inJSON bool
 	p := pl.pattern
 	scheme, host := r.spec.Target.origin(p)
 	own := (&url.URL{Host: host}).Hostname()
-	if strings.Contains(own, ":") {
-		own = "localhost" // no name can begin with an IPv6 address
-	}
-	fill := func(form, foreign string) string {
-		return strings.NewReplacer("{host}", foreign, "{own}", own, "{other}", map[string]string{"http": "https", "https": "http"}[scheme]).Replace(form)
-	}
+	_, notAName := netip.ParseAddr(own)
 	where, field := "the parameter "+name, name
 	if inJSON {
 		where, field = "the field "+name+" of the JSON body", name+" of the JSON body"
 	}
-	var addresses []string
 	status, failed := 0, false
-	for _, form := range slices.Concat(foreignForms, []string{cleanedForm}) {
-		if form == cleanedForm && len(addresses) > 0 {
-			break
-		}
-		foreign := newMarker()[3:15] + ".attacker.example"
-		res, ok := r.askRedirect(pl, c, []string{name}, guess, inJSON, func(int) string { return fill(form, foreign) })
+	goesTo := func(foreign, address string) (yes, ok bool) {
+		res, ok := r.askRedirect(pl, c, []string{name}, guess, inJSON, func(int) string { return address })
 		if !ok {
 			return false, false
 		}
 		failed = failed || cannotJudge(res.status)
-		if at, valid := hostOf(scheme, host, res.header.Get("Location")); leads(res) && valid && strings.HasSuffix(at, foreign) {
-			addresses = append(addresses, fill(form, "attacker.example"))
+		at, valid := hostOf(scheme, host, res.header.Get("Location"))
+		if yes = leads(res) && valid && strings.HasSuffix(at, foreign); yes {
 			status = cmp.Or(status, res.status)
+		}
+		return yes, true
+	}
+	var addresses []string
+	for i, form := range slices.Concat(foreignForms, laterForms) {
+		if i >= len(foreignForms) && len(addresses) > 0 {
+			break
+		}
+		random := newMarker()[3:15]
+		foreign := random + ".attacker.example"
+		if form == lookalike {
+			if notAName == nil {
+				continue // no name ends with an address
+			}
+			foreign = random + strings.ToLower(own)
+		}
+		yes, ok := goesTo(foreign, writeForm(form, scheme, host, foreign, random))
+		if _, domain, has := strings.Cut(own, "."); ok && yes && form == lookalike && has {
+			// An application may allow every name below the same domain. Then this one is no mistake.
+			neighbour := random + "." + domain
+			yes, ok = goesTo(strings.ToLower(neighbour), scheme+"://"+strings.Replace(host, own, neighbour, 1)+"/")
+			yes = !yes
+		}
+		if !ok {
+			return false, false
+		}
+		if yes {
+			addresses = append(addresses, writeForm(form, scheme, host, "attacker.example", "attacker"))
 		}
 	}
 	if len(addresses) == 0 {
@@ -293,6 +326,16 @@ func (r *runner) redirectAbroad(pl plan, c cell, name string, guess, inJSON bool
 	f.repeat = fmt.Sprintf("%s as %s, with %s in %s (credentials omitted)", p, c.name, addresses[0], field)
 	r.report.add(f, c.name, "", status)
 	return false, true
+}
+
+// writeForm returns an address in one of the forms. In a lookalike, like stands before the name of the application.
+func writeForm(form, scheme, host, foreign, like string) string {
+	own := (&url.URL{Host: host}).Hostname()
+	if strings.Contains(own, ":") {
+		own = "localhost" // no name can begin with an IPv6 address
+	}
+	return strings.NewReplacer("{host}", foreign, "{own}", own, "{other}", map[string]string{"http": "https", "https": "http"}[scheme],
+		"{scheme}", scheme, "{here}", host, "{like}", like+host).Replace(form)
 }
 
 // leads reports whether a browser goes on to the address in Location.

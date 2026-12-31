@@ -1,0 +1,16 @@
+{
+  "written": "2026-12-31T21:13:33+01:00",
+  "about": "What v0.8.1 is expected to find in gobreakx 0.1.8: the same as v0.8.0, down to the number of checks. Written from reading the code of both images, before the first run of v0.8.1, and not changed since. The other files with expectations stay as they are, and still hold.",
+  "gobreakx": "0.1.8",
+  "before": {"gohardenx": "v0.8.0", "gohardenx_source_sha256": "e91169cdd0a73dcd224e9899ac8bf01c590fb848dc702857f4ea3418978bf04c"},
+  "why": {
+    "GHX-REDIRECT-01": "v0.8.1 tries more forms of an address, but only in a parameter that changes where the answer leads. Neither image has one: GET /t/{ticketId}/cancel leads to the list of tickets, whatever the parameters say. So nothing more is sent.",
+    "GHX-ACCESS-01 and GHX-LOGIN-01": "An invented session ID now keeps the strict form of the real one. Both images look for the session by the hash of the value, whatever its form is. An unknown one is refused as before."
+  },
+  "summary": {
+    "vulnerable": {"main": "11 broken, 2 inconclusive, 712 checks held", "drafts": "1 broken, 0 inconclusive, 42 checks held, 53 of 54 routes left out", "hosts": "2 broken, 0 inconclusive, 9 checks held"},
+    "secure": {"main": "0 broken, 1 inconclusive, 719 checks held", "drafts": "0 broken, 0 inconclusive, 74 checks held, 52 of 53 routes left out", "hosts": "0 broken, 0 inconclusive, 11 checks held"}
+  },
+  "answers_for_foreign_hosts": {"vulnerable": {"GET /api/v1/me: 200": 1}, "secure": {"GET /api/v1/me: 421": 5}},
+  "everything_else": "As expected-0.8.json says."
+}

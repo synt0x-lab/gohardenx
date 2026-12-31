@@ -8,6 +8,26 @@ Each adapter has a version of its own. Its changes are listed here too, under it
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-31
+
+**After this update, a test that was green can become red or INCONCLUSIVE.** The reasons are in the first two points.
+
+### Changed
+
+- **`GHX-REDIRECT-01` tries eight more forms of an address.** Each gets past a check that looks right, such as one that asks
+  `url.Parse` for a host and then calls `http.Redirect`. They are only tried if no other form works, so an `Exception` and a
+  baseline still fit. If the test is red now, `guard.LocalPath` is the repair for an address on your own site.
+- **These are up to eight more requests for each parameter,** as a visitor and again as a user. If your application has a
+  rate limit, the result can now be INCONCLUSIVE with the status 429. Raise the limit in the test.
+- `GHX-ACCESS-01` says in `does_not_prove` what it cannot see if the session cookie has a signature or a checksum.
+
+### Fixed
+
+- **An invented session cookie keeps the form of the real one,** for `GHX-ACCESS-01` and `GHX-LOGIN-01`. It is valid base64,
+  also for a strict decoder, and has only the characters of `rand.Text` if the real one does. Until now, an application that
+  checks the form could refuse the value for that alone, and the attack did not see what it does with an unknown session.
+- The documentation of `guard.LocalPath` says to use the result as it is, and not to parse it again.
+
 ## [0.8.0] - 2026-12-31
 
 **After this update, a test that was green can become red.** There are three reasons, and each is described below: `Prove`
