@@ -558,7 +558,7 @@ func TestOtherMethodAndTokens(t *testing.T) {
 		s.Target.do = func(r *http.Request) exchange {
 			name := ""
 			if c, err := r.Cookie("session"); err == nil {
-				name = c.Value
+				name = knownUser(c.Value)
 			}
 			if r.URL.Path == "/token" {
 				if name == "" {

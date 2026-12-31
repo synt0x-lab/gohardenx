@@ -63,6 +63,11 @@ type report struct {
 	noForeignToken  []string
 	corsNotAmbient  []string // actors
 	corsNotAsked    []string
+	corsSimple      bool // a write with a login that needs no question of a browser
+	corsOther       bool // a write that needs one, or that has no plan
+	inventedNone    bool // no session cookie was recognized
+	inventedUntried []string
+	inventedFailed  []string // each with a status
 	corsOpen        []string // read by any origin, but nothing personal was seen
 	redirectUnknown []string
 	redirectThere   []string // each with a name
@@ -359,6 +364,10 @@ func (r *report) String() string {
 	list("Attacked from another site without the CSRF token of an attacker, because\nno other actor gets one", r.noForeignToken)
 	list("Another origin may read these with the login of a user (CORS), but no personal\ndata was recognized. Allow only origins that you know", r.corsOpen)
 	list("CORS was not checked here, because OPTIONS may reach a route that is left out or\nhas no rule. Give that route a rule", r.corsNotAsked)
+	if r.corsSimple && !r.corsOther {
+		fmt.Fprintf(&b, "\nNot tried whether another origin may send a write with CORS (%s): every\nwrite that somebody may use is a form or has no body, and a browser sends those without\nasking. %s and %s try them.\n",
+			foreignWrite, crossSiteWrite, subdomainWrite)
+	}
 	list("CORS was not checked for reading, because a browser does not send the login by\nitself. This is about the logins of", r.corsNotAmbient)
 	if slices.Contains(r.notTried, foreignHostAnswered) {
 		b.WriteString("\nNot tried whether the application answers for a foreign host. Set Spec.Hosts to its names.\n")
@@ -419,6 +428,11 @@ func (r *report) String() string {
 	list("Read answers for Object.Missing without an error. Check that no such object exists", r.missingUnsure)
 	list("Object.Missing has keys that New does not return. They may be misspelled", r.missingUnknown)
 	list("The Content-Security-Policy allows inline scripts ('unsafe-inline'), so it does\nnot stop a script that somebody puts into the page", r.inlineScripts)
+	if r.inventedNone {
+		b.WriteString("\nNot tried with an invented session cookie: no cookie was recognized that signs an actor\nin. Tokens in a header are not tried.\n")
+	}
+	list("Not tried with an invented session cookie, because the request needs a CSRF token,\nor because it no longer worked at the end of the run", r.inventedUntried)
+	list("An invented session cookie led to an error here. LoginCheck had the same one with it, or\nthis page without it. So nothing shows whether these refuse it", r.inventedFailed)
 	list("Skipped, as SkipChecks says", r.skipped)
 	list("Skipped, although every answer has it. SkipChecks may not be needed", r.skippedGood)
 	list("The session cookie has no Secure here. That is right only without HTTPS:\nsee Target.WithHTTPS", r.notSecure)

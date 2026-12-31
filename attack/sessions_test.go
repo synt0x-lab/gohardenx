@@ -646,6 +646,16 @@ func TestSessionsTokensOfOneSecond(t *testing.T) {
 	}
 }
 
+// checkAndCut is check. The calls are then only those before the invented sessions, which come after everything.
+func checkAndCut(s Spec, calls *[]string) *report {
+	defer func(f func(*report)) { beforeInvented = f }(beforeInvented)
+	at := 0
+	beforeInvented = func(*report) { at = len(*calls) }
+	r := check(s)
+	*calls = (*calls)[:at]
+	return r
+}
+
 // The attacks on logins come after everything else, in their own order, and change no other verdict.
 func TestSessionsRunLast(t *testing.T) {
 	for kind, token := range bothKinds {
@@ -683,7 +693,7 @@ func TestSessionsRunLast(t *testing.T) {
 				if !with {
 					s.Sessions = nil
 				}
-				return a, check(s)
+				return a, checkAndCut(s, &a.calls)
 			}
 			a, with := run(true)
 			b, without := run(false)

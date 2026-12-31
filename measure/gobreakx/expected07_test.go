@@ -17,11 +17,8 @@ func TestExpectedOfV07(t *testing.T) {
 		Summary map[string]map[string]string `json:"summary"`
 	}
 	read(t, "expected-0.7.json", &expected)
-	if absent(newestFile) {
-		t.Skip(newestFile + ": not measured yet")
-	}
 	var stored newestMeasurement
-	read(t, newestFile, &stored)
+	read(t, olderNewest, &stored)
 	if len(expected.Attacks) != 2 || len(expected.Summary) != 2 {
 		t.Fatalf("the file has %d attacks and %d images", len(expected.Attacks), len(expected.Summary))
 	}

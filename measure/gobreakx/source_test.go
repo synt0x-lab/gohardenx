@@ -13,8 +13,14 @@ import (
 )
 
 const (
-	version    = "0.1.7" // of gobreakx
+	version    = "0.1.8" // of gobreakx
 	resultFile = "results/gobreakx-" + version + ".json"
+
+	// The last results for the version before. What is not in them is new.
+	olderVersion = "0.1.7"
+	olderFile    = "results/gobreakx-" + olderVersion + ".json"
+	olderNewer   = "results/gobreakx-" + olderVersion + "-v0.2.json"
+	olderNewest  = "results/gobreakx-" + olderVersion + "-v0.3.json"
 )
 
 var current = flag.Bool("current", false, "the stored result must be from this source code, as a release needs")

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -22,13 +23,14 @@ import (
 
 const (
 	mysqlImage    = "mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902" // 8.4.13, as gobreakx uses it
+	publicHost    = "events.example.test"                                                           // the secure image refuses every other one
 	paymentSecret = "measurement-payment-0123456789abcdef"
 )
 
-// images are those of the release. Their digests are in its signed images_0.1.7.txt.
+// images are those of the release. Their digests are in its signed images_0.1.8.txt.
 var images = map[string]string{
-	"vulnerable": "ghcr.io/synt0x-lab/gobreakx@sha256:74685a040f2cc49f81fa9427d362fc5920e0dfcca4bdb33cf28d12e64bf09256",
-	"secure":     "ghcr.io/synt0x-lab/gobreakx-secure@sha256:db6420b8e006fe023d8a0164da0314546e6238124afc2d84c468a682b0f8e83c",
+	"vulnerable": "ghcr.io/synt0x-lab/gobreakx@sha256:61d8add5ef75e7f6bc1663f2213c1698469494b4155d3cd80c570c6acc0c450f",
+	"secure":     "ghcr.io/synt0x-lab/gobreakx-secure@sha256:7c50035276cf541aa43d5e03c269dce488d44da5d00b6ca0aaa1b21d7149747d",
 }
 
 func docker(t *testing.T, args ...string) string {
@@ -50,6 +52,26 @@ func docker(t *testing.T, args ...string) string {
 type environment struct {
 	proxy *httptest.Server // HTTPS in front of the application
 	db    *database
+
+	mu      sync.Mutex
+	foreign map[string]int // answers to requests for another host, by route and status
+}
+
+// saw counts an answer of the application if the request was for another host.
+func (e *environment) saw(res *http.Response) error {
+	if res.Request.Host != publicHost {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.foreign[fmt.Sprintf("%s %s: %d", res.Request.Method, res.Request.URL.Path, res.StatusCode)]++
+	}
+	return nil
+}
+
+// answersToForeign returns what saw has counted.
+func (e *environment) answersToForeign() map[string]int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return maps.Clone(e.foreign)
 }
 
 // start runs an image as the Compose file of gobreakx does: the application has no way
@@ -81,7 +103,7 @@ func start(t *testing.T, image string) *environment {
 	})
 	run("partner", append(hardened, "--env", "PARTNER_NOTIFY_URL=http://app:8080/api/v1/payments/notify", "--env", "PARTNER_PAYMENT_SECRET="+paymentSecret,
 		"--entrypoint", "/usr/local/bin/partnersim", "--no-healthcheck", image)...)
-	run("app", append(hardened, "--tmpfs", "/var/lib/gobreakx:uid=65532,gid=65532,mode=0700", "--env", "GBX_ALLOW_REMOTE=1",
+	run("app", append(hardened, "--tmpfs", "/var/lib/gobreakx:uid=65532,gid=65532,mode=0700", "--env", "GBX_ALLOW_REMOTE=1", "--env", "GBX_BASE_URL=https://"+publicHost,
 		"--env", "GBX_DSN=gobreakx:gobreakx@tcp(mysql:3306)/gobreakx", "--env", "GBX_KEY=measurement-key-0123456789abcdefghij", // gitleaks:allow, made up for this container
 		"--env", "GBX_PAYMENT_SECRET="+paymentSecret, "--env", "GBX_OUTBOUND_ALLOW=partner", "--env", "GBX_PARTNER_FEEDS=http://partner:8090/feeds/", image)...)
 
@@ -96,7 +118,12 @@ func start(t *testing.T, image string) *environment {
 		t.Fatalf("published on %s, want 127.0.0.1 only", address)
 	}
 	wait(t, "the application", func() bool {
-		res, err := http.Get("http://" + address + "/healthz")
+		r, err := http.NewRequest(http.MethodGet, "http://"+address+"/healthz", nil)
+		if err != nil {
+			return false
+		}
+		r.Host = publicHost
+		res, err := http.DefaultClient.Do(r)
 		if err != nil {
 			return false
 		}
@@ -104,13 +131,57 @@ func start(t *testing.T, image string) *environment {
 		return res.StatusCode == http.StatusOK
 	})
 
+	env := inFrontOf(t, address)
+	env.db = connect(t, mysql)
+	return env
+}
+
+// inFrontOf starts the proxy. It passes on the names that an attack sends, and counts the answers for other hosts.
+func inFrontOf(t *testing.T, address string) *environment {
+	t.Helper()
 	target := &url.URL{Scheme: "http", Host: address}
-	proxy := httptest.NewTLSServer(&httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+	env := &environment{foreign: map[string]int{}}
+	env.proxy = httptest.NewTLSServer(&httputil.ReverseProxy{ModifyResponse: env.saw, Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(target)
 		r.Out.Host = r.In.Host
+		if h := r.In.Header["X-Forwarded-Host"]; h != nil { // an attack sends it, and the application must get it
+			r.Out.Header["X-Forwarded-Host"] = h
+		}
 	}})
-	t.Cleanup(proxy.Close)
-	return &environment{proxy, connect(t, mysql)}
+	t.Cleanup(env.proxy.Close)
+	return env
+}
+
+func TestInFrontOf(t *testing.T) {
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != publicHost {
+			w.WriteHeader(http.StatusMisdirectedRequest)
+		}
+		_, _ = io.WriteString(w, r.Host+" "+r.Header.Get("X-Forwarded-Host"))
+	}))
+	defer app.Close()
+	env := inFrontOf(t, app.Listener.Addr().String())
+	for _, tt := range []struct{ host, forwarded string }{{publicHost, ""}, {"attacker.example", ""}, {"attacker.example", publicHost}} {
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodGet, env.proxy.URL+"/a?b=c", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Host = tt.host; tt.forwarded != "" {
+			r.Header.Set("X-Forwarded-Host", tt.forwarded)
+		}
+		res, err := env.proxy.Client().Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		if string(b) != tt.host+" "+tt.forwarded {
+			t.Errorf("the application got %q, want %+v", b, tt)
+		}
+	}
+	if got := env.answersToForeign(); len(got) != 1 || got["GET /a: 421"] != 2 {
+		t.Errorf("counted %v, want two answers for a foreign host", got)
+	}
 }
 
 func wait(t *testing.T, what string, ready func() bool) {

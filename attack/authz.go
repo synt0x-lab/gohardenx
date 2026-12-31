@@ -30,6 +30,8 @@ type cell struct {
 	host    *foreignHost // in place of the right one
 	as      attackKind   // of a request that does not ask who may use the route
 
+	invented *invented // the session cookie of a visitor
+
 	code      wrongCode // in place of the right one
 	scrambled bool      // made from a code that belongs to nothing
 }
@@ -61,11 +63,16 @@ const (
 	onSession     attackKind = "session"
 	besideSession attackKind = "beside a session"
 	withCode      attackKind = "wrong code"
+
+	// This one is new in v0.8.
+	onInvented attackKind = "invented session"
 )
 
 // isNew reports whether the kind is new since v0.2. The answers to such requests are no ordinary
 // ones, so the older checks do not look at them.
-func (k attackKind) isNew() bool { return k == onMethod || k == onSession || k.byAllowed() }
+func (k attackKind) isNew() bool {
+	return k == onMethod || k == onSession || k == onInvented || k.byAllowed()
+}
 
 // byAllowed reports whether an actor who may use the route sends such requests, or whether
 // they are no attack. They say nothing about who is refused.
@@ -416,6 +423,9 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 	s, prob := r.signIn(c.name, false)
 	if prob != nil {
 		return stop(*prob)
+	}
+	if c.invented != nil {
+		s.auth = c.invented.auth
 	}
 	if w != nil && !readerFirst {
 		if prob = r.look(w, pl.primary, original, objectMarker); prob != nil {
@@ -879,6 +889,8 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 func (r *runner) attackRoute(p pattern, rule access.Rule) {
 	note(&r.report.attacked, p.String())
 	pl, prob := r.plan(p, rule)
+	// This does not wait for a success, because the report speaks about every write.
+	r.report.corsOther = r.report.corsOther || p.writes() && !pl.nobody && (prob != nil || !pl.request.sentUnasked(p))
 	if prob != nil {
 		r.undecided(p, *prob, "")
 		return
@@ -961,6 +973,7 @@ func (r *runner) attackCells(pl plan) map[string]bool {
 			continue
 		}
 		before := r.report.held
+		visitor := c.name == Anonymous && p.method == http.MethodGet && pl.link == nil
 		gotIn[c.name] = r.judgeRefused(pl, c, out, succeeded, proof) || gotIn[c.name]
 		if out.problem == nil {
 			turnedAway = append(turnedAway, success{c, out})
@@ -970,6 +983,9 @@ func (r *runner) attackCells(pl plan) map[string]bool {
 			r.measured(pl, c, breaksIn)
 		case r.report.held > before:
 			r.measured(pl, c, refused)
+			if visitor {
+				r.visits = append(r.visits, refusedVisit{pl, c, proof})
+			}
 		default:
 			r.measured(pl, c, undecidable)
 		}

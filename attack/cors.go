@@ -56,6 +56,11 @@ func lists(h http.Header, header, want string, same func(a, b string) bool) bool
 	return false
 }
 
+// sentUnasked reports whether a browser sends this write from another origin without asking first.
+func (q Request) sentUnasked(p pattern) bool {
+	return p.method == http.MethodPost && len(q.askedHeaders()) == 0
+}
+
 // askedHeaders returns the names of the headers that a browser asks for first.
 func (q Request) askedHeaders() []string {
 	var out []string
@@ -285,7 +290,8 @@ func (r *runner) hasRule(p pattern) bool {
 // tells a browser that it may. attackCrossSite tries the others.
 func (r *runner) writeAsOrigin(pl plan, v success) {
 	p, q := pl.pattern, pl.request
-	if p.method == http.MethodPost && len(q.askedHeaders()) == 0 {
+	if q.sentUnasked(p) {
+		r.report.corsSimple = true
 		return
 	}
 	created, prob := r.create(pl, v.cell.owner, newMarker())

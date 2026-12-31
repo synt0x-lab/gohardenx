@@ -174,6 +174,7 @@ func (s Spec) notTried() []string {
 
 // attackSessions runs last. Each attack signs in on its own, and a logout comes after those that have a
 // user of their own. The very last one sends wrong passwords, and may lock an account.
+// Only attackInvented comes after it.
 func (r *runner) attackSessions() {
 	r.kind = besideSession
 	defer func() { r.kind = "" }()

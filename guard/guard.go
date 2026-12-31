@@ -10,6 +10,8 @@
 // Both refuse foreign host names if Basics.Hosts is set, and let other sites of yours send requests if
 // Basics.TrustedOrigins has them.
 //
+// [LocalPath] is for an address from the request that the application redirects to.
+//
 // Serve the handler that they return with Server, and give the same server to the test, with
 // attack.Server. A server that starts the router inside, as Run of Gin and Start of Echo do, has none of
 // these defences, and no test notices it.

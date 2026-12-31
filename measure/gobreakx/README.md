@@ -17,9 +17,9 @@ It needs Docker. The images are named by digest. Only a forwarder is published, 
 of their own and are removed afterwards. A plain `go test ./...` starts none of them. `-write`
 never replaces a result that is there.
 
-## Result for GoBreakX 0.1.7
+## Result for GoBreakX 0.1.8
 
-Measured on 2026-12-30 with the source code of GoHardenX v0.7.0.
+Measured on 2026-12-31 with the source code of GoHardenX v0.8.0.
 
 | Case | Attack | What the Spec has for it, besides rules, objects and requests | Vulnerable image | Secure image |
 |---|---|---|---|---|
@@ -37,10 +37,16 @@ Measured on 2026-12-30 with the source code of GoHardenX v0.7.0.
 The first five are the cases that GoHardenX was made for. "Held" means that the attack finds nothing. The page of a
 draft needs a second rule for `GHX-LINK-01`, so it has a Spec of its own.
 
+`GHX-HOST-01` has one too, with `GET /api/v1/me` alone. No case is about it. The vulnerable image answers for a foreign
+host. The secure one refused all five that were tried, with 421.
+
 | The whole run | Vulnerable image | Secure image |
 |---|---|---|
-| all routes | 11 broken, 2 inconclusive, 677 checks held | 0 broken, 1 inconclusive, 699 checks held |
+| all routes | 11 broken, 2 inconclusive, 712 checks held | 0 broken, 1 inconclusive, 719 checks held |
 | the page of a draft | 1 broken, 0 inconclusive, 42 checks held | 0 broken, 0 inconclusive, 74 checks held |
+| foreign hosts, on one route | 2 broken, 0 inconclusive, 9 checks held | 0 broken, 0 inconclusive, 11 checks held |
+
+The two findings of the last line are `GHX-HOST-01`, and `GHX-CORS-01` on the same route as in the first line.
 
 ## What this does not show
 
@@ -57,9 +63,14 @@ draft needs a second rule for `GHX-LINK-01`, so it has a Spec of its own.
 - **Three attacks cannot be measured.** `GHX-SESSION-02`: an account of GoBreakX cannot be disabled. `GHX-SESSION-04`:
   nobody who is signed in can change their password. `GHX-LINK-02` in the vulnerable image: every user already gets in with
   another wrong code, so it does not run.
-- **The attacks that are new in v0.6 do not run in this measurement.** `GHX-SLOW-01` to `04` need `attack.Server`, and the
-  images run behind a network. `GHX-HOST-01` needs `Spec.Hosts`. With it, both images are reported, because they
-  answer for every name.
+- **`GHX-SLOW-01` to `04` do not run in this measurement.** They need `attack.Server`, and the images run behind a network.
+- **It says nothing about the new form of an address in v0.8.** With all routes, `GHX-REDIRECT-01` sent no foreign address to
+  either image. The only page that redirects always leads to the same place. The tests of package `attack` try that form.
+- **An invented session cookie was refused on 19 of 20 routes of the vulnerable image,** and on all 20 of the secure one. On
+  `GET /t/{ticketId}/cancel`, the vulnerable image answered 404 to every user, because it looks for the ticket among their
+  own, and the attack gives them one of somebody else. So a refusal there proves nothing, and the cookie was not tried.
+  The report lists the route as inconclusive.
+- **`GHX-ACCESS-07` made no comparison on that route in the vulnerable image,** for the same reason.
 
 ## The secure image
 
@@ -71,11 +82,13 @@ personal data, and no `Cache-Control`. GoBreakX 0.1.7 repaired it.
 
 ## The files
 
-- [results](results) has the full results, also those of earlier versions and images. The last ones for 0.1.7 are
-  [gobreakx-0.1.7.json](results/gobreakx-0.1.7.json), [-v0.2](results/gobreakx-0.1.7-v0.2.json) for the attacks that were
-  new in v0.2, and [-v0.3](results/gobreakx-0.1.7-v0.3.json) for those of v0.3. They are measured again for a release. The
-  files that end in `-first` or `-second` are from the first runs, and were not changed.
+- [results](results) has the full results, also those of earlier versions and images. The last ones for 0.1.8 are
+  [gobreakx-0.1.8.json](results/gobreakx-0.1.8.json), [-v0.2](results/gobreakx-0.1.8-v0.2.json) for the attacks that were
+  new in v0.2, and [-v0.3](results/gobreakx-0.1.8-v0.3.json) for those of v0.3 and the foreign hosts. They are measured
+  again for a release. The files that end in `-first` or `-second` are from the first runs, and were not changed.
 - [expected.json](expected.json), [expected-0.2.json](expected-0.2.json) and [expected-0.3.json](expected-0.3.json) say what we
   expected. Each was written before the first run of the attacks it is about, and was not changed.
 - [expected-0.7.json](expected-0.7.json) says what v0.7 should change, and was written before its first run. It has no new
   attack, but the visitor in VA-INTEG-01 has a finding of their own now. So there is one more, for the same hole.
+- [expected-0.8.json](expected-0.8.json) says what v0.8 should find in 0.1.8, and was written before the first run. In that
+  run, `GHX-HOST-01` did not run, because of how the measurement was set up. The setup was changed, and the expectation was not.

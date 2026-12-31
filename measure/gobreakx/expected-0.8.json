@@ -1,0 +1,26 @@
+{
+  "written": "2026-12-31T15:38:33+01:00",
+  "about": "What v0.8 is expected to find in gobreakx 0.1.8, and what stays as v0.7.0 found it in 0.1.7. Written from reading the code of both images, before the first run against 0.1.8 and before the first run of v0.8, and not changed since. The other files with expectations stay as they are. found: the attack is reported on the route. no finding: it is not. held: the attack ran and was refused everywhere.",
+  "gobreakx": "0.1.8",
+  "attacks": [
+    {"case": "", "attack": "GHX-HOST-01", "spec": "hosts", "routes": ["GET /api/v1/me"], "configuration": "Spec.Hosts, in a Spec of its own", "expect": {"vulnerable": "found", "secure": "no finding"},
+      "why": "The vulnerable image does not look at the host. Since 0.1.8, the secure one answers only for the host in GBX_BASE_URL, and every other one gets 421. No case is about it, so this is no case found."},
+    {"case": "", "attack": "GHX-CORS-01", "spec": "hosts", "routes": ["GET /api/v1/me"], "configuration": "none", "expect": {"vulnerable": "found", "secure": "no finding"},
+      "why": "VA-CORS-01 is on every route of the API, and this Spec attacks one of them too. The main Spec finds it there as before."},
+    {"case": "", "attack": "GHX-REDIRECT-01", "spec": "main", "routes": ["GET /t/{ticketId}/cancel"], "configuration": "none", "expect": {"vulnerable": "no finding", "secure": "no finding"},
+      "why": "v0.8 tries one more form of an address. This is the only route that redirects, always to the same page, whatever the parameters say."}
+  ],
+  "invented_session": {
+    "attack": "GHX-ACCESS-01", "actor": "invalid session",
+    "expect": {"vulnerable": {"main": "held", "hosts": "held"}, "secure": {"main": "held", "hosts": "held"}},
+    "why": "New in v0.8, and part of an older attack. Both images look for the session in the database, by the hash of the value. An unknown one is no user, and the answer is 401 before the handler runs. No case is about it. The page of a draft has a Link, so it is not tried there."
+  },
+  "not_there_before": [
+    {"image": "vulnerable", "spec": "hosts", "attack": "GHX-HOST-01", "route": "GET /api/v1/me"}
+  ],
+  "summary": {
+    "vulnerable": {"main": "11 broken, 2 inconclusive", "drafts": "1 broken, 0 inconclusive", "hosts": "2 broken, 0 inconclusive"},
+    "secure": {"main": "0 broken, 1 inconclusive", "drafts": "0 broken, 0 inconclusive", "hosts": "0 broken, 0 inconclusive"}
+  },
+  "everything_else": "The same as in the last results for 0.1.7: what became of each case and trap, of each attack that was new in v0.2 or v0.3, of each wrong code, and what the secure image was reported for. The cases did not change in 0.1.8. The secure image now ends the sessions of a user after a password reset, and no attack is about that. The requests now name another host than before, because the secure image wants its own; that changes no answer. The number of checks that held is not predicted."
+}

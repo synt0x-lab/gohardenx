@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -20,6 +21,9 @@ import (
 // One broken route is enough. The attacked routes on which no loss was noticed are listed, and
 // ProveRoutes asks for each route that a defence holds. If Spec.Trace is set, the report says more
 // about a defence that is not guarded.
+//
+// Build may call t.Parallel. The applications are then built and attacked at the same time, so
+// each needs its own data, such as a database of its own.
 //
 // Build must fail for a name that it does not know. Keep the code that removes
 // a defence in a _test.go file, so that it is never part of the real program.
@@ -43,21 +47,25 @@ func Prove(t *testing.T, build func(t *testing.T, off string) Spec, defences ...
 	if full == nil {
 		return
 	}
+	var mu sync.Mutex
 	var noticed []string // routes
-	defer func() {
+	// A build may call t.Parallel. Its part of the test then goes on after Prove has returned.
+	t.Cleanup(func() {
 		if rest := slices.DeleteFunc(slices.Clone(full.attacked), func(s string) bool { return slices.Contains(noticed, s) }); len(rest) > 0 {
 			t.Logf("\nThe loss of no defence was noticed on these attacked routes. ProveRoutes can\nrequire it:\n  %s", strings.Join(rest, "\n  "))
 		}
-	}()
+	})
 	for _, d := range defences {
 		t.Run("without "+d, func(t *testing.T) {
 			r, trace := buildAndCheck(t, build, d, nil, full)
 			if r == nil {
 				return
 			}
+			mu.Lock()
 			for _, f := range r.proving(full) {
 				note(&noticed, f.route)
 			}
+			mu.Unlock()
 			unproven := func(why string) {
 				t.Helper()
 				t.Errorf("\nUNPROVEN  %s: %s\n\n%s", d, why, r)
@@ -111,11 +119,11 @@ func unguarded(trace *Trace, ran []string) string {
 }
 
 // proveComplete attacks the complete application. It returns nil, after failing the test, if
-// that is not green, or if wrong finds mistakes in the proofs.
+// that is not green, if it was not attacked to the end, or if wrong finds mistakes in the proofs.
 func proveComplete(t *testing.T, build func(*testing.T, string) Spec, wrong func(*report) []string) *report {
 	t.Helper()
 	var full *report
-	ok := t.Run("complete", func(t *testing.T) {
+	complete := func(t *testing.T) {
 		r, trace := buildAndCheck(t, build, "", nil, nil)
 		full = r
 		if r == nil {
@@ -144,15 +152,24 @@ func proveComplete(t *testing.T, build func(*testing.T, string) Spec, wrong func
 		}
 		// What was left out, skipped or accepted must show here too: there may be no other test.
 		t.Log("\n" + r.String())
-	})
-	if !ok {
+	}
+	// If the build calls t.Parallel, its test only goes on when the one around it has returned. So there
+	// is one around it that is not this one, and t.Run waits for both.
+	ok := t.Run("complete", func(t *testing.T) { t.Run("app", complete) })
+	switch {
+	case !ok:
 		return nil
+	case full == nil:
+		const why = "UNPROVEN  the complete application was not attacked, so nothing is proven. Run the whole test"
+		t.Errorf("\n%s:\ngo test -run '^%s$'", why, wholeTest(t))
+		summarize(t, wholeTest(t), nil, why)
 	}
 	return full
 }
 
 // buildAndCheck returns no report, after failing the test, if the build panics. If
-// the build ends the test itself, the reason is added on the way out. It attacks the routes
+// the build or a function in the Spec ends the test itself, the reason is added on the way out: a
+// test that was skipped would look like one that proved something. It attacks the routes
 // in only, or all if that is nil. The baseline comes from full, the complete application, so
 // that a build cannot forget it.
 func buildAndCheck(t *testing.T, build func(*testing.T, string) Spec, off string, only map[string]bool, full *report) (*report, *Trace) {
@@ -186,7 +203,14 @@ func buildAndCheck(t *testing.T, build func(*testing.T, string) Spec, off string
 		unproven("the build reported an error, so the attacks were not run")
 		return nil, nil
 	}
+	done := false
+	defer func() {
+		if !done {
+			unproven("the test was stopped or skipped before the attacks were done")
+		}
+	}()
 	r := checkOnly(spec, only, full != nil && full.slowBody)
+	done = true
 	if full == nil {
 		r.files(spec, t.Name())
 	} else {

@@ -52,7 +52,8 @@ type Spec struct {
 	// must equal a page as a whole. The function is called twice, and only what
 	// differs between the two calls may differ in the answer, so render a page
 	// with a new random token each time if the real one has one. If a text differs
-	// from both, it is called more often, until a page has the same text there.
+	// from both, it is called more often, until a page has the same text there. For InvalidSession, it
+	// is called with Anonymous.
 	Refusals func(actor string) []Page
 	// SkipChecks leaves out checks of the answers, for example because a proxy in
 	// front of the application adds a header. The key is Headers, Cookies, NoStore,
