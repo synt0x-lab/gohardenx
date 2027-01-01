@@ -8,6 +8,8 @@ Each adapter has a version of its own. Its changes are listed here too, under it
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-01
+
 **After this update, a test that uses one of three old names does not compile,** and a test that was green can become red.
 The names are in the table. What can become red is described below: `GHX-SESSION-01` on a route, `GHX-ACCESS-01` on a write,
 and a snapshot with a wrong word in it.
