@@ -140,10 +140,10 @@ func friendly() guards {
 
 func friendlySpec(g guards) attack.Spec {
 	spec := newTestApp(g).spec()
-	spec.Refusals = func(string) []attack.Page {
+	spec.Refusals = func(string) []attack.Refusal {
 		rec := httptest.NewRecorder()
 		render(rec, "account", "You have no access to this page.")
-		return []attack.Page{{Body: rec.Body.String()}}
+		return []attack.Refusal{{Body: rec.Body.String()}}
 	}
 	return spec
 }
@@ -202,7 +202,7 @@ func TestFixtureProveException(t *testing.T) {
 		s := newSpec(t, "")
 		s.Rules["GET /notes/{id}"] = access.Owner("note")
 		s.Exceptions = []attack.Exception{{
-			Route: "GET /notes/{id}", Finding: "GHX-ACCESS-04", Actors: []string{"admin"},
+			Route: "GET /notes/{id}", ID: "GHX-ACCESS-04", Actors: []string{"admin"},
 			Reason: "the rule is about to change", Until: time.Now().AddDate(0, 0, 7).UTC().Format(time.DateOnly),
 		}}
 		return s

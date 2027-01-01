@@ -49,3 +49,8 @@ GHX-SLOW-02 a client that sends a body slowly is never cut off
 GHX-SLOW-03 a client that does not read the answer is never cut off
 GHX-SLOW-04 an idle connection is never closed
 GHX-HOST-01 a request for a foreign host is answered
+
+# v0.9.0
+GHX-SESSION-05 a login works after its time is over
+GHX-RACE-01 a limit does not hold for requests at the same moment
+GHX-LOG-01 a secret is in the log

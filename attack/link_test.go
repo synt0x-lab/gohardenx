@@ -203,7 +203,7 @@ func (a *linkApp) mux() *route.Mux {
 func (a *linkApp) spec() Spec {
 	m := a.mux()
 	s := Spec{
-		SkipChecks: map[string]string{Headers: "not what these tests are about", Cookies: "same"},
+		NotChecked: []NotChecked{{Headers, "not what these tests are about"}, {Cookies, "same"}},
 		Target:     Handler(m), Routes: m.Routes(), LoginCheck: "GET /me",
 		Rules: access.Rules{"GET /me": access.SignedIn, "GET /mine/{id}": access.Owner("draft"), a.read(): a.rule, a.write(): a.rule},
 		Requests: map[string]Request{
@@ -806,7 +806,7 @@ func TestLinkAndCaches(t *testing.T) {
 	}
 	a := newLinkApp("query", func(a *linkApp) { a.header = func(http.Header, *http.Request) {} })
 	s := a.spec()
-	s.SkipChecks[NoStore] = "a proxy adds it"
+	s.skip(NoStore, "a proxy adds it")
 	if r := wantLinks(t, a, s); len(r.linkStored) > 0 {
 		t.Errorf("listed although it is skipped:\n%s", r)
 	}
@@ -1258,7 +1258,7 @@ func TestLinkFiles(t *testing.T) {
 	s.Baseline = ""
 	found := check(s)
 	for _, route := range []string{a.read(), a.write()} {
-		s.Exceptions = append(s.Exceptions, Exception{Finding: withoutRightCode, Evidence: evidenceOf(found, withoutRightCode, route), Route: route, Actors: []string{"anna", "ben", Anonymous}, Until: "2027-01-31", Reason: "fixed next week"})
+		s.Exceptions = append(s.Exceptions, Exception{ID: withoutRightCode, Evidence: evidenceOf(found, withoutRightCode, route), Route: route, Actors: []string{"anna", "ben", Anonymous}, Until: "2027-01-31", Reason: "fixed next week"})
 	}
 	if r = check(s); !r.green() || len(r.accepted) != 2 {
 		t.Errorf("no exception:\n%s", r)

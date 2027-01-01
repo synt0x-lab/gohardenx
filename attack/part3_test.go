@@ -367,7 +367,7 @@ func withHole() Spec {
 }
 
 func accepted() Exception {
-	return Exception{Route: openPage, Finding: openID, Actors: []string{Anonymous}, Reason: "ticket 412:\nold client", Until: "2027-01-31"}
+	return Exception{Route: openPage, ID: openID, Actors: []string{Anonymous}, Reason: "ticket 412:\nold client", Until: "2027-01-31"}
 }
 
 func onDay(t *testing.T, day string) {
@@ -412,7 +412,7 @@ func TestExceptionFitsOneFinding(t *testing.T) {
 	onDay(t, "2027-01-01 12:00:00")
 	for name, change := range map[string]func(*Exception){
 		"route":    func(e *Exception) { e.Route = "GET /me" },
-		"ID":       func(e *Exception) { e.Finding = roleMissing },
+		"ID":       func(e *Exception) { e.ID = roleMissing },
 		"more":     func(e *Exception) { e.Actors = append(e.Actors, "ben") },
 		"none":     func(e *Exception) { e.Actors = nil },
 		"evidence": func(e *Exception) { e.Evidence = "something else" },
@@ -437,7 +437,7 @@ func TestExceptionFitsOneFinding(t *testing.T) {
 	wantProblem(t, s, "an exception is not needed")
 
 	for _, change := range []func(*Exception){
-		func(e *Exception) { e.Route = "" }, func(e *Exception) { e.Finding = " " }, func(e *Exception) { e.Reason = "\n" },
+		func(e *Exception) { e.Route = "" }, func(e *Exception) { e.ID = " " }, func(e *Exception) { e.Reason = "\n" },
 		func(e *Exception) { e.Until = "" }, func(e *Exception) { e.Until = "31.1.2027" }, func(e *Exception) { e.Until = "2027-02-30" },
 	} {
 		s := withHole()

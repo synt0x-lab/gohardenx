@@ -31,7 +31,7 @@ func hosted(fits func(*http.Request) bool, refuse http.HandlerFunc) Spec {
 		d.ServeHTTP(w, r)
 	}))
 	s.Hosts = []string{appHost, "www.example.com"}
-	s.SkipChecks = map[string]string{Headers: "not what these tests are about", Cookies: "same", NoStore: "same"}
+	s.NotChecked = []NotChecked{{Headers, "not what these tests are about"}, {Cookies, "same"}, {NoStore, "same"}}
 	for route, q := range s.Requests {
 		q.MaxBody = 0
 		s.Requests[route] = q
@@ -767,7 +767,7 @@ func TestHostOfTheDomain(t *testing.T) {
 			}
 			for _, f := range found {
 				if i == 0 {
-					accepted = append(accepted, Exception{Route: f.route, Finding: f.id, Evidence: f.evidence, Reason: "all names are ours", Until: "2027-01-31"})
+					accepted = append(accepted, Exception{Route: f.route, ID: f.id, Evidence: f.evidence, Reason: "all names are ours", Until: "2027-01-31"})
 				}
 			}
 		}
@@ -825,7 +825,7 @@ func TestExceptionForAHost(t *testing.T) {
 	s := newTiny().spec()
 	s.Hosts = []string{appHost}
 	f, _ := onlyID(check(s), foreignHostAnswered)
-	s.Exceptions = []Exception{{Route: "GET /me", Finding: foreignHostAnswered, Evidence: f[0].evidence, Reason: "a proxy refuses them", Until: "2027-01-31"}}
+	s.Exceptions = []Exception{{Route: "GET /me", ID: foreignHostAnswered, Evidence: f[0].evidence, Reason: "a proxy refuses them", Until: "2027-01-31"}}
 	if r := check(s); !r.green() || len(r.accepted) != 1 {
 		t.Errorf("got\n%s", r)
 	}

@@ -352,7 +352,7 @@ func pageFor(rule access.Rule, method string, page http.HandlerFunc, wrap func(h
 	}
 	a.HandleFunc("GET /page", page)
 	s.Routes, s.Rules["GET /page"] = append(s.Routes, "GET /page"), rule
-	delete(s.SkipChecks, NoStore)
+	s.unskip(NoStore)
 	return withLogin(s, wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/page" {
 			w.Header().Set("Cache-Control", "no-store")
@@ -399,16 +399,16 @@ func TestPublicPageForSignedIn(t *testing.T) {
 	} {
 		s := pageFor(access.Public, "PUT", tt.page, tt.wrap)
 		if tt.skip {
-			s.SkipChecks[NoStore] = "a test"
+			s.skip(NoStore, "a test")
 		}
 		r := check(s)
 		if idsOf(r) != tt.want || tt.want == "?" && !strings.Contains(r.String(), "a public page for somebody who is signed in ended in an error") && !strings.Contains(name, "kept") {
 			t.Errorf("%s: want %q, got:\n%s", name, tt.want, r)
 		}
 	}
-	// With SkipChecks, a public page that breaks the rule is a reason to keep the entry.
+	// With NotChecked, a public page that breaks the rule is a reason to keep the entry.
 	s := pageFor(access.Public, "PUT", greeting, plain)
-	s.SkipChecks[NoStore] = "a test"
+	s.skip(NoStore, "a test")
 	if r := check(s); slices.Contains(r.skippedGood, NoStore) {
 		t.Errorf("not needed? got:\n%s", r)
 	}
@@ -510,7 +510,7 @@ func TestRedirect(t *testing.T) {
 		"no redirect": {func(http.ResponseWriter, *http.Request) {}, ""},
 	} {
 		s := pageFor(access.SignedIn, "PUT", tt.page, plain)
-		s.SkipChecks[NoStore] = "same"
+		s.skip(NoStore, "same")
 		s.Requests["GET /page"] = Request{} // the redirect is no refusal
 		r := check(s)
 		if tt.want == "" {
@@ -664,7 +664,7 @@ func TestRedirectIn(t *testing.T) {
 	}
 	run := func(page http.HandlerFunc, q Request) *report {
 		s := pageFor(access.SignedIn, "PUT", page, plain)
-		s.SkipChecks[NoStore] = "same"
+		s.skip(NoStore, "same")
 		s.Requests["GET /page"] = q
 		return check(s)
 	}
@@ -702,7 +702,7 @@ func TestRedirectStatus(t *testing.T) {
 			}
 			w.WriteHeader(status)
 		}, plain)
-		s.SkipChecks[NoStore] = "same"
+		s.skip(NoStore, "same")
 		s.Requests["GET /page"] = Request{}
 		want := map[bool]string{true: openRedirect}[slices.Contains([]int{301, 302, 303, 307, 308}, status)]
 		if r := check(s); idsOf(r) != want || len(r.redirectUnknown) > 0 {
@@ -791,7 +791,7 @@ func TestRedirectBySeveralNames(t *testing.T) {
 		"the last is named":                {inTurn(six, "wohin"), []string{"wohin"}, "wohin", true},
 	} {
 		s := pageFor(access.SignedIn, "PUT", tt.page, plain)
-		s.SkipChecks[NoStore] = "same"
+		s.skip(NoStore, "same")
 		s.Requests["GET /page"] = Request{RedirectIn: tt.in}
 		sent, do := 0, s.Target.do
 		s.Target.do = func(r *http.Request) exchange {
@@ -934,7 +934,7 @@ func TestNewRequestsAreNotObserved(t *testing.T) {
 			h.ServeHTTP(w, r)
 		})
 	})
-	delete(s.SkipChecks, Cookies)
+	s.unskip(Cookies)
 	r := check(s)
 	if !r.green() || !slices.Equal(r.cookieUnseen, []string{"anna", "ben"}) {
 		t.Errorf("want green, got:\n%s", r)
@@ -949,7 +949,7 @@ func TestNewFindingsInTheReport(t *testing.T) {
 		"gohardenx: 2 broken, 0 inconclusive,",
 		"\nBROKEN  GHX-CORS-01  CORS lets a foreign origin read an answer with personal data [CWE-942]\n",
 		"\n\tGET /docs/{n}\n\tGET /me\n",
-		"  accept:   one Exception for each route: Route is a line below, Finding is GHX-CORS-01, without Actors, and Evidence is the line above\n",
+		"  accept:   one Exception for each route: Route is a line below, ID is GHX-CORS-01, without Actors, and Evidence is the line above\n",
 		"  repeat:   one of these with Origin: https://attacker.example, as somebody who may use it (credentials omitted)\n",
 		"\nBROKEN  GHX-CORS-02  PUT /docs/{n}: CORS lets a foreign origin send a request that takes effect [CWE-942]\n  actors:   anna\n",
 		"The answer to OPTIONS had allowed this origin together with the login. A browser sends",
@@ -971,7 +971,7 @@ func TestNewFindingsWithExceptions(t *testing.T) {
 	build := func() Spec { return around("PUT", crossOrigin(anyOrigin, "GET, PUT", false)) }
 	s, found := build(), check(build())
 	for route, finding := range map[string]string{"GET /me": foreignRead, readIt: foreignRead, putNote: foreignWrite} {
-		e := Exception{Route: route, Finding: finding, Evidence: evidenceOf(found, finding), Reason: "a test", Until: today().AddDate(0, 0, 30).Format("2006-01-02")}
+		e := Exception{Route: route, ID: finding, Evidence: evidenceOf(found, finding), Reason: "a test", Until: today().AddDate(0, 0, 30).Format("2006-01-02")}
 		if finding == foreignWrite {
 			e.Actors = []string{"anna"}
 		}
@@ -1142,7 +1142,7 @@ func init() {
 			s := pageFor(access.SignedIn, "PUT", func(w http.ResponseWriter, r *http.Request) { going(addresses)(w, r) }, func(h http.Handler) http.Handler {
 				return crossOrigin(func(o string) (string, bool) { return map[bool]string{true: o}[o != "" && origins(o)], true }, "GET, PUT", false)(h)
 			})
-			s.SkipChecks[NoStore] = "same"
+			s.skip(NoStore, "same")
 			s.Trace = tr
 			return s
 		}

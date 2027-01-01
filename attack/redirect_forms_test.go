@@ -189,7 +189,7 @@ func TestLaterForms(t *testing.T) {
 			w.WriteHeader(http.StatusSeeOther)
 		}, plain)
 		s.Target = s.Target.WithHost(tt.host)
-		s.SkipChecks[NoStore] = "same"
+		s.skip(NoStore, "same")
 		s.Requests["GET /page"] = Request{} // the redirect is no refusal
 		r := check(s)
 		if sent == 0 {
@@ -229,7 +229,7 @@ func TestLaterFormsComeLast(t *testing.T) {
 			}
 			return tt.check(s)
 		}), plain)
-		s.SkipChecks[NoStore] = "same"
+		s.skip(NoStore, "same")
 		s.Requests["GET /page"] = Request{}
 		if r := check(s); len(tried) != tt.tried {
 			t.Errorf("%s: tried %d forms, %q:\n%s", name, len(tried), sortedKeys(tried), r)
@@ -253,7 +253,7 @@ func TestLookalikeWithoutAnAnswer(t *testing.T) {
 		w.WriteHeader(http.StatusSeeOther)
 	}, plain)
 	s.Target = s.Target.WithHost(host)
-	s.SkipChecks[NoStore] = "same"
+	s.skip(NoStore, "same")
 	s.Requests["GET /page"] = Request{}
 	if r := check(s); idsOf(r) != "?" || !strings.Contains(r.String(), "a request that names a page to go to ended in an error") {
 		t.Errorf("want it inconclusive, got:\n%s", r)
@@ -291,7 +291,7 @@ func TestRedirectLimit(t *testing.T) {
 			}
 			shortening(here)(w, r)
 		}, plain)
-		s.SkipChecks[NoStore] = "same"
+		s.skip(NoStore, "same")
 		s.Requests["GET /page"] = Request{}
 		if r := check(s); idsOf(r) != "?" || !strings.Contains(r.String(), fmt.Sprintf("  status:   %d\n  reason:   %s\n", status, want)) {
 			t.Errorf("%d: got:\n%s", status, r)

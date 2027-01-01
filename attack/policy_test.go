@@ -58,12 +58,12 @@ func TestInlineScripts(t *testing.T) {
 		})
 		s := a.spec()
 		s.Rules["GET /page"] = access.Public
-		s.SkipChecks = map[string]string{NoStore: "not what this test is about", "X-Content-Type-Options": "same"}
+		s.NotChecked = []NotChecked{{NoStore, "not what this test is about"}, {"X-Content-Type-Options", "same"}}
 		r := check(s)
 		if !r.green() || strings.Contains(r.String(), line) != tt.listed || tt.listed && !strings.Contains(r.String(), "into the page:\n  GET /page\n") {
 			t.Errorf("%s: want listed: %t, got:\n%s", name, tt.listed, r)
 		}
-		s.SkipChecks["Content-Security-Policy"] = "a proxy sets it"
+		s.skip("Content-Security-Policy", "a proxy sets it")
 		if text := check(s).String(); strings.Contains(text, line) {
 			t.Errorf("%s: listed although the check is skipped:\n%s", name, text)
 		}

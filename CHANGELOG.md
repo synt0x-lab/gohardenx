@@ -8,6 +8,68 @@ Each adapter has a version of its own. Its changes are listed here too, under it
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-01
+
+**After this update, a test that uses one of three old names does not compile,** and a test that was green can become red.
+The names are in the table. What can become red is described below: `GHX-SESSION-01` on a route, `GHX-ACCESS-01` on a write,
+and a snapshot with a wrong word in it.
+
+| v0.8.1 | v0.9.0 |
+|---|---|
+| `SkipChecks: map[string]string{attack.SlowClients: "why"}` | `NotChecked: []attack.NotChecked{{Check: attack.SlowClients, Reason: "why"}}` |
+| `Refusals: func(string) []attack.Page` | `Refusals: func(string) []attack.Refusal` |
+| `attack.Exception{Finding: "GHX-ACCESS-02"}` | `attack.Exception{ID: "GHX-ACCESS-02"}` |
+
+The old names are gone. The files of a snapshot and of a baseline keep their form.
+
+### Added
+
+- **`Actor.Groups`** is for objects that belong to a group, such as a team. Name the group in `Owners` of the object, and `New`
+  gets its name. An actor may then use the objects of their groups, and nobody else may. An object that belongs to one user of
+  the group is still attacked by the others in it.
+  - An actor in several groups is tried with one other user from each of them.
+  - Each group needs two users who can own the same kind of object. With only one, the result is INCONCLUSIVE, because nothing
+    would show whether the group gets at what belongs to one user. If that is right for your application, add
+    `attack.GroupMembers` to `NotChecked`, with a reason.
+  - If the test does not name the group as an owner, a finding says that this may be the reason.
+- **`Session.Expire` and `GHX-SESSION-05`:** does a login still work after its time is over? You write the function that lets the
+  logins of a user run out.
+- **`Spec.Races` and `GHX-RACE-01`:** does a limit, such as the last ticket or a coupon that is valid once, also hold for 20 requests at
+  the same moment? You write a function that creates a fresh limit, and one that counts in the database how often it was used.
+- **`Spec.Log` and `GHX-LOG-01`:** is a login, a password, a CSRF token or the code of a link that the attacks sent in the log of
+  the application? `Prove` tries it without each defence. `ProveRoutes` only looks at the log of the complete application.
+
+Both attacks are new settings, so they change nothing until you use them. A baseline then needs one update.
+
+- **The report says how to repair what is broken,** in the new line `repair`, if `evidence` does not say it already.
+  [docs/attacks.md](docs/attacks.md) is a new page with every attack, and `attacks.json` has the new field `repair`. The line
+  `evidence` stays as it was, so exceptions and a baseline still fit.
+- **`GOHARDENX_SARIF`** is a variable with the full path of a folder. Each test then writes its findings there in SARIF 2.1.0. If
+  something was not judged, the name of the file ends in `.partial.sarif`, and it must be uploaded as a partial result.
+- **`WriteAgentRules`** writes rules for coding agents into a new file, such as `AGENTS.md`. It never changes a file that
+  exists.
+- **The file of `WriteStarter` has more samples in comments:** `Snapshot`, `Sessions`, `Races`, `Log`, `Hosts` and a test with
+  `ProveRoutes`.
+
+### Changed
+
+- **`GHX-SESSION-01` tries the login from before the logout on each route** that let its user in before, and not only on
+  `LoginCheck`. It finds an API that checks the login in its own way. Each route gets one request, when `Within` is over, with
+  a fresh object. That includes routes that write. Each `GET` also gets the same login once before the logout, because an
+  application may remember a login that it has seen. Routes that need a CSRF token are listed.
+- **`GHX-ACCESS-01` tries an invented session cookie on writes, too.** Until now, it only tried each `GET`. That is one more
+  check for each write that refuses a visitor, if the login is a cookie.
+- `ProveRoutes` also calls the logout and `Expire` for a `Proof` that names only other routes. That takes a little more than one
+  second for each of the two and for each defence.
+
+### Fixed
+
+- **A clock on a page no longer makes the result INCONCLUSIVE when a minute, an hour or a day begins.**
+- **The snapshot says "own" for the right objects if `Actor.User` is not the name of an actor.** Until now, it said "of another
+  user". The results of the attacks were right. Such a snapshot needs one update.
+- A panic in `Session.Expire` no longer ends the whole test.
+- An invented session cookie is no longer INCONCLUSIVE on a route that answers it like a visitor without a login.
+
 ## [0.8.1] - 2026-12-31
 
 **After this update, a test that was green can become red or INCONCLUSIVE.** The reasons are in the first two points.

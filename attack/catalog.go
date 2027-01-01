@@ -46,11 +46,15 @@ const (
 	afterDisable        = "GHX-SESSION-02"
 	afterTakeRole       = "GHX-SESSION-03"
 	afterOthers         = "GHX-SESSION-04"
+	afterExpire         = "GHX-SESSION-05"
 	keptSession         = "GHX-LOGIN-01"
 	knownAccount        = "GHX-LOGIN-02"
 
 	withoutRightCode = "GHX-LINK-01"
 	foreignCode      = "GHX-LINK-02"
+
+	limitOverrun = "GHX-RACE-01"
+	secretInLog  = "GHX-LOG-01"
 )
 
 // An entry describes one attack. attacks.json is written from these.
@@ -63,7 +67,8 @@ type entry struct {
 	ASVS         []requirement `json:"asvs"`
 	Proves       string        `json:"proves"`
 	DoesNotProve string        `json:"does_not_prove"`
-	Skip         []string      `json:"skip"` // keys of Spec.SkipChecks
+	Repair       string        `json:"repair"`
+	Skip         []string      `json:"skip"` // values of NotChecked.Check
 	Since        string        `json:"since"`
 	Retired      string        `json:"retired"` // the version that no longer has the attack
 }
@@ -96,7 +101,9 @@ const (
 	thirdRelease  = "v0.3.0"
 	sixthRelease  = "v0.6.0"
 	eighthRelease = "v0.8.0"
+	ninthRelease  = "v0.9.0"
 	visitorSince  = "v0.7.0" // from here on, a visitor is always visitorGetsIn
+	onlyEnded     = "Only LoginCheck and the routes that let this user in before were asked, each once after the end. Before the end, only GET routes got this login, so a cache that only a write fills is not noticed. Routes with a CSRF token were not asked, and for a write without Read and without Shows, a refusal that comes too late is not noticed. "
 	onlyLogin     = "Only LoginCheck was asked: another route that checks the login in its own way, such as an API, may still accept it. "
 	sameSiteOnly  = "It does not prove that a browser sends the login. With SameSite=Lax or Strict, it does so only from a page of the same site, such as another subdomain, and that page must be allowed too."
 )
@@ -113,7 +120,7 @@ var catalog = []entry{
 	{ID: visitorGetsIn, Title: "a visitor without a login gets in",
 		CWE: []string{"CWE-306"}, OWASP: []string{"A07:2025"}, ASVS: asvs("8.2.1"),
 		Proves:       "Somebody without a login used a route that the rule keeps for people who are signed in: for all of them, for a role, or for the owner of an object. The request changed something, or the answer showed what only a successful answer shows. If the actor is \"invalid session\", the request had a session cookie with an invented value.",
-		DoesNotProve: byRule + " Without this finding, an invented session cookie was only refused where the request is a GET. A session that is over, a signed cookie that was changed, and a token in a header were not tried on each route. An application that signs its cookie, or puts a checksum in it, refuses each invented value for that alone."},
+		DoesNotProve: byRule + " An invented session cookie was not tried where the request needs a CSRF token. A signed cookie that was changed, and an invented token in a header, were not tried. An application that signs its cookie, or puts a checksum in it, refuses each invented value for that alone."},
 	{ID: roleMissing, Title: "somebody without the required role gets in",
 		CWE: []string{"CWE-862"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.1"),
 		Proves:       "Somebody who is signed in, but without the role that the rule asks for, used the route. The request changed something, or the answer showed what only a successful answer shows.",
@@ -240,8 +247,8 @@ var catalog = []entry{
 		"A client read an answer, and sent nothing more on the same connection. The server waited for the next request and had set no time limit."),
 	{ID: afterLogout, Title: "a login works after the logout", Since: thirdRelease,
 		CWE: []string{"CWE-613"}, OWASP: []string{"A07:2025"}, ASVS: asvs("7.4.1"),
-		Proves:       "After the request in Session.Logout, the same login still opened LoginCheck as this user. So a copy of the cookie or of the token stays valid.",
-		DoesNotProve: onlyLogin + "Refresh tokens and other logins of the same user were not tried. The login was more than one second old."},
+		Proves:       "After the request in Session.Logout, the same login still opened LoginCheck as this user, or it worked on another route that let this user in before. So a copy of the cookie or of the token stays valid.",
+		DoesNotProve: onlyEnded + "Refresh tokens and other logins of the same user were not tried. The login was more than one second old."},
 	{ID: afterDisable, Title: "the login of a disabled account works", Since: thirdRelease,
 		CWE: []string{"CWE-613"}, OWASP: []string{"A07:2025"}, ASVS: asvs("7.4.2"),
 		Proves:       "After Session.Disable, a login from before still opened LoginCheck as this user.",
@@ -254,6 +261,10 @@ var catalog = []entry{
 		CWE: []string{"CWE-613"}, OWASP: []string{"A07:2025"}, ASVS: asvs("7.4.3"),
 		Proves:       "After the request in Session.EndOthers, another login of the same user still opened LoginCheck.",
 		DoesNotProve: onlyLogin + "It does not prove that the application must end them: the requirement asks for the possibility, and the test says that this route does it. The login was more than one second old."},
+	{ID: afterExpire, Title: "a login works after its time is over", Since: ninthRelease,
+		CWE: []string{"CWE-613"}, OWASP: []string{"A07:2025"}, ASVS: asvs("7.4.1"),
+		Proves:       "After Session.Expire, a login from before still opened LoginCheck as this user, or it worked on another route that let this user in before.",
+		DoesNotProve: onlyEnded + "It says nothing about how long a login lasts, or whether it ends when nobody uses it: Expire says that its time is over. The login was more than one second old."},
 	{ID: keptSession, Title: "the login keeps a session ID that was known before", Since: thirdRelease,
 		CWE: []string{"CWE-384"}, OWASP: []string{"A07:2025"},
 		ASVS:         asvsNote("7.2.4", "The requirement also asks that a new login ends the current session of the user. This attack does not look at that half."),
@@ -271,6 +282,15 @@ var catalog = []entry{
 		CWE: []string{"CWE-639"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.2"),
 		Proves:       "Somebody used the route for one object with the code of another one, while every other wrong code was refused. So whoever has one link can open other objects.",
 		DoesNotProve: "Both objects belonged to the same user, unless all objects of a user have one code: then the report says so, and the code of another user was tried. If a request names the object only by its code, this is not tried. Whether somebody can find out the names of other objects was not tried."},
+	{ID: limitOverrun, Title: "a limit does not hold for requests at the same moment", Since: ninthRelease,
+		CWE: []string{"CWE-362"}, OWASP: []string{"A06:2025"}, ASVS: asvs("15.4.2", "2.3.4"),
+		Proves:       "20 requests came at the same moment, and more of them took effect than Race.Most allows, as Race.Count says. One request alone took effect once.",
+		DoesNotProve: "It is a matter of chance whether two requests meet between the check and the write. If there is little time between them, as in memory, ten rounds may find nothing. With one processor, they find less. Several servers with one database were not tried, nor was a limit that no entry in Races names."},
+	{ID: secretInLog, Title: "a secret is in the log", Since: ninthRelease,
+		CWE: []string{"CWE-532"}, OWASP: []string{"A09:2025"}, ASVS: asvs("16.2.5"),
+		Proves: "What Spec.Log returned after the attacks has a login, a password, a CSRF token or the code of a secret link that an attack sent, or that an answer set as a cookie. The report says which kind it was, and not the value.",
+		DoesNotProve: "It does not prove that somebody else can read the log. Only what Log returns was looked at, and not other files or services. Only whole secrets of 12 characters or more were looked for, as they are, and with the escapes of JSON, Go, HTML and a URL, in Base64 and in hexadecimal. " +
+			"A password that only the functions of the test know, and a token in the body of an answer, were not looked for. What is logged only in an error that no attack caused is not seen."},
 }
 
 func init() {
@@ -281,7 +301,57 @@ func init() {
 		if catalog[i].Skip == nil {
 			catalog[i].Skip = []string{}
 		}
+		catalog[i].Repair = repairs[catalog[i].ID]
 	}
+}
+
+// repairs says for each attack how to repair what it finds. The text is in the report, in attacks.json, in
+// the files for other programs and in docs/attacks.md.
+var repairs = map[string]string{
+	visitorGetsIn:       "Check the login in front of every route, in one place. Refuse a session that the application does not know.",
+	roleMissing:         "Check the role on the server for this route, before anything is read or written.",
+	ownerRole:           "Check the role as well as the owner. Owning an object does not replace the role.",
+	foreignObject:       "Put the user into the query: WHERE id = ? AND owner_id = ?. Answer 404 if there is no row.",
+	mixedIDs:            "Check every ID in the request, also the second one, and that the objects belong together.",
+	leakingList:         "Filter the list by owner in the query, not in the page.",
+	foreignShows:        "Give the same status and text for a foreign object as for one that does not exist.",
+	nobodyMay:           "Remove the route, or refuse it for everybody.",
+	crossSiteWrite:      "Use http.CrossOriginProtection or guard, and SameSite on the session cookie.",
+	subdomainWrite:      "Accept writes from your own origin only. SameSite does not stop a subdomain.",
+	getWrites:           "Change data only with POST, PUT, PATCH or DELETE.",
+	noSniff:             "Send X-Content-Type-Options: nosniff with every answer, also with errors.",
+	framing:             "Send Content-Security-Policy: frame-ancestors 'none', or 'self' if you need it.",
+	scriptPolicy:        "Send a Content-Security-Policy that allows scripts only from your own files or with a nonce.",
+	referrerPolicy:      "Send Referrer-Policy: same-origin or no-referrer with every page.",
+	storedAnswer:        "Send Cache-Control: no-store with every answer that holds personal data.",
+	storedPublic:        "Send Cache-Control: no-store, or take the personal data off the public page.",
+	cookieScript:        "Set HttpOnly on the session cookie. guard.Cookie does.",
+	cookieSameSite:      "Set SameSite=Lax or Strict on the session cookie.",
+	cookieSecure:        "Set Secure on the session cookie, and use the prefix __Host-.",
+	routeNoRule:         "Write a rule for the route, or take the route out of the application.",
+	methodNoRule:        "Write a rule for this method, or answer it with 405.",
+	foreignRead:         "List the origins that may read, and never send back the Origin of the request unchecked.",
+	foreignWrite:        "Allow methods and credentials only for origins on your list.",
+	openRedirect:        "Accept only a path of your own. guard.LocalPath does.",
+	otherMethod:         "Ignore headers and fields that name another method, or apply them before the checks.",
+	extraField:          "Read the request into a type that has only the fields that the user may set.",
+	unlimitedBody:       "Put http.MaxBytesReader in front of every handler.",
+	foreignHostAnswered: "Answer only for your own host names, and build links from a configured address.",
+	slowHeaders:         "Set ReadHeaderTimeout on http.Server. guard.Server does.",
+	slowBody:            "Set ReadTimeout on http.Server, or a deadline for each request.",
+	slowAnswer:          "Set WriteTimeout on http.Server, or a deadline for each answer.",
+	idleClient:          "Set IdleTimeout on http.Server.",
+	afterLogout:         "End the session on the server at the logout, and look it up on every route.",
+	afterDisable:        "End all sessions of an account when it is disabled, or check the account on each request.",
+	afterTakeRole:       "Read the role on each request, and do not keep it in the session or token.",
+	afterOthers:         "End the other sessions when the password or second factor changes.",
+	keptSession:         "Make a new session ID at each login, and throw the old one away.",
+	knownAccount:        "Give the same answer, in the same time, whether the account exists or not.",
+	withoutRightCode:    "Refuse when the code is missing, wrong or cannot be read. Compare it in constant time.",
+	foreignCode:         "Look the object up by its code, or check that the code belongs to this object.",
+	afterExpire:         "Check the end of the session on the server for every route, and not only in the cookie.",
+	limitOverrun:        "Check and change in one step: a conditional UPDATE, a unique key, or a lock on the row.",
+	secretInLog:         "Log the method, path and status. Leave out headers, bodies and the query, or remove secrets first.",
 }
 
 func attackByID(id string) *entry {
@@ -305,7 +375,7 @@ var (
 	manyNoRules = regexp.MustCompile(`^[0-9]+ routes? ha(s|ve) no rule`)
 )
 
-// badFinding says what is wrong with the Finding of an exception, or nothing.
+// badFinding says what is wrong with the ID of an exception, or nothing.
 func badFinding(finding string) string {
 	e := attackByID(finding)
 	switch {
@@ -314,7 +384,7 @@ func badFinding(finding string) string {
 	case e != nil:
 		return finding + " is not tried since " + e.Retired + "; remove the exception"
 	case idShape.MatchString(finding):
-		return "its Finding is an ID that does not exist: " + finding
+		return "its ID does not exist: " + finding
 	}
 	title := finding
 	if at := strings.LastIndex(title, " [CWE-"); at >= 0 {
@@ -324,7 +394,7 @@ func badFinding(finding string) string {
 		title = attackByID(routeNoRule).Title
 	}
 	if at := slices.IndexFunc(catalog, func(e entry) bool { return e.Title == title }); at >= 0 {
-		return "its Finding is a title, which may change; use the ID " + catalog[at].ID
+		return "its ID is a title, which may change; use " + catalog[at].ID
 	}
 	return "" // the title of an inconclusive finding, or it fits nothing, which is red
 }

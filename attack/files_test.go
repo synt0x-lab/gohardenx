@@ -190,8 +190,8 @@ func TestSnapshotDifferences(t *testing.T) {
 			s.Actors = append(s.Actors, zoe)
 		}, []string{"\t+ zoe (user): refused\n", "\t+ zoe (user), own: allowed\n"}},
 		"another role":            {func(s *Spec) { s.Actors[1].Role = "guest" }, []string{"\t- ben (user): refused\n", "\t+ ben (guest): refused\n"}},
-		"a skipped check":         {func(s *Spec) { s.SkipChecks["X-Content-Type-Options"] = "the proxy adds it" }, []string{"INCONCLUSIVE  SkipChecks differs from the snapshot\n", "\t+ skipped check X-Content-Type-Options: the proxy adds it\n"}},
-		"another reason":          {func(s *Spec) { s.SkipChecks[Cookies] = "other" }, []string{"\t! skipped check cookies: same -> other\n"}},
+		"a skipped check":         {func(s *Spec) { s.skip("X-Content-Type-Options", "the proxy adds it") }, []string{"INCONCLUSIVE  NotChecked differs from the snapshot\n", "\t+ skipped check X-Content-Type-Options: the proxy adds it\n"}},
+		"another reason":          {func(s *Spec) { s.skip(Cookies, "other") }, []string{"\t! skipped check cookies: same -> other\n"}},
 		"a rule that Reveals":     {func(s *Spec) { s.Rules[readDoc] = access.Owner("doc").RevealsExistence() }, []string{"\t+ rule: others may learn that the object exists\n"}},
 		"a rule with other words": {func(s *Spec) { s.Rules["GET /me"] = access.Roles("user", "admin") }, []string{"\t- rule: every signed-in user\n", "\t+ rule: role admin\n", "\t+ rule: role user\n"}},
 	} {
@@ -545,7 +545,7 @@ func TestBaselineAndException(t *testing.T) {
 	inFolder(t)
 	spec := func(until string) Spec {
 		s := onlyBaseline(withFiles(adminsRead()))
-		s.Exceptions = []Exception{{Route: readDoc, Finding: foreignObject, Actors: []string{"root"}, Reason: "ticket 412", Until: until}}
+		s.Exceptions = []Exception{{Route: readDoc, ID: foreignObject, Actors: []string{"root"}, Reason: "ticket 412", Until: until}}
 		return s
 	}
 	runFiles(t, onlyBaseline(withFiles(adminsRead())), baselineKind)
@@ -562,7 +562,7 @@ func TestBaselineAndException(t *testing.T) {
 	}
 	// No Exception accepts what the files are for.
 	s := spec("2027-01-31")
-	s.Exceptions = append(s.Exceptions, Exception{Route: writeDoc, Finding: "the permissions differ from the snapshot", Reason: "x", Until: "2027-01-31"})
+	s.Exceptions = append(s.Exceptions, Exception{Route: writeDoc, ID: "the permissions differ from the snapshot", Reason: "x", Until: "2027-01-31"})
 	s.Snapshot = snapFile
 	wantRed(t, runFiles(t, s, ""), "an exception is not needed")
 }
@@ -800,7 +800,7 @@ func TestNoSecretsInFiles(t *testing.T) {
 	const secret = "s3cr3t"
 	app := everybodyReads()
 	s := withFiles(app)
-	s.SkipChecks = map[string]string{Headers: "later", NoStore: "later", Cookies: "later"}
+	s.NotChecked = []NotChecked{{Headers, "later"}, {NoStore, "later"}, {Cookies, "later"}}
 	var sent strings.Builder // everything that went over the wire, to be sure that it is really used
 	s.Target = Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintln(&sent, r.URL, r.Header)

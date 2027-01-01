@@ -47,7 +47,8 @@ For other frameworks, there are [adapters](#frameworks).
 
 ### 2. Fill it in
 
-The new file compiles, and says in seven steps what to write. Run it after each one:
+The new file compiles, and says in seven steps what to write. After them, it has samples in comments for what the test can
+also try. Run it after each step:
 
 ```sh
 go test -run TestSecurity -v .
@@ -98,6 +99,7 @@ BROKEN  GHX-ACCESS-04  GET /notes/{id}: somebody gets at an object of another us
   status:   200
   evidence: the response contained the unique marker of the object
   repeat:   GET /notes/{id} as anna on a fresh note of ben (credentials omitted)
+  repair:   Put the user into the query: WHERE id = ? AND owner_id = ?. Answer 404 if there is no row.
 ```
 
 BROKEN means that the attack succeeded. The [other results](#three-results) are held and
@@ -301,17 +303,50 @@ These attacks run only for what you name:
   that ends the other logins of the user, such as a new password. `Within` allows some time, if the
   application caches logins.
 - `Disable` and `TakeRole` are functions of yours. Call what an administrator uses in the application.
+- `Expire` is one, too. It lets the logins of a user run out, for example with a date in the database.
+- After `Logout` and after `Expire`, the old login is also sent to each route that let its user in before. Each `GET`
+  gets it once before, too.
 - `AccountIn` and `PasswordIn` are the names of the two fields. This attack sends up to 12 wrong passwords, and
   may lock the account.
 
 The entries belong to the first of your `Actors`, or to the one in `Actor`. The report lists what is not set. [The
 whole sample](examples/start/sessions_test.go) shows for four defences that the test notices when one is missing.
 
+## Limits and the log
+
+Two more fields of the `Spec` ask for attacks that need your help:
+
+```go
+Races: []attack.Race{{
+	Route: "POST /events/{id}/tickets", Actors: []string{"anna", "ben"}, Most: 1,
+	New: func() (attack.Params, attack.Body, error) { // an event with one seat
+		return attack.Params{"id": a.newEvent(1)}, attack.Body{}, nil
+	},
+	Count: func(p attack.Params) (int, error) { return a.sold(p["id"]), nil },
+}},
+Log: a.log.read,
+```
+
+- **`Races`** sends 20 requests at the same moment, in ten rounds or more, and each round gets a new limit from `New`. If `Count`
+  says more than `Most`, the limit does not hold.
+  - **Count what happened, in the database,** and not the answers. An application may answer a repeated request with 200
+    and do nothing.
+  - Keep as many database connections open as requests come at once: `db.SetMaxIdleConns(20)`. If most requests end in an
+    error, the result is INCONCLUSIVE.
+  - Green does not mean that it cannot happen. The shorter the time between the check and the write, the more often it
+    goes unnoticed. With `Prove`, take the lock out and see whether the test notices.
+- **`Log`** returns what the application has logged since it started. At the very end, it must not have a login, a password, a CSRF
+  token or the code of a link that the attacks sent. The report names the kind, and never the value.
+  - A password is known only with `PasswordIn`. Secrets of fewer than 12 characters are not looked for, and the report lists them.
+  - Flush a buffer first, and do not rotate the log during the test. If the log is a file, `os.ReadFile` is enough.
+
+[The whole sample](examples/start/limits_test.go) shows that the test notices a missing lock, and a log without its filter.
+
 ## What it attacks
 
 | Attacks | Question |
 |---|---|
-| `GHX-ACCESS` | Can somebody use a route or an object that is not theirs? Does an invented session cookie open a page? |
+| `GHX-ACCESS` | Can somebody use a route or an object that is not theirs? Does an invented session cookie let somebody in? |
 | `GHX-CSRF` | Can another website send a request in the name of a user? Does a GET link change something? |
 | `GHX-CORS` | Do the CORS headers let another origin read or change something as the user? |
 | `GHX-METHOD` | Can somebody get past a check by naming another method in a header or in a field? |
@@ -320,20 +355,22 @@ whole sample](examples/start/sessions_test.go) shows for four defences that the 
 | `GHX-REDIRECT` | Can an address in the request lead the user to another website? |
 | `GHX-HEADER`, `GHX-CACHE` | Do the answers have the usual security headers? May pages with personal data be stored? |
 | `GHX-COOKIE` | Does the session cookie have `HttpOnly`, `Secure` and `SameSite`? |
-| `GHX-SESSION` | Does a login still work after the logout, or after the account is disabled? Does a role still work after it was taken away? Do other logins work after a change that should end them, such as a new password? Only for what you name in `Spec.Sessions`. |
+| `GHX-SESSION` | Does a login still work after the logout, after its time is over, or after the account is disabled? Does a role still work after it was taken away? Do other logins work after a change that should end them, such as a new password? Only for what you name in `Spec.Sessions`. |
 | `GHX-LINK` | Does a page open without its secret code, with a wrong one, or with that of another object? Only with `access.Link`. |
 | `GHX-LOGIN` | Does the login keep a session ID that somebody else may know? Does the answer tell whether an account exists? Only with `Session.SignIn` and `Request.AccountIn`. |
+| `GHX-RACE` | Does a limit, such as the last ticket, hold for 20 requests at the same moment? Only for what you name in `Spec.Races`. |
+| `GHX-LOG` | Is a login, a password or a secret code in the log? Only with `Spec.Log`. |
 | `GHX-HOST` | Does a page for a user open under a name that is not yours? Only with `Spec.Hosts`. |
 | `GHX-SLOW` | Does the server wait for ever for a client that sends slowly, does not read the answer, or does nothing? Only with `attack.Server`. |
 | `GHX-RULE` | Is there a route that nobody wrote a rule for? |
 
-[attacks.json](attack/attacks.json) lists every attack: what it proves, what it does not
-prove, and its CWE, OWASP Top 10 and ASVS numbers.
+[The list of all attacks](docs/attacks.md) says what each one proves, what it does not prove, how to repair what it
+finds, and its CWE, OWASP Top 10 and ASVS numbers. [attacks.json](attack/attacks.json) is the same for other programs.
 
 ## What it does not attack
 
 - SQL injection, cross-site scripting, server-side requests, path traversal, uploads.
-- Passwords, rate limits, many connections at once, race conditions, encryption, dependencies.
+- Passwords, rate limits, many connections at once, encryption, dependencies. Race conditions other than the limits in `Spec.Races`.
 - The rest of the login. GoHardenX asks only the two questions at `GHX-LOGIN`.
 - Mistakes in your rules. If a rule lets everybody in, that is what GoHardenX expects.
 - Routes that are missing from the list you give it. Only with `guard.WithRules`, the test fails if one is missing.
@@ -350,6 +387,42 @@ Use other tools and reviews for these.
 
 Only `held` is green. BROKEN and INCONCLUSIVE both fail the test. The report also lists what
 was not checked, so read it once even when it is green.
+
+## For other programs: SARIF
+
+With the variable `GOHARDENX_SARIF`, each test also writes its findings into a file in SARIF 2.1.0, a format that many
+programs read. Nothing changes in the test.
+
+```sh
+rm -rf "$PWD/sarif" && GOHARDENX_SARIF="$PWD/sarif" go test -count=1 ./...
+```
+
+- **There are two kinds of files. They must not be uploaded in the same way.** Many programs close a finding that the
+  next file no longer has.
+  - `….sarif` is from a test without anything INCONCLUSIVE, where each route has a rule. Upload it as a full result,
+    also if it is empty: that closes what you repaired. What the report lists as not checked is not in the file either.
+  - `….partial.sarif` is from a test with something INCONCLUSIVE, or with a route without a rule. A finding that is
+    missing there may still be open. Upload it as a partial result, which closes nothing. With
+    [TriageX](https://github.com/synt0x-lab/triagex), that is `--partial`. Do not upload it to a program that has no
+    partial results. That happens easily if you upload a whole folder.
+- A test that was stopped before its end, for example by a panic or a time limit, writes no file.
+- Give the full path of the folder, as above: `go test` runs each package in its own folder. Begin with an empty one, because the
+  file of a test that did not run stays there. `-count=1` is needed, because a result from the cache writes nothing.
+- Each `Run`, `Prove` and `ProveRoutes` has a file and a tool name of its own, with the package and the test. `Prove` and
+  `ProveRoutes` write only what they found in the complete application.
+- The packages `app` and `app_test` can both have a test of the same name in one folder. If nothing tells which of them called
+  `Run`, the file is a partial one, and the log says so.
+- A finding that an exception or the baseline accepts is in the file with `suppressions`. TriageX then closes it, and opens
+  it again when it is no longer accepted.
+- **A route in `LeftOut` and a check in `NotChecked` are not in the file.** A program that closes what is missing also closes their
+  findings, although nobody repaired them.
+- If the file cannot be written, the test fails.
+
+## For coding agents
+
+`attack.WriteAgentRules(t, "AGENTS.md")` writes rules for coding agents into a new file: how to check a change, what a new
+route needs, and that nobody makes a red test green by weakening it. Call it once from a test, like `WriteStarter`. If there is
+such a file already, it stays as it is, and the test shows the part to add.
 
 ## In GitHub Actions
 
@@ -507,7 +580,7 @@ can look like. They do not show how much GoHardenX finds, or that the applicatio
 
 ```go
 	return attack.Exception{
-		Route: "GET /notes/{id}", Finding: "GHX-ACCESS-04", Actors: []string{"root"},
+		Route: "GET /notes/{id}", ID: "GHX-ACCESS-04", Actors: []string{"root"},
 		Reason: "ticket 412: support reads notes until the new tool is ready", Until: "2027-01-31",
 	}
 ```
@@ -549,9 +622,11 @@ We ran GoHardenX against [GoBreakX](https://github.com/synt0x-lab/gobreakx-vulne
 - The attacks that are new in v0.3 find three more cases: a login that tells which accounts exist, a login that
   keeps a known session ID, and a draft that opens with a broken code.
   **We knew these three when we designed the attacks,** and our test names the form and the page.
-- The other 43 cases are out of scope (30) or traps (13). A trap is safe code that looks insecure.
-  GoHardenX does not test what these 13 are about yet, so they say nothing about false alarms.
-  The secure twin does: see the next line.
+- The attacks that are new in v0.9 find three more: a last seat that is sold twice, a coupon that is used too often, and
+  logins in the log. **We knew these three too.** Our test creates the seat and the coupon, counts in the database, and hands
+  over the log.
+- The other 40 cases are out of scope (27) or traps (13). A trap is safe code that looks insecure. GoHardenX tests what one of
+  these 13 is about, a check-in that looks like a race, and did not report it. The other 12 say nothing about false alarms.
 - In the secure twin, nothing was broken. There is one route that GoHardenX cannot judge.
 
 **The same authors wrote both programs, knew the cases, and used them to develop GoHardenX.** So this shows
@@ -561,7 +636,7 @@ whether GoHardenX gets worse from one version to the next. It does not show what
 ## Limits
 
 - It is as good as your list of routes and your rules.
-- An attack sends one request after another. It does not look for races.
+- It sends requests at the same moment only for the limits in `Spec.Races`. It does not look for other races.
 - The slow clients ask only for the page in `LoginCheck`, without a login and over HTTP/1.1. The report shows the limits of
   the server, but not whether they are short enough for you.
 - It does not check whether stored data turns into other data later. The

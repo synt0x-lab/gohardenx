@@ -9,13 +9,16 @@ import (
 	"time"
 )
 
-// Keys of Spec.SkipChecks for whole groups of checks. The name of a single header
-// is a key too.
+// Values of NotChecked.Check for whole groups of checks. The name of a single header
+// is one too.
 const (
 	Headers = "headers"
 	Cookies = "cookies"
 	NoStore = "no-store"
 )
+
+// GroupMembers is a value of NotChecked.Check: each group needs two users who can own the same kind of object.
+const GroupMembers = "GroupMembers"
 
 // headerCheck is a header that every answer of a kind must have.
 type headerCheck struct {
@@ -215,17 +218,17 @@ func (r *runner) findSessionCookies() {
 
 // skipReason returns why a check is skipped, or "".
 func (s Spec) skipReason(check string) string {
-	for key, reason := range s.SkipChecks {
-		if checkKey(key) == check || checkKey(key) == Headers && slices.ContainsFunc(headerChecks, func(c headerCheck) bool { return c.name == check }) {
-			return oneLine(reason)
+	for _, c := range s.NotChecked {
+		if key := checkKey(c.Check); key == check || key == Headers && slices.ContainsFunc(headerChecks, func(h headerCheck) bool { return h.name == check }) {
+			return oneLine(c.Reason)
 		}
 	}
 	return ""
 }
 
-// checkKey returns the usual spelling of a key of SkipChecks, or "".
+// checkKey returns the usual spelling of NotChecked.Check, or "".
 func checkKey(key string) string {
-	if key == Headers || key == Cookies || key == NoStore || key == SlowClients {
+	if key == Headers || key == Cookies || key == NoStore || key == SlowClients || key == GroupMembers {
 		return key
 	}
 	for _, c := range headerChecks {

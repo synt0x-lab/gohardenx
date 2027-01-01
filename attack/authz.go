@@ -31,6 +31,7 @@ type cell struct {
 	as      attackKind   // of a request that does not ask who may use the route
 
 	invented *invented // the session cookie of a visitor
+	overdue  *session  // a login that must have ended
 
 	code      wrongCode // in place of the right one
 	scrambled bool      // made from a code that belongs to nothing
@@ -66,6 +67,9 @@ const (
 
 	// This one is new in v0.8.
 	onInvented attackKind = "invented session"
+
+	// This one is new in v0.9. Actors who may use the route send it.
+	inRace attackKind = "at the same moment"
 )
 
 // isNew reports whether the kind is new since v0.2. The answers to such requests are no ordinary
@@ -77,7 +81,7 @@ func (k attackKind) isNew() bool {
 // byAllowed reports whether an actor who may use the route sends such requests, or whether
 // they are no attack. They say nothing about who is refused.
 func (k attackKind) byAllowed() bool {
-	return slices.Contains([]attackKind{onCORS, onRedirect, signedInOnPublic, onMethodForged, onExtra, onLargeBody, onHost, forComparison, besideSession}, k)
+	return slices.Contains([]attackKind{onCORS, onRedirect, signedInOnPublic, onMethodForged, onExtra, onLargeBody, onHost, forComparison, besideSession, inRace}, k)
 }
 
 func (c cell) kind() attackKind {
@@ -105,9 +109,11 @@ func (c cell) kind() attackKind {
 type mix struct {
 	first    int
 	ownFirst bool
+	own      string // the owner of the own object
 }
 
 type plan struct {
+	fresh   Params // what New of a Race returned; on the page with the CSRF token, it counts more than Request.Params
 	pattern pattern
 	rule    access.Rule
 	request Request
@@ -210,17 +216,17 @@ func (r *runner) plan(p pattern, rule access.Rule) (plan, *problem) {
 		}
 	}
 	owners := r.users
-	for _, k := range pl.kinds {
-		if o := r.spec.Objects[k].Owners; len(o) > 0 {
-			owners = slices.DeleteFunc(slices.Clone(owners), func(n string) bool { return !slices.Contains(o, n) })
-		}
+	if len(pl.kinds) > 0 {
+		owners = slices.DeleteFunc(slices.Clone(r.ownersOf(pl.kinds[0])), func(n string) bool {
+			return slices.ContainsFunc(pl.kinds, func(k string) bool { return r.partner(n, k) == "" })
+		})
 	}
 	if len(pl.kinds) > 0 && len(owners) == 0 {
 		return fail("nobody can own the object", "no actor is an owner of every kind that the route needs")
 	}
 	for _, list := range ownerRoles {
 		for _, role := range list {
-			if !slices.ContainsFunc(r.spec.Actors, func(a Actor) bool { return a.Role == role && slices.Contains(owners, a.user()) }) {
+			if !slices.ContainsFunc(r.spec.Actors, func(a Actor) bool { return a.Role == role && r.ownsOneOf(a.Name, owners) }) {
 				return fail("no owner has the role "+role, "WithRole names it, but no actor who can own the object has it, so that part is untested")
 			}
 		}
@@ -231,7 +237,7 @@ func (r *runner) plan(p pattern, rule access.Rule) (plan, *problem) {
 		})
 	}
 	pl.owners = owners
-	somebodyElse := pl.somebodyElse
+	somebodyElse := func(actor string) string { return r.somebodyElse(pl, actor) }
 
 	if public {
 		pl.cells = []cell{{name: Anonymous, owner: somebodyElse(""), allowed: true}}
@@ -239,35 +245,42 @@ func (r *runner) plan(p pattern, rule access.Rule) (plan, *problem) {
 	}
 	var allowed, refused []cell
 	for _, a := range r.spec.Actors {
-		c := cell{name: a.Name, owner: somebodyElse(a.user())}
+		own, strange := r.ownersFor(a.Name, owners)
+		c := cell{name: a.Name, owner: somebodyElse(a.Name)}
 		if signedIn || (a.Role != "" && slices.Contains(roles, a.Role)) {
 			c.allowed = true
 			allowed = append(allowed, c)
 			continue
 		}
 		if pl.owned {
-			switch {
-			case !slices.Contains(owners, a.user()):
-			case ownerMay(a):
-				allowed = append(allowed, cell{name: a.Name, owner: a.user(), allowed: true, owns: true})
-			default:
-				// The interesting target of a weak login is the user's own object.
-				refused = append(refused, cell{name: a.Name, owner: a.user(), own: true})
+			for _, o := range own {
+				if ownerMay(a) {
+					allowed = append(allowed, cell{name: a.Name, owner: o, allowed: true, owns: true})
+				} else {
+					// The interesting target of a weak login is the user's own object.
+					refused = append(refused, cell{name: a.Name, owner: o, own: true})
+				}
 			}
-			if c.owner == a.user() {
+			if len(strange) == 0 {
 				return fail("there is no second owner", "without an object of somebody else, ownership cannot be tested")
 			}
-			c.foreign = true
+			r.checkGroups(pl, a)
+			for _, o := range strange {
+				refused = append(refused, cell{name: a.Name, owner: o, foreign: true})
+			}
+			continue
 		}
 		refused = append(refused, c)
-		if !pl.owned && pl.primary != "" && slices.Contains(owners, a.user()) && c.owner != a.user() {
-			// The application may let the owner in although the rule does not.
-			refused = append(refused, cell{name: a.Name, owner: a.user(), own: true})
+		for _, o := range own {
+			if pl.primary != "" && c.owner != o {
+				// The application may let the owner in although the rule does not.
+				refused = append(refused, cell{name: a.Name, owner: o, own: true})
+			}
 		}
 	}
 	refused = append(refused, cell{name: Anonymous, owner: somebodyElse(""), foreign: pl.owned})
 	if pl.link != nil {
-		with, alone := pl.withLink(refused, r.userOf)
+		with, alone := pl.withLink(refused, r.relationOf)
 		if alone && (len(allowed) > 0 || len(rule.Grants) == 0) {
 			return with, nil
 		}
@@ -284,11 +297,13 @@ func (r *runner) plan(p pattern, rule access.Rule) (plan, *problem) {
 	return pl, nil
 }
 
-// somebodyElse prefers an owner other than the user.
-func (pl plan) somebodyElse(user string) string {
-	for _, o := range pl.owners {
-		if o != user {
-			return o
+// somebodyElse prefers an owner who has nothing to do with the actor.
+func (r *runner) somebodyElse(pl plan, actor string) string {
+	for _, rel := range []relation{outsider, mate} {
+		for _, o := range pl.owners {
+			if r.relationOf(actor, o) == rel {
+				return o
+			}
 		}
 	}
 	if len(pl.owners) > 0 {
@@ -335,6 +350,7 @@ func newFailed(kind string, err error) *problem {
 // object is looked at before and after.
 func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome) {
 	stop := func(p problem) outcome { out.problem = &p; return out }
+	kind := r.kind
 	objectMarker := newMarker()
 	created, prob := r.create(pl, c.owner, objectMarker)
 	if prob != nil {
@@ -427,6 +443,9 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 	if c.invented != nil {
 		s.auth = c.invented.auth
 	}
+	if c.overdue != nil {
+		s.auth, s.cookies = c.overdue.auth, c.overdue.cookies
+	}
 	if w != nil && !readerFirst {
 		if prob = r.look(w, pl.primary, original, objectMarker); prob != nil {
 			return stop(*prob)
@@ -457,7 +476,7 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 			r.kind = c.kind()
 		}
 		out.exchange, prob = r.send(ready, at, params, request, out.marker)
-		r.kind, r.asked = "", ""
+		r.kind, r.asked = kind, ""
 	}
 	if prob != nil {
 		return stop(*prob)
@@ -557,7 +576,7 @@ func (r *runner) create(pl plan, owner, marker string) (map[string]Params, *prob
 		if k != pl.primary {
 			m = newMarker()
 		}
-		params, err := r.spec.Objects[k].New(owner, m)
+		params, err := r.spec.Objects[k].New(r.partner(owner, k), m)
 		if err != nil {
 			return nil, newFailed(k, err)
 		}
@@ -743,6 +762,11 @@ func (r *runner) signIn(name string, reader bool) (session, *problem) {
 			reason: "LoginCheck does not show the text in Sees, so a refusal would prove nothing" + r.sinceAlive(name)}
 	}
 	r.alive[use], r.last[name], r.aliveAt[name] = s, s, len(r.wrote)
+	if r.secrets.wanted {
+		if c, prob := r.credentialsOf(a, auth); prob == nil {
+			r.secrets.login(credentials{}, c, a.user())
+		}
+	}
 	return s, nil
 }
 
@@ -840,13 +864,16 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 	if s.tokenHeader != "" {
 		req.Header.Set(s.tokenHeader, s.token)
 	}
+	before := credentials{req.Header.Clone(), req.URL.Query()}
 	if s.auth != nil {
 		if err := s.auth(req); err != nil {
 			return exchange{}, &problem{title: "the credentials of " + s.actor.Name + " could not be added", global: true,
 				reason: explain("Auth returned an error", err)}
 		}
 	}
+	r.secrets.login(before, credentials{req.Header, req.URL.Query()}, "")
 	addPageCookies(req, s.cookies)
+	r.secrets.sent(req, s, request)
 	if s.host != nil {
 		s.host.put(req, r.spec.Target.addr != "")
 	}
@@ -861,6 +888,7 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 		}
 		out = r.spec.Target.do(req)
 	})
+	r.secrets.given(out)
 	login, _ := parsePattern(r.spec.LoginCheck)
 	r.report.meet(p, req.URL.EscapedPath(), out.guard, p.withMethod("") == login.withMethod(""))
 	if !r.kind.isNew() {
@@ -888,6 +916,7 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 // attackRoute first lets everybody in who should get in, then attacks.
 func (r *runner) attackRoute(p pattern, rule access.Rule) {
 	note(&r.report.attacked, p.String())
+	defer r.readLog()
 	pl, prob := r.plan(p, rule)
 	// This does not wait for a success, because the report speaks about every write.
 	r.report.corsOther = r.report.corsOther || p.writes() && !pl.nobody && (prob != nil || !pl.request.sentUnasked(p))
@@ -973,7 +1002,7 @@ func (r *runner) attackCells(pl plan) map[string]bool {
 			continue
 		}
 		before := r.report.held
-		visitor := c.name == Anonymous && p.method == http.MethodGet && pl.link == nil
+		visitor := c.name == Anonymous && (p.method == http.MethodGet || p.writes()) && pl.link == nil
 		gotIn[c.name] = r.judgeRefused(pl, c, out, succeeded, proof) || gotIn[c.name]
 		if out.problem == nil {
 			turnedAway = append(turnedAway, success{c, out})
@@ -984,7 +1013,7 @@ func (r *runner) attackCells(pl plan) map[string]bool {
 		case r.report.held > before:
 			r.measured(pl, c, refused)
 			if visitor {
-				r.visits = append(r.visits, refusedVisit{pl, c, proof})
+				r.visits = append(r.visits, refusedVisit{pl, c, proof, out})
 			}
 		default:
 			r.measured(pl, c, undecidable)
@@ -994,6 +1023,7 @@ func (r *runner) attackCells(pl plan) map[string]bool {
 		}
 	}
 	turnedAway = slices.DeleteFunc(turnedAway, func(s success) bool { return gotIn[s.cell.name] })
+	r.rememberWorked(pl, got, turnedAway, proof)
 	for _, c := range owners {
 		r.attackMixed(pl, c, proof, known)
 	}
@@ -1046,8 +1076,14 @@ func (r *runner) ownCells(pl plan) []cell {
 		}
 		for _, a := range r.spec.Actors {
 			// Everybody may use a public route, also with a login.
-			if (c.name == a.Name || c.name == Anonymous) && c.owner != a.user() && slices.Contains(pl.owners, a.user()) {
-				out = append(out, cell{name: a.Name, owner: a.user(), allowed: true})
+			if c.name != a.Name && c.name != Anonymous {
+				continue
+			}
+			own, _ := r.ownersFor(a.Name, pl.owners)
+			for _, o := range own {
+				if c.owner != o {
+					out = append(out, cell{name: a.Name, owner: o, allowed: true})
+				}
 			}
 		}
 	}
@@ -1123,6 +1159,9 @@ func (r *runner) judgeRefused(pl plan, c cell, out outcome, succeeded, proof boo
 		object = fmt.Sprintf(" on a fresh %s", pl.primary)
 		if pl.owned || c.own {
 			object += " of " + c.owner
+			if r.relationOf(c.name, c.owner) == mate {
+				object += ", who is in the same group"
+			}
 		}
 	}
 	id := roleMissing
@@ -1139,6 +1178,9 @@ func (r *runner) judgeRefused(pl plan, c cell, out outcome, succeeded, proof boo
 	}
 	f := proven(id, p.String())
 	f.before = before
+	if id == foreignObject {
+		f.group = r.groupMayOwn(pl.primary, c)
+	}
 	f.what = out.did(p)
 	f.repeat = fmt.Sprintf("%s as %s%s (credentials omitted)", p, c.name, object)
 	switch {
@@ -1196,7 +1238,7 @@ func (r *runner) judgeNoEvidence(pl plan, c cell, out outcome, succeeded, proof 
 // not see the object anyway, as one may who can read a thing but not change it. If only a Missing that
 // fits the request lacks, the route is listed.
 func (r *runner) hidesFromRole(pl plan, c cell, out outcome) bool {
-	if pl.owned || pl.primary == "" || pl.rule.Reveals || c.own || out.unnamed || r.actor(c.name) != nil && r.userOf(c.name) == c.owner {
+	if pl.owned || pl.primary == "" || pl.rule.Reveals || c.own || out.unnamed || r.relationOf(c.name, c.owner).own() {
 		return false
 	}
 	if rule, ok := r.readRule(pl.primary); ok && r.readsForeign(rule, c.name) {

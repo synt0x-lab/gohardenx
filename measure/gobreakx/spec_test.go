@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -100,8 +101,9 @@ func rules() access.Rules {
 
 // newSpecs describes the application. It is the same for both images. The page of an event is public,
 // and that of a draft needs a code. One route has one rule, so drafts has a Spec of its own. So has the
-// attack with foreign hosts, so that the numbers of the others can be compared with those before.
-func newSpecs(t *testing.T, env *environment, routes []string) (main, drafts, hosts attack.Spec) {
+// attack with foreign hosts, and so have those that are new in v0.9, so that the numbers of the others can be
+// compared with those before.
+func newSpecs(t *testing.T, env *environment, routes []string) (main, drafts, hosts, races, log attack.Spec) {
 	t.Helper()
 	db := env.db
 	roleOf := map[string]string{}
@@ -370,7 +372,64 @@ func newSpecs(t *testing.T, env *environment, routes []string) (main, drafts, ho
 		Target: main.Target, Routes: []string{me}, LoginCheck: main.LoginCheck, Actors: main.Actors, Hosts: []string{publicHost},
 		Rules: access.Rules{me: access.SignedIn},
 	}
-	return main, drafts, hosts
+
+	const buy, checkIn = "POST /api/v1/events/{eventId}/tickets", "POST /api/v1/orgs/{org}/checkin"
+	// forSale creates an event of its own, so that the tickets of another round do not count.
+	forSale := func(capacity, cents int) (string, error) {
+		org, _, err := organization("olivia", "An organization")
+		if err != nil {
+			return "", err
+		}
+		return db.insert("INSERT INTO events (org_id, slug, title, summary, venue, starts_at, published, capacity, price_cents) VALUES (%s, %s, 'An event', 'x', 'Hall', NOW() + INTERVAL 9 DAY, 1, %d, %d)",
+			org, quote("e-"+random()), capacity, cents)
+	}
+	count := func(format string, args ...any) (int, error) {
+		lines, err := db.exec("SELECT COUNT(*) FROM "+format, args...)
+		if err != nil || len(lines) != 1 {
+			return 0, fmt.Errorf("%d rows, want one: %w", len(lines), err)
+		}
+		return strconv.Atoi(lines[0])
+	}
+	buyers := []string{"bob", "sam", "carol"}
+	races = attack.Spec{
+		Target: main.Target, Routes: []string{me, buy, checkIn}, LoginCheck: main.LoginCheck, Actors: main.Actors,
+		Rules:    access.Rules{me: access.SignedIn, buy: main.Rules[buy], checkIn: main.Rules[checkIn]},
+		Objects:  map[string]attack.Object{"sold ticket": main.Objects["sold ticket"]},
+		Requests: map[string]attack.Request{buy: main.Requests[buy], checkIn: main.Requests[checkIn]},
+		Races: []attack.Race{
+			{Route: buy, Actors: buyers, Most: 1, New: func() (attack.Params, attack.Body, error) { // the last seat
+				event, err := forSale(1, 0)
+				return attack.Params{"eventId": event}, json(`{"holderName":"Racer"}`), err
+			}, Count: func(p attack.Params) (int, error) { return count("tickets WHERE event_id = %s", p["eventId"]) }},
+			{Route: buy, Actors: buyers, Most: 3, New: func() (attack.Params, attack.Body, error) { // a coupon for three
+				event, err := forSale(100000, 4900)
+				if err != nil {
+					return nil, attack.Body{}, err
+				}
+				code := "C-" + random()
+				_, err = db.insert("INSERT INTO coupons (event_id, code, discount_pct, max_uses) VALUES (%s, %s, 100, 3)", event, quote(code))
+				return attack.Params{"eventId": event}, json(`{"holderName":"Racer","coupon":"` + code + `"}`), err
+			}, Count: func(p attack.Params) (int, error) {
+				return count("tickets WHERE event_id = %s AND price_cents = 0", p["eventId"])
+			}},
+			// The status is the same after one check-in and after two. So this counts the entries about them.
+			{Route: checkIn, Actors: []string{"olivia", "alice"}, Most: 1, New: func() (attack.Params, attack.Body, error) {
+				p, err := main.Objects["sold ticket"].New("olivia", "Racer")
+				if err != nil {
+					return nil, attack.Body{}, err
+				}
+				_, err = db.exec("INSERT INTO memberships (org_id, user_id, role) SELECT o.id, u.id, 'organizer' FROM orgs o, users u WHERE o.slug = %s AND u.email = 'alice@example.org'", quote(p["org"]))
+				return p, attack.Body{}, err
+			}, Count: func(p attack.Params) (int, error) {
+				return count("audit_log a JOIN orgs o ON o.id = a.org_id WHERE o.slug = %s AND a.action = 'ticket.checked_in'", quote(p["org"]))
+			}},
+		},
+	}
+	log = attack.Spec{
+		Target: main.Target, Routes: []string{me}, LoginCheck: main.LoginCheck, Actors: main.Actors,
+		Rules: access.Rules{me: access.SignedIn}, Log: env.logs,
+	}
+	return main, drafts, hosts, races, log
 }
 
 // setUp adds what the demo data lacks: a guest who attacks nobody, an account for the

@@ -213,7 +213,7 @@ func (r *runner) keeps(p pattern, a *Actor, found keeping) {
 		}
 	}
 	names, check := "the cookie "+strings.Join(got.kept, " and "), r.loginOf(a).String()
-	f.evidence = fmt.Sprintf("the login was answered with %d, and %s then shows the text in Sees to %s alone, with a value %s; "+
+	f.advised, f.evidence = true, fmt.Sprintf("the login was answered with %d, and %s then shows the text in Sees to %s alone, with a value %s; "+
 		"create a new session after the password was checked, and end the old one", got.status, check, names, strings.Join(whose, " or "))
 	f.repeat = p.String() + " as " + a.Name + ", with " + names + " set before, then " + check + " with nothing but that value (credentials omitted)"
 	r.report.add(f, a.Name, "", got.status)
@@ -1095,7 +1095,7 @@ func (r *runner) attackAccounts(p pattern) {
 		f := proven(knownAccount, p.String())
 		f.what = ways
 		what := strings.Join(differs, ", ")
-		f.evidence = "the answers for the account in AccountIn and for an invented one differ in " + what + "; give the same answer to both"
+		f.advised, f.evidence = true, "the answers for the account in AccountIn and for an invented one differ in "+what+"; give the same answer to both"
 		if n := found.since; n > 0 {
 			who, tries := "the account that exists", "times"
 			if found.second {
@@ -1104,8 +1104,9 @@ func (r *runner) attackAccounts(p pattern) {
 			if n == 1 {
 				tries = "time"
 			}
-			f.evidence = fmt.Sprintf("after the form was sent %d %s, only the answers for %s change, in %s", n, tries, who, what)
+			f.advised, f.evidence = false, fmt.Sprintf("after the form was sent %d %s, only the answers for %s change, in %s", n, tries, who, what)
 			if q.PasswordIn != "" && !found.second {
+				f.advised = true
 				f.evidence += ": the application locks an account that exists, and the answer says so. Lock both, or say it only in a mail"
 			}
 		}

@@ -436,3 +436,97 @@ func TestNoWaitWithoutClock(t *testing.T) {
 		t.Errorf("waited %d times", waited)
 	}
 }
+
+// edges are moments when more than the seconds of a clock changes, in the forms that applications show.
+var edges = map[string]struct {
+	format string
+	at     time.Time
+}{
+	"minute":       {time.RFC3339Nano, time.Date(2026, 12, 31, 14, 28, 0, 0, time.UTC)},
+	"hour":         {time.RFC3339Nano, time.Date(2026, 12, 31, 15, 0, 0, 0, time.UTC)},
+	"year":         {time.RFC3339Nano, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)},
+	"no date":      {"15:04:05.000000", time.Date(2026, 12, 31, 14, 28, 0, 0, time.UTC)},
+	"in words":     {"Jan 2, 2006 3:04:05.000000 PM", time.Date(2026, 12, 31, 13, 0, 0, 0, time.UTC)},
+	"seconds only": {time.RFC3339, time.Date(2026, 12, 31, 14, 28, 0, 0, time.UTC)},
+	"RFC 1123":     {time.RFC1123, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)},
+}
+
+const clockStep = 137_003 * time.Nanosecond
+
+// When a minute begins, the minute changes once and not again. That is still the clock, and an attack at
+// that moment is still found.
+func TestClockNextMinute(t *testing.T) {
+	defer func(f func(time.Duration)) { sleep = f }(sleep)
+	for name, tt := range edges {
+		for before := 1; before <= 15; before++ {
+			for _, late := range []bool{false, true} {
+				now := tt.at.Add(-time.Duration(before) * clockStep)
+				sleep = func(d time.Duration) { now = now.Add(d) }
+				_, s := withPublish(late, func() string {
+					now = now.Add(clockStep)
+					return now.Format(tt.format)
+				})
+				r := check(s)
+				if !late && !r.green() || late && !strings.Contains(r.String(), "BROKEN  "+foreignObject) {
+					t.Errorf("%s, %d looks before it, attack works: %t, got:\n%s", name, before, late, r)
+				}
+			}
+		}
+	}
+}
+
+// An attack that works once per account changes a time or a number next to a clock. The clock does not
+// explain that.
+func TestClockNextMinuteHidesNoAttack(t *testing.T) {
+	defer func(f func(time.Duration)) { sleep = f }(sleep)
+	for name, format := range map[string]string{"a stored time": time.RFC3339Nano, "a stored minute": "15:04", "a number": "4"} {
+		for before := 1; before <= 15; before++ {
+			for _, attacked := range []bool{false, true} {
+				now := edges["minute"].at.Add(-time.Duration(before) * clockStep)
+				sleep = func(d time.Duration) { now = now.Add(d) }
+				stored := now.Add(-time.Hour - time.Minute)
+				_, s := withPublish(false, func() string {
+					now = now.Add(clockStep)
+					return now.Format("15:04:05.000000") + " seen " + stored.Format(format)
+				})
+				inner := s.Target.do
+				s.Target.do = func(r *http.Request) exchange {
+					foreign := strings.HasSuffix(r.URL.Path, "/publish") && !strings.Contains(r.URL.Path, "/"+r.Header.Get("X-User")+"/")
+					if attacked && foreign && r.Method == http.MethodPost {
+						attacked, stored = false, now
+					}
+					return inner(r)
+				}
+				want := !attacked
+				if r := check(s); r.green() != want {
+					t.Errorf("%s, %d looks before the minute: green %t, want %t:\n%s", name, before, !want, want, r)
+				}
+			}
+		}
+	}
+}
+
+// The whole time is one thing, and what stands next to it is not part of it.
+func TestTimeIn(t *testing.T) {
+	for _, tt := range []struct{ before, time, after string }{
+		{"at ", "2026-12-31T14:28:07.123456", "Z by 28"},
+		{"at ", "Thu, 31 Dec 2026 14:28:07", " GMT by 28"},
+		{"at ", "Dec 31, 2026 2:28:07 PM", " by 28"},
+		{"at ", "31.12.2026 14:28", " by 28"},
+		{"28 votes, ", "14:28:07", " by 28"},
+		{"28 votes in 2026", "", " at 14h28"},
+	} {
+		text := tt.before + tt.time + tt.after
+		pieces, at := rawPieces(outcome{exchange: exchange{body: text}}), 0
+		joined := strings.Join(pieces, "")
+		first := strings.Index(joined, text)
+		for i, p := range pieces {
+			inside := tt.time != "" && at >= first+len(tt.before) && at < first+len(tt.before)+len(tt.time)
+			from, to := timeIn(pieces, i)
+			if got := strings.Join(pieces[from:to], ""); inside && !strings.HasPrefix(got, tt.time) || !inside && got != "" {
+				t.Errorf("%q: piece %q belongs to %q", text, p, got)
+			}
+			at += len(p)
+		}
+	}
+}

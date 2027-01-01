@@ -4,9 +4,11 @@ package gobreakx
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -52,6 +54,7 @@ func docker(t *testing.T, args ...string) string {
 type environment struct {
 	proxy *httptest.Server // HTTPS in front of the application
 	db    *database
+	logs  func() ([]byte, error) // what the application wrote, from the start
 
 	mu      sync.Mutex
 	foreign map[string]int // answers to requests for another host, by route and status
@@ -103,7 +106,7 @@ func start(t *testing.T, image string) *environment {
 	})
 	run("partner", append(hardened, "--env", "PARTNER_NOTIFY_URL=http://app:8080/api/v1/payments/notify", "--env", "PARTNER_PAYMENT_SECRET="+paymentSecret,
 		"--entrypoint", "/usr/local/bin/partnersim", "--no-healthcheck", image)...)
-	run("app", append(hardened, "--tmpfs", "/var/lib/gobreakx:uid=65532,gid=65532,mode=0700", "--env", "GBX_ALLOW_REMOTE=1", "--env", "GBX_BASE_URL=https://"+publicHost,
+	app := run("app", append(hardened, "--tmpfs", "/var/lib/gobreakx:uid=65532,gid=65532,mode=0700", "--env", "GBX_ALLOW_REMOTE=1", "--env", "GBX_BASE_URL=https://"+publicHost,
 		"--env", "GBX_DSN=gobreakx:gobreakx@tcp(mysql:3306)/gobreakx", "--env", "GBX_KEY=measurement-key-0123456789abcdefghij", // gitleaks:allow, made up for this container
 		"--env", "GBX_PAYMENT_SECRET="+paymentSecret, "--env", "GBX_OUTBOUND_ALLOW=partner", "--env", "GBX_PARTNER_FEEDS=http://partner:8090/feeds/", image)...)
 
@@ -133,6 +136,20 @@ func start(t *testing.T, image string) *environment {
 
 	env := inFrontOf(t, address)
 	env.db = connect(t, mysql)
+	env.logs = func() ([]byte, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		var out, log bytes.Buffer
+		cmd := exec.CommandContext(ctx, "docker", "logs", app)
+		cmd.Stdout, cmd.Stderr = &out, &log // the image writes its log to the second one
+		if err := cmd.Run(); err != nil {
+			return nil, err
+		}
+		if out.Len() > 0 {
+			return nil, errors.New("the application wrote to both streams, and their order is not known")
+		}
+		return log.Bytes(), nil
+	}
 	return env
 }
 

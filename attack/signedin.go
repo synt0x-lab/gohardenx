@@ -32,7 +32,7 @@ func (r *runner) openSignedIn(pl plan, got []success) *success {
 	return &success{c, out}
 }
 
-// publicPages names the tally of openSignedIn. It is no key of Spec.SkipChecks: NoStore
+// publicPages names the tally of openSignedIn. It is no value of NotChecked.Check: NoStore
 // stands for both.
 const publicPages = "public pages"
 

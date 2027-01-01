@@ -442,8 +442,8 @@ func explains(others []*watch, first *watch) bool {
 		return slices.ContainsFunc(others, func(w *watch) bool { return len(w.delta()) == 1 && changed(w.delta()) })
 	}
 	at := first.markerAt()
-	for i, d := range delta {
-		if d == "true" && !slices.ContainsFunc(others, func(w *watch) bool {
+	moved := func(i int) bool {
+		return slices.ContainsFunc(others, func(w *watch) bool {
 			o := w.delta()
 			for _, k := range []int{i, len(o) - len(delta) + i, w.markerAt() - at + i} {
 				if k >= 0 && k < len(o) && o[k] == "true" {
@@ -451,7 +451,10 @@ func explains(others []*watch, first *watch) bool {
 				}
 			}
 			return false
-		}) {
+		})
+	}
+	for i, d := range delta {
+		if d == "true" && !moved(i) && !first.withRestOfTime(i, moved) {
 			return false
 		}
 	}

@@ -71,10 +71,15 @@ func TestExpectedOfV08(t *testing.T) {
 		t.Errorf("not there before: %+v, want %+v", more, expected.More)
 	}
 
-	// Everything else is as it was.
+	// Everything else is as it was. Why a trap cannot be judged is a text in traps.json, and no result.
 	var cases, casesBefore measurement
 	read(t, resultFile, &cases)
 	read(t, olderFile, &casesBefore)
+	for _, m := range []measurement{cases, casesBefore} {
+		for i := range m.Cases {
+			m.Cases[i].Why = ""
+		}
+	}
 	var newer, newerBefore newerMeasurement
 	read(t, newerFile, &newer)
 	read(t, olderNewer, &newerBefore)

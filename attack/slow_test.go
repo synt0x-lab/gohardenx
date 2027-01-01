@@ -193,7 +193,7 @@ func TestSlowClientsAtOnce(t *testing.T) {
 // What cannot be measured is never called a good server, and never a bad one.
 func TestSlowClientsUnclear(t *testing.T) {
 	const noAnswer = "INCONCLUSIVE  the server does not answer over a connection in memory\n  reason:   it may need a real TCP connection, for example in ConnContext, or speak only HTTP/2. " +
-		"If that is right, set SkipChecks[\"SlowClients\"] with a reason; its time limits are then not checked\n"
+		"If that is right, add SlowClients to NotChecked, with a reason; its time limits are then not checked\n"
 	tcp := func(c net.Conn) { _ = c.(*net.TCPConn).SetNoDelay(true) }
 	for name, c := range map[string]struct {
 		set  func(*http.Server)
@@ -567,7 +567,7 @@ func TestSlowInTheReport(t *testing.T) {
 		t.Errorf("got\n%s", r)
 	}
 
-	// Without a server, one line says it, and with SkipChecks the reason.
+	// Without a server, one line says it, and with NotChecked the reason.
 	s = d.spec(h)
 	s.Hosts = []string{appHost}
 	without := check(s)
@@ -575,9 +575,9 @@ func TestSlowInTheReport(t *testing.T) {
 		t.Errorf("%d checks held, and %d with a server:\n%s", without.held, r.held, without)
 	}
 	for _, target := range []Target{s.Target, Server(guard.Server(":0", h)), Server(&http.Server{Handler: h})} {
-		s.Target, s.SkipChecks = target, map[string]string{SlowClients: "nginx waits for them"}
-		if r := check(s); !r.green() || strings.Contains(r.String(), slowNotTried) || !strings.Contains(r.String(), "\nSkipped, as SkipChecks says:\n  SlowClients: nginx waits for them\n") || len(r.slowLimits) > 0 {
-			t.Errorf("with SkipChecks:\n%s", r)
+		s.Target, s.NotChecked = target, []NotChecked{{SlowClients, "nginx waits for them"}}
+		if r := check(s); !r.green() || strings.Contains(r.String(), slowNotTried) || !strings.Contains(r.String(), "\nSkipped, as NotChecked says:\n  SlowClients: nginx waits for them\n") || len(r.slowLimits) > 0 {
+			t.Errorf("with NotChecked:\n%s", r)
 		}
 	}
 
@@ -635,8 +635,8 @@ func TestSlowInFiles(t *testing.T) {
 		t.Errorf("without a server, the file is\n%s", old)
 	}
 	wantGreenFiles(t, run("", nil))
-	// With SkipChecks, the attacks do not run, so they are no news either.
-	wantGreenFiles(t, run("", bad, func(s *Spec) { s.SkipChecks[SlowClients] = "a proxy waits" }))
+	// With NotChecked, the attacks do not run, so they are no news either.
+	wantGreenFiles(t, run("", bad, func(s *Spec) { s.skip(SlowClients, "a proxy waits") }))
 	wantRed(t, run("", good), "there are attacks that the baseline does not know", "\tGHX-SLOW-01\n\tGHX-SLOW-02\n\tGHX-SLOW-03\n\tGHX-SLOW-04\n")
 	wantRed(t, run("", bad), "BROKEN  GHX-SLOW-03")
 	run(baselineKind, bad)
@@ -647,7 +647,7 @@ func TestSlowInFiles(t *testing.T) {
 
 	r := run("", bad, func(s *Spec) {
 		s.Baseline = ""
-		s.Exceptions = []Exception{{Route: "GET /me", Finding: slowAnswer, Reason: "until the next release", Until: "2027-01-31"}}
+		s.Exceptions = []Exception{{Route: "GET /me", ID: slowAnswer, Reason: "until the next release", Until: "2027-01-31"}}
 	})
 	if !r.green() || len(r.accepted) != 1 {
 		t.Errorf("with an exception:\n%s", r)

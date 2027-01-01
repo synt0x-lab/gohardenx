@@ -16,7 +16,7 @@ import (
 // that stops in the middle. A few thousand of those cost the attacker nothing. Nobody needs a login for it:
 // the server waits before it knows who that is.
 
-// SlowClients is a key of Spec.SkipChecks.
+// SlowClients is a value of NotChecked.Check.
 const SlowClients = "SlowClients"
 
 // slowClient is one way to stop in the middle.
@@ -67,7 +67,7 @@ func (r *runner) attackSlowly() {
 	if idle == nil {
 		err := end()
 		reason := "it may need a real TCP connection, for example in ConnContext, or speak only HTTP/2. " +
-			"If that is right, set SkipChecks[\"SlowClients\"] with a reason; its time limits are then not checked"
+			"If that is right, add SlowClients to NotChecked, with a reason; its time limits are then not checked"
 		if errors.Is(err, http.ErrServerClosed) {
 			reason = "Serve returned: http: Server closed. Give attack.Server a server that nobody has closed"
 		}
@@ -215,7 +215,7 @@ func (r *runner) judgeSlow(p pattern, client slowClient, got slowResult, s *http
 	switch got.how {
 	case waitsForEver:
 		f := proven(client.id, p.String())
-		f.evidence = "the server waited, and had set no time limit. " + client.advice
+		f.advised, f.evidence = true, "the server waited, and had set no time limit. "+client.advice
 		f.repeat = "over a connection of your own, without a login: " + p.String() + ", " + client.repeat
 		r.report.add(f, "", "", 0)
 	case hasLimit:

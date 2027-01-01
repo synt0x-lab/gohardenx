@@ -48,7 +48,7 @@ func (a *tiny) spec() Spec {
 		}}
 	}
 	return Spec{
-		SkipChecks: map[string]string{Headers: "not what these tests are about", Cookies: "same", NoStore: "same"},
+		NotChecked: []NotChecked{{Headers, "not what these tests are about"}, {Cookies, "same"}, {NoStore, "same"}},
 		Target:     Handler(a), Routes: a.Routes(), LoginCheck: "GET /me",
 		Actors:   []Actor{actor("anna", "user"), actor("ben", "user"), actor("root", "admin")},
 		Rules:    access.Rules{"GET /me": access.SignedIn},
@@ -235,7 +235,7 @@ func TestShows(t *testing.T) {
 		s := a.spec()
 		s.Rules["GET /admin"] = access.Roles("admin")
 		s.Requests["GET /admin"] = Request{Shows: shows}
-		s.Refusals = func(actor string) []Page { return []Page{{Body: "sorry, " + actor}} }
+		s.Refusals = func(actor string) []Refusal { return []Refusal{{Body: "sorry, " + actor}} }
 		return s
 	}
 	wantGreen(t, build(false, "Settings"))
@@ -277,7 +277,7 @@ func TestRefusalPageWithToken(t *testing.T) {
 		s := oneRoute("GET /admin", access.Roles("admin"), rootOnly(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = io.WriteString(w, page(actual))
 		}))
-		s.Refusals = func(string) []Page { return []Page{{Body: page("no access")}} }
+		s.Refusals = func(string) []Refusal { return []Refusal{{Body: page("no access")}} }
 		if actual == "no access" {
 			wantGreen(t, s)
 		} else {
@@ -494,7 +494,7 @@ func TestRedirects(t *testing.T) {
 	}
 
 	s := build("/home", "")
-	s.Refusals = func(string) []Page { return []Page{{Status: 302, Location: "/home"}} }
+	s.Refusals = func(string) []Refusal { return []Refusal{{Status: 302, Location: "/home"}} }
 	wantGreen(t, s)
 }
 
@@ -717,6 +717,16 @@ func TestChanceIsNotALeak(t *testing.T) {
 	if r := check(s); !r.green() {
 		t.Errorf("%s: want green, got:\n%s", name, r)
 	}
+}
+
+// skip leaves a check out, and unskip takes that back. Neither changes another Spec with the same list.
+func (s *Spec) skip(check, reason string) {
+	s.unskip(check)
+	s.NotChecked = append(s.NotChecked, NotChecked{check, reason})
+}
+
+func (s *Spec) unskip(check string) {
+	s.NotChecked = slices.DeleteFunc(slices.Clone(s.NotChecked), func(c NotChecked) bool { return c.Check == check })
 }
 
 // withPublish adds a route that sets a flag next to the text, and replaces the

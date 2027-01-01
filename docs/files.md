@@ -53,7 +53,7 @@ If it is wanted, the commit shows the same lines, and a reviewer sees them.
 - **With many users, look at the change with `git diff -U25`.** Otherwise, the name of the route can be outside of the
   lines that Git shows, and the next route is easily taken for it.
 - It has one line for each user on each route. The same application always gives the same file.
-- Routes in `LeftOut`, checks in `SkipChecks` and accepted findings are in it too. A finding that
+- Routes in `LeftOut`, checks in `NotChecked` and accepted findings are in it too. A finding that
   you accept shows as `BROKEN: gets in`.
 - With package `guard`, it can have three more parts. A file without them stays valid, and does not change.
   - `switched_off_in_guard` lists each defence in `Off`, with its reason.
@@ -68,7 +68,7 @@ An old application may have more findings than you can repair today. With a base
 green with these, and fails for each new one. The report still counts them:
 
 ```text
-gohardenx: 0 broken, 0 inconclusive, 37 checks held, 2 accepted by the baseline
+gohardenx: 0 broken, 0 inconclusive, 38 checks held, 2 accepted by the baseline
 ```
 
 - **It can only get shorter.** An update removes what was repaired. It never adds a finding.
@@ -86,7 +86,7 @@ gohardenx: 0 broken, 0 inconclusive, 37 checks held, 2 accepted by the baseline
 
   If the request can later also store `admin`, that is a new finding. If somebody could see an object
   and can now change it, that is one too. If less succeeds than before, the test fails until you update the file.
-- **New attacks can begin to run,** with a new version of GoHardenX, or because you set `Hosts`, `Sessions`,
+- **New attacks can begin to run,** with a new version of GoHardenX, or because you set `Hosts`, `Sessions`, `Races`, `Log`,
   `AccountIn` or `access.Link`, or give the test an `attack.Server`. The test then fails once and asks for an update. That update accepts what these attacks find,
   and the date stays. It is also needed if they find nothing, so that they cannot be used to accept
   something later.
@@ -118,7 +118,7 @@ the others, such as `GHX-ACCESS-02`.
 
 ## Limits
 
-- **If you remove a setting, its attack does not run any more.** Without `Hosts`, `Disable`, `TakeRole` or `Extra`, for example,
+- **If you remove a setting, its attack does not run any more.** Without `Hosts`, `Races`, `Log`, `Disable`, `TakeRole` or `Extra`, for example,
   the test can stay green, and neither file changes, unless the baseline has a finding of that attack. Only the
   lists in the report show it.
 - For `GHX-LINK-01`, the baseline has the users and the wrong codes, but not which user got in with which code. If

@@ -281,7 +281,7 @@ func TestNobody(t *testing.T) {
 	}
 	// A page of Refusals.
 	s := oneRoute("GET /old", access.Nobody, answer(200, "gone for good"))
-	s.Refusals = func(string) []Page { return []Page{{Body: "gone for good"}} }
+	s.Refusals = func(string) []Refusal { return []Refusal{{Body: "gone for good"}} }
 	wantTitles(t, "refusal", s)
 
 	for name, rule := range map[string]access.Rule{

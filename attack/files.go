@@ -169,6 +169,15 @@ func replaceFile(name, text string, write func(*os.File, string) (int, error)) e
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil { // #nosec G301 -- like other folders of source code
 		return err
 	}
+	if err := placeFile(name, text, write); err != nil {
+		return err
+	}
+	written.files[full] = text
+	return nil
+}
+
+// placeFile writes a whole file into a folder that exists, or leaves what is there.
+func placeFile(name, text string, write func(*os.File, string) (int, error)) error {
 	f, err := os.CreateTemp(filepath.Dir(name), ".gohardenx-*")
 	if err != nil {
 		return err
@@ -180,7 +189,6 @@ func replaceFile(name, text string, write func(*os.File, string) (int, error)) e
 	if err != nil {
 		return errors.Join(err, os.Remove(f.Name()))
 	}
-	written.files[full] = text
 	return nil
 }
 

@@ -169,7 +169,7 @@ func (r *runner) attackHost(pl plan, got []success) {
 	}
 	if len(answered) > 0 {
 		f := proven(foreignHostAnswered, p.String())
-		f.perRoute, f.what = true, answered
+		f.perRoute, f.advised, f.what = true, true, answered
 		f.evidence = "the application answered for " + strings.Join(answered, ", and for ") + ", with the text in Sees or Shows or the marker of an object; " +
 			"refuse every host that is not yours, for example with Basics.Hosts of guard"
 		if slices.Contains(answered, hostForwarded) {

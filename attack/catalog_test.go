@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -53,6 +54,154 @@ func TestAttacksJSON(t *testing.T) {
 	}
 }
 
+// longer are texts that somebody can put into a report, for what an attack finds: title, impact and
+// remediation. They are in the public domain.
+var longer = map[string]string{
+	visitorGetsIn: "VX-AUTH-10", roleMissing: "VX-AUTHZ-01", ownerRole: "VX-AUTHZ-01", nobodyMay: "VX-AUTHZ-01",
+	foreignObject: "VX-IDOR-01", mixedIDs: "VX-IDOR-01", leakingList: "VX-IDOR-01",
+	crossSiteWrite: "VX-CSRF-01", subdomainWrite: "VX-CSRF-01", getWrites: "VX-CSRF-01",
+	noSniff: "VX-MISC-03", framing: "VX-MISC-04", scriptPolicy: "VX-MISC-03", referrerPolicy: "VX-MISC-03",
+	storedAnswer: "VX-INFO-05", storedPublic: "VX-INFO-05",
+	cookieScript: "VX-MISC-02", cookieSameSite: "VX-MISC-02", cookieSecure: "VX-MISC-02",
+	foreignRead: "VX-CORS-01", foreignWrite: "VX-CORS-01", openRedirect: "VX-REDIR-01",
+	extraField: "VX-MASS-01", unlimitedBody: "VX-EXC-02", limitOverrun: "VX-RACE-01",
+	keptSession: "VX-AUTH-02", knownAccount: "VX-AUTH-01",
+}
+
+// attacksPageText is docs/attacks.md. Files for other programs link to its parts.
+func attacksPageText() string {
+	// The texts are plain ones, so what Markdown would read as a mark must not be one.
+	plain := strings.NewReplacer("<", "\\<", "*", "\\*", "_", "\\_", "[", "\\[", "`", "\\`").Replace
+	var b strings.Builder
+	b.WriteString(`# The attacks
+
+<!-- Written from attack/catalog.go by: go test ./attack -run TestAttacksPage -update -->
+
+Each attack has an ID that never changes its meaning. This page says what a finding proves, what it does not prove, and
+how to repair it. [attacks.json](../attack/attacks.json) has the same for other programs. The ASVS numbers are
+those of version 5.0.0.
+
+Where there is a longer text for a report, it is from [Vulnatrix](https://github.com/synt0x-lab/vulnatrix), and free to copy.
+`)
+	group := ""
+	for _, e := range slices.SortedFunc(slices.Values(catalog), func(a, b entry) int { return strings.Compare(a.ID, b.ID) }) {
+		if g := middleOf(e.ID); g != group {
+			fmt.Fprintf(&b, "\n## %s\n", g)
+			group = g
+		}
+		fmt.Fprintf(&b, "\n### %s\n\n**%s**\n\n", e.ID, plain(strings.ToUpper(e.Title[:1])+e.Title[1:]))
+		if e.Retired != "" {
+			fmt.Fprintf(&b, "Not tried since %s.\n\n", e.Retired)
+		}
+		fmt.Fprintf(&b, "%s\n\n- **Repair:** %s\n- **What it does not prove:** %s\n- **Standards:**", plain(e.Proves), plain(e.Repair), plain(e.DoesNotProve))
+		for _, c := range e.CWE {
+			fmt.Fprintf(&b, " [%s](https://cwe.mitre.org/data/definitions/%s.html),", c, strings.TrimPrefix(c, "CWE-"))
+		}
+		fmt.Fprintf(&b, " OWASP Top 10 %s", strings.Join(e.OWASP, ", "))
+		for i, a := range e.ASVS {
+			if i == 0 {
+				b.WriteString(", ASVS")
+			} else {
+				b.WriteString(",")
+			}
+			b.WriteString(" " + strings.TrimPrefix(a.ID, "v5.0.0-"))
+		}
+		fmt.Fprintf(&b, "\n- **Since:** %s\n", e.Since)
+		if id := longer[e.ID]; id != "" {
+			fmt.Fprintf(&b, "- **Longer text:** [%s](https://github.com/synt0x-lab/vulnatrix/blob/main/findings/%s.yaml)\n", id, id)
+		}
+	}
+	return b.String()
+}
+
+func TestAttacksPage(t *testing.T) {
+	const file = "../docs/attacks.md"
+	want := attacksPageText()
+	if *update {
+		if err := os.WriteFile(file, []byte(want), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := readText(t, file); got != want {
+		t.Error("docs/attacks.md does not fit the code; run: go test ./attack -run TestAttacksPage -update")
+	}
+	for _, e := range catalog {
+		if strings.Count(want, "\n### "+e.ID+"\n") != 1 || !strings.Contains(want, e.ID) {
+			t.Errorf("%s is not on the page once", e.ID)
+		}
+	}
+	for id, text := range longer {
+		if attackByID(id) == nil || !regexp.MustCompile(`^VX-[A-Z]+-[0-9]{2}$`).MatchString(text) {
+			t.Errorf("%s: %s", id, text)
+		}
+	}
+	for id := range repairs {
+		if attackByID(id) == nil {
+			t.Errorf("there is no %s to repair", id)
+		}
+	}
+}
+
+// advice has all words with which evidence says how to repair something. The report does not say it twice.
+var advice = []string{
+	"check Origin too", "so use POST", "http.MaxBytesReader", "refuse every host that is not yours",
+	"Refuse when", "Check that the code belongs to this", "replace access.Rule{}", "register it with a method", "refuse it there",
+	"Set ReadHeaderTimeout", "Set ReadTimeout", "Set WriteTimeout", "Set IdleTimeout",
+	"end the session on the server", "keep a list of ended tokens", "end all sessions of the user", "compare the end of the login with the time",
+	"create a new session", "give the same answer to both", "Lock both",
+}
+
+// wantRepair fails unless each finding says how to repair it exactly once: in the evidence or in a line of its own.
+func wantRepair(t *testing.T, r *report) {
+	t.Helper()
+	for _, f := range r.findings {
+		var b strings.Builder
+		f.write(&b)
+		said := slices.ContainsFunc(advice, func(words string) bool { return strings.Contains(f.evidence, words) })
+		if got, want := strings.Contains(b.String(), "\n  repair:   "), f.verdict == broken && f.exception == nil && !said; got != want {
+			t.Errorf("a line with the repair: %t, want %t\n%s", got, want, b.String())
+		}
+	}
+}
+
+// The report says how to repair what is broken. That is no part of the evidence, which exceptions compare.
+func TestRepairInTheReport(t *testing.T) {
+	line := "\n  repair:   " + repairs[foreignObject] + "\n"
+	r := check(everybodyReads().spec(nil))
+	if text := r.String(); strings.Count(text, line) != 1 || strings.Count(r.brief()[0], line) != 1 {
+		t.Errorf("want %q once in\n%s", line, text)
+	}
+	for _, e := range catalog {
+		var b strings.Builder
+		f := proven(e.ID, readDoc)
+		f.write(&b)
+		if got := strings.Contains(b.String(), "\n  repair:   "+e.Repair+"\n"); !got {
+			t.Errorf("%s:\n%s", e.ID, b.String())
+		}
+		for _, not := range []func(*finding){
+			func(f *finding) { f.advised = true },
+			func(f *finding) { f.exception = &Exception{Until: "2027-01-31"} },
+		} {
+			f := proven(e.ID, readDoc)
+			not(&f)
+			b.Reset()
+			if f.write(&b); strings.Contains(b.String(), "repair:") {
+				t.Errorf("%s: nobody needs this line:\n%s", e.ID, b.String())
+			}
+		}
+	}
+	for _, f := range r.findings {
+		if strings.Contains(f.evidence, repairs[f.id]) || slices.ContainsFunc(f.what, func(s string) bool { return strings.Contains(s, repairs[f.id]) }) {
+			t.Errorf("the evidence has the repair: %q", f.evidence)
+		}
+	}
+	unclear := finding{verdict: inconclusive, title: "x"}
+	var b strings.Builder
+	if unclear.write(&b); strings.Contains(b.String(), "repair:") {
+		t.Errorf("nothing is known to be broken:\n%s", b.String())
+	}
+}
+
 func TestCatalog(t *testing.T) {
 	cwe, owasp, asvs := regexp.MustCompile(`^CWE-[1-9][0-9]*$`), regexp.MustCompile(`^A(0[1-9]|10):2025$`), regexp.MustCompile(`^v5\.0\.0-[1-9][0-9]*\.[1-9][0-9]*\.[1-9][0-9]*$`)
 	version := regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
@@ -62,7 +211,7 @@ func TestCatalog(t *testing.T) {
 			t.Errorf("%s: bad or used twice", e.ID)
 		}
 		ids[e.ID], titles[e.Title] = true, true
-		if len(e.CWE) == 0 || len(e.OWASP) == 0 || e.ASVS == nil || e.Skip == nil || e.Proves == "" || e.DoesNotProve == "" ||
+		if len(e.CWE) == 0 || len(e.OWASP) == 0 || e.ASVS == nil || e.Skip == nil || e.Proves == "" || e.DoesNotProve == "" || e.Repair == "" ||
 			!version.MatchString(e.Since) || e.Retired != "" && !version.MatchString(e.Retired) {
 			t.Errorf("%s: something is missing", e.ID)
 		}
@@ -83,7 +232,7 @@ func TestCatalog(t *testing.T) {
 		}
 		for _, key := range e.Skip {
 			if checkKey(key) != key {
-				t.Errorf("%s: SkipChecks has no %s", e.ID, key)
+				t.Errorf("%s: NotChecked has no %s", e.ID, key)
 			}
 			skips[key] = true
 		}
@@ -94,7 +243,7 @@ func TestCatalog(t *testing.T) {
 		}
 	}
 	if len(skips) != len(headerChecks)+4 {
-		t.Errorf("not every key of SkipChecks is named: %v", skips)
+		t.Errorf("not every key of NotChecked is named: %v", skips)
 	}
 }
 
@@ -213,9 +362,16 @@ func faultyApps(t *testing.T) map[string]Spec {
 		fault(a)
 		faulty[id] = a.spec()
 	}
+	forgets := newOverdueApp(t, false)
+	forgets.keepsExpired = account
+	faulty[afterExpire] = forgets.spec()
 	badLink, liveLink := newLinkApp("query"), newLinkApp("query", liveCode)
 	badLink.opens = linkFaults["what cannot be read opens it"].opens
 	faulty[withoutRightCode], faulty[foreignCode] = badLink.spec(), liveLink.spec()
+	faulty[limitOverrun] = newTicketApp(false).spec()
+	writesAll, all := newLoginApp(t, false).spec(), &logbook{}
+	all.logging(&writesAll, func(r *http.Request, _ http.Header) string { return r.Header.Get("Cookie") })
+	faulty[secretInLog] = writesAll
 	anyHost := newTiny().spec()
 	anyHost.Hosts = []string{"app.example.com"}
 	faulty[foreignHostAnswered] = anyHost
@@ -250,6 +406,7 @@ func TestEveryAttackSucceeds(t *testing.T) {
 			!strings.Contains(r.String(), "\nBROKEN  "+e.ID+"  ") {
 			t.Errorf("%s: the attack did not succeed:\n%s", e.ID, r)
 		}
+		wantRepair(t, r)
 		for _, f := range r.findings {
 			if !hasWhat(f) {
 				t.Errorf("%s: whether the ID says what succeeded is wrong: %q", f.id, f.what)
@@ -330,7 +487,7 @@ func TestExceptionNamesTheID(t *testing.T) {
 	onDay(t, "2027-01-01 12:00:00")
 	for _, e := range catalog {
 		for _, title := range []string{e.Title, e.Title + " [" + e.CWE[0] + "]"} {
-			if got := badFinding(title); got != "its Finding is a title, which may change; use the ID "+e.ID {
+			if got := badFinding(title); got != "its ID is a title, which may change; use "+e.ID {
 				t.Errorf("%q: %q", title, got)
 			}
 		}
@@ -339,13 +496,13 @@ func TestExceptionNamesTheID(t *testing.T) {
 		}
 	}
 	for finding, want := range map[string]string{
-		"1 route has no rule that says who may use it":                "use the ID " + routeNoRule,
-		"12 routes have no rule that says who may use them [CWE-862]": "use the ID " + routeNoRule,
-		"GHX-ACCESS-99": "an ID that does not exist: GHX-ACCESS-99",
+		"1 route has no rule that says who may use it":                "may change; use " + routeNoRule,
+		"12 routes have no rule that says who may use them [CWE-862]": "may change; use " + routeNoRule,
+		"GHX-ACCESS-99": "its ID does not exist: GHX-ACCESS-99",
 	} {
 		s := withHole()
 		e := accepted()
-		e.Finding = finding
+		e.ID = finding
 		s.Exceptions = []Exception{e}
 		if r := check(s); r.green() || !strings.Contains(r.String(), "bad exception number 1") || !strings.Contains(r.String(), want) {
 			t.Errorf("%q: want %q, got:\n%s", finding, want, r)
@@ -355,7 +512,7 @@ func TestExceptionNamesTheID(t *testing.T) {
 	for _, finding := range []string{"ghx-access-04", "GHX-ACCESS-01 ", "x"} {
 		s := withHole()
 		e := accepted()
-		e.Finding = finding
+		e.ID = finding
 		s.Exceptions = []Exception{e}
 		if r := check(s); r.count(broken) != 1 || !strings.Contains(r.String(), "an exception is not needed") {
 			t.Errorf("%q: want both red, got:\n%s", finding, r)
@@ -380,7 +537,7 @@ func TestExceptionForInconclusive(t *testing.T) {
 		t.Fatalf("want one inconclusive finding, got:\n%s", r)
 	}
 	f := r.findings[0]
-	s.Exceptions = []Exception{{Route: "GET /export", Finding: f.title, Actors: f.actors, Reason: "looked at it", Until: "2027-01-31"}}
+	s.Exceptions = []Exception{{Route: "GET /export", ID: f.title, Actors: f.actors, Reason: "looked at it", Until: "2027-01-31"}}
 	wantGreen(t, s)
 	s.Requests["GET /export"] = Request{Shows: "rows"}
 	if r := check(s); r.count(broken) == 0 || r.count(inconclusive) == 0 {

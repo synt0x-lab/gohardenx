@@ -188,7 +188,7 @@ func (r *runner) attackLarge(pl plan, got []success) {
 				how = "a body with its Content-Length"
 			}
 			f.what = []string{how}
-			f.evidence = "the application read more than MaxBody of " + how + ", and would have read on; limit it, for example with http.MaxBytesReader"
+			f.advised, f.evidence = true, "the application read more than MaxBody of "+how+", and would have read on; limit it, for example with http.MaxBytesReader"
 			f.repeat = p.String() + " as " + c.name + ", with a body that is larger than MaxBody (credentials omitted)"
 			r.report.add(f, c.name, "", out.status)
 			return

@@ -98,7 +98,7 @@ func (s Spec) caught(stopped func(error)) Spec {
 				return a, err
 			}
 		}
-		one.Disable, one.TakeRole = caughtChange(one.Disable), caughtChange(one.TakeRole)
+		one.Disable, one.TakeRole, one.Expire = caughtChange(one.Disable), caughtChange(one.TakeRole), caughtChange(one.Expire)
 	}
 	s.Objects = maps.Clone(s.Objects)
 	for kind, o := range s.Objects {
@@ -110,8 +110,30 @@ func (s Spec) caught(stopped func(error)) Spec {
 			s.Objects[kind] = o
 		}
 	}
+	s.Races = slices.Clone(s.Races)
+	for i := range s.Races {
+		one := &s.Races[i]
+		if create := one.New; create != nil {
+			one.New = func() (params Params, body Body, err error) {
+				err = caught(func() (err error) { params, body, err = create(); return err })
+				return params, body, err
+			}
+		}
+		if count := one.Count; count != nil {
+			one.Count = func(p Params) (n int, err error) {
+				err = caught(func() (err error) { n, err = count(p); return err })
+				return n, err
+			}
+		}
+	}
+	if read := s.Log; read != nil {
+		s.Log = func() (text []byte, err error) {
+			err = caught(func() (err error) { text, err = read(); return err })
+			return text, err
+		}
+	}
 	if refusals := s.Refusals; refusals != nil {
-		s.Refusals = func(actor string) (pages []Page) {
+		s.Refusals = func(actor string) (pages []Refusal) {
 			if err := caught(func() error { pages = refusals(actor); return nil }); err != nil {
 				stopped(err)
 				return nil

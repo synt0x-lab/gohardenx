@@ -17,12 +17,14 @@ import (
 func Run(t testing.TB, spec Spec) {
 	t.Helper()
 	onlyInTests()
+	file := openSarif(t)
 	r := checkWithFiles(spec, t.Name())
+	saved := file.save(t, r, spec.Trace)
 	if r.green() {
-		t.Log("\n" + r.String())
+		t.Log("\n" + r.String() + saved)
 		return
 	}
-	t.Errorf("\n%s\nRun again: go test -run '^%s$'", r, t.Name())
+	t.Errorf("\n%s\n%sRun again: go test -run '^%s$'", r, saved, t.Name())
 	summarize(t, t.Name(), r, r.brief()...)
 }
 
@@ -68,9 +70,13 @@ type runner struct {
 	once  map[string]bool         // kinds whose Read shows an object only once
 
 	visits   []refusedVisit // for attackInvented
+	worked   []worked       // for the logins that are over
 	invented []invented
 
-	refusals map[string][][]Page // more pages of Spec.Refusals for each actor, see onlyByChance
+	secrets secrets     // for attackLog
+	log     *watchedLog // nil if this run does not look at it
+
+	refusals map[string][][]Refusal // more pages of Spec.Refusals for each actor, see onlyByChance
 }
 
 // problem says why an attack could not be judged.
@@ -89,16 +95,21 @@ func check(spec Spec) *report { return checkOnly(spec, nil, false) }
 func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 	r := &runner{alive: map[loginUse]session{}, only: only, nowhere: "none-" + newMarker()[3:15], last: map[string]session{}, aliveAt: map[string]int{}, ended: map[string]string{},
 		report:  &report{good: map[string][]seenAnswer{}, heldOn: map[string]int{}, ran: map[attackKind]ranOn{}, ranAny: ranOn{}, notTried: spec.notTried(), access: map[string][]userAccess{}, slowBody: slow},
-		answers: answers{checks: map[string]*tally{}}, listed: map[string]bool{}, compared: map[string]pattern{}, refusals: map[string][][]Page{}}
+		answers: answers{checks: map[string]*tally{}}, listed: map[string]bool{}, compared: map[string]pattern{}, refusals: map[string][][]Refusal{}}
 	r.report.limits = limitsOf(spec.Target.server)
 	spec.useHosts()
 	r.spec = spec.caught(func(err error) {
 		r.report.add(finding{verdict: inconclusive, title: "Refusals did not return", evidence: explain("Refusals returned an error", err)}, "", "", 0)
 	})
 	r.findLinks()
-	if !r.validate() || !r.checkAnonymous() {
+	if !r.validate() {
 		return r.report
 	}
+	r.openLog()
+	if !r.checkAnonymous() {
+		return r.report
+	}
+	r.readLog()
 	r.dropLeftRules()
 	r.coverage()
 	if only == nil {
@@ -108,6 +119,7 @@ func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 		}
 	}
 	r.findSessionCookies()
+	r.attackRaces()
 	for _, attack := range r.later {
 		attack()
 	}
@@ -123,6 +135,7 @@ func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 		r.explainLeftRules()
 		r.compareRoutes()
 	}
+	r.attackLog()
 	r.report.accept(slices.DeleteFunc(slices.Clone(spec.Exceptions), func(e Exception) bool { return only != nil && !only[e.route()] }))
 	return r.report
 }
@@ -173,6 +186,7 @@ func (r *runner) validate() bool {
 		note(&r.users, a.user())
 		sees[a.Sees] = a.user()
 	}
+	groups := r.validGroups(bad)
 	for _, name := range sortedKeys(s.Objects) {
 		o := s.Objects[name]
 		if o.New == nil {
@@ -187,17 +201,23 @@ func (r *runner) validate() bool {
 			bad("object "+name+" names an unknown actor", "ReadAs must be the Name of an actor")
 		}
 		for _, n := range o.Owners {
-			if !slices.Contains(r.users, n) {
-				bad("object "+name+" names an unknown user", "Owners must be the User of an actor, which is the Name if User is empty")
+			if !slices.Contains(r.users, n) && !slices.Contains(groups, n) {
+				bad("object "+name+" names an unknown user", "Owners must be the User of an actor, which is the Name if User is empty, or one of its Groups")
 			}
 		}
 	}
-	for _, key := range sortedKeys(s.SkipChecks) {
-		if checkKey(key) == "" {
-			bad("SkipChecks has an unknown key", "use Headers, Cookies, NoStore, SlowClients, or the name of a header that is checked")
-		} else if oneLine(s.SkipChecks[key]) == "" {
-			bad("SkipChecks has no reason for "+checkKey(key), "say why the check is not needed here")
+	seen := map[string]bool{}
+	for _, c := range s.NotChecked {
+		key := checkKey(c.Check)
+		switch {
+		case key == "":
+			bad("NotChecked has an unknown Check", "use Headers, Cookies, NoStore, SlowClients, GroupMembers, or the name of a header that is checked")
+		case oneLine(c.Reason) == "":
+			bad("NotChecked has no reason for "+key, "say why the check is not needed here")
+		case seen[key]:
+			bad("NotChecked has "+key+" twice", "one entry and one reason are enough")
 		}
+		seen[key] = true
 	}
 	for i, e := range s.Exceptions {
 		if why := e.invalid(); why != "" {
@@ -207,6 +227,11 @@ func (r *runner) validate() bool {
 	for i := range s.Sessions {
 		if why := r.invalidSession(i); why != "" {
 			bad(fmt.Sprintf("bad Sessions number %d", i+1), why)
+		}
+	}
+	for i := range s.Races {
+		if why := r.invalidRace(i); why != "" {
+			bad(fmt.Sprintf("bad Races number %d", i+1), why)
 		}
 	}
 	for _, key := range sortedKeys(s.Requests) {
@@ -435,7 +460,7 @@ func noRules(routes, list []string) finding {
 		f.title = "1 route has no rule that says who may use it"
 	}
 	f.coverage, f.noRule, f.list = true, routes, list
-	f.evidence = "Rules has no entry for them, or one that grants nothing; copy the lines and replace access.Rule{}"
+	f.advised, f.evidence = true, "Rules has no entry for them, or one that grants nothing; copy the lines and replace access.Rule{}"
 	return f
 }
 
@@ -486,7 +511,7 @@ func (r *runner) attackMethod(p, like pattern, rule access.Rule) {
 		case res.status < 400:
 			f := proven(methodNoRule, p.String())
 			f.coverage = true
-			f.evidence = "the pattern is registered without a method, and the handler accepts this one; register it with a method"
+			f.advised, f.evidence = true, "the pattern is registered without a method, and the handler accepts this one; register it with a method"
 			if p.fallback {
 				f.evidence = "what no other route serves accepts this method too; refuse it there, or write a rule for it"
 			}
@@ -526,10 +551,10 @@ func (a *Actor) user() string {
 	return a.Name
 }
 
-// actorOf returns the first actor of a user.
-func (r *runner) actorOf(user string) string {
+// actorOf returns the first actor of a user or in a group.
+func (r *runner) actorOf(owner string) string {
 	for _, a := range r.spec.Actors {
-		if a.user() == user {
+		if a.user() == owner || slices.Contains(a.Groups, owner) {
 			return a.Name
 		}
 	}

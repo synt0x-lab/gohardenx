@@ -11,7 +11,8 @@ Please report these privately:
 - A way to add a finding to a baseline without anybody noticing, to keep one longer than its date, or
   to be green in CI with `GOHARDENX_UPDATE`.
 - A way to make `attack.WriteStarter`, a snapshot or a baseline replace another file, or write one
-  outside the folder of the test.
+  outside the folder of the test. The same goes for `attack.WriteAgentRules` and a file outside the repository.
+- A way to make a run that did not judge everything write a complete file with `GOHARDENX_SARIF`.
 - A way to run an attack, or to switch off a defence of an application, outside a test.
 - A way past package `guard`: a request that reaches a handler although the documentation says that it is refused,
   or a defence that is off without an `Off`.
@@ -44,9 +45,9 @@ other computers. Please do not change that to attack a system that is not yours.
 ```sh
 sha256sum --check SHA256SUMS
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity="https://github.com/synt0x-lab/gohardenx/.github/workflows/release.yml@refs/tags/v0.8.1" \
+  --certificate-identity="https://github.com/synt0x-lab/gohardenx/.github/workflows/release.yml@refs/tags/v0.9.0" \
   --certificate-oidc-issuer=https://token.actions.githubusercontent.com SHA256SUMS
-gh attestation verify gohardenx-0.8.1-attacks.json --repo synt0x-lab/gohardenx
+gh attestation verify gohardenx-0.9.0-attacks.json --repo synt0x-lab/gohardenx
 ```
 
 The modules themselves are checked by `go`, with the public checksum database.

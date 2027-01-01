@@ -145,6 +145,7 @@ func starter(pkg string, routes []string) ([]byte, error) {
 		last++
 	}
 	fmt.Fprintf(&b, starterRequests, last)
+	b.WriteString(starterMore + "}\n}\n" + starterProof)
 	return format.Source(b.Bytes())
 }
 
@@ -284,6 +285,63 @@ Requests: map[string]attack.Request{
 	// 	{Field: "admin", Value: true, Read: "GET /account", Shows: ` + "`" + `"admin":true` + "`" + `},
 	// }},
 },
-}
-}
+// The test can also try what follows. Each part is off until you fill it in and remove its slashes.
+
+// A file with what each user can do. The run then shows the line that writes it. An application with
+// guard.WithRules needs it.
+`
+
+// starterMore has samples that somebody can take as they are. Each one begins with a field of Spec.
+const starterMore = `// Snapshot: "testdata/permissions.json",
+
+// Does a login still work after the logout, or after its time is over?
+// Sessions: []attack.Session{{
+// 	Actor:  "anna",
+// 	Logout: "POST /logout",
+// 	Expire: func(user string) error {
+// 		return nil // let all logins of this user run out in the test database
+// 	},
+// }},
+
+// Does a limit hold if many requests come at the same moment?
+// Races: []attack.Race{{
+// 	Route:  "POST /events/{id}/tickets",
+// 	Actors: []string{"anna", "ben"},
+// 	Most:   1,
+// 	New: func() (attack.Params, attack.Body, error) {
+// 		event := "" // store a new event with one ticket left
+// 		return attack.Params{"id": event}, attack.Body{}, nil
+// 	},
+// 	Count: func(p attack.Params) (int, error) {
+// 		return 0, nil // how many tickets of the event p["id"] are sold, from the database
+// 	},
+// }},
+
+// Is a login or a password in the log? Let the application write its log into a file or a buffer.
+// Log: func() ([]byte, error) {
+// 	return nil, nil // all that it wrote since the test began
+// },
+
+// The names under which browsers open the application. If it checks them, it must refuse others.
+// Hosts: []string{"notes.example.com"},
+`
+
+// starterProof is a second test. It is in comments, because it needs code that only the user can write.
+const starterProof = `
+// Would the attacks notice a missing defence? Write this when TestSecurity is green. Let securitySpec
+// take off, and build the application without the defence of that name. Code that removes a defence
+// belongs in a _test.go file.
+//
+// func TestDefences(t *testing.T) {
+// 	build := func(t *testing.T, off string) attack.Spec {
+// 		if off != "" {
+// 			t.Fatalf("build the application without %q here", off)
+// 		}
+// 		return securitySpec(t)
+// 	}
+// 	attack.ProveRoutes(t, build,
+// 		attack.Proof{Defence: "owner", Routes: []string{"GET /notes/{id}", "POST /notes/{id}"}},
+// 		attack.Proof{Unproven: "public page, no defence to take out", Routes: []string{"GET /{$}"}},
+// 	)
+// }
 `

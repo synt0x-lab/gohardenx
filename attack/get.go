@@ -26,7 +26,7 @@ func (r *runner) attackByLink(pl plan, got, maybe []success) {
 	}
 	tried := map[bool]bool{}
 	for i, c := range append(cells, r.ownCells(pl)...) {
-		owns := c.owner == r.userOf(c.name)
+		owns := r.relationOf(c.name, c.owner).own()
 		if tried[owns] {
 			continue
 		}
@@ -35,7 +35,7 @@ func (r *runner) attackByLink(pl plan, got, maybe []success) {
 		// Who was turned away shows nothing, so the next one is tried.
 		tried[owns] = i < len(got) || out.problem != nil || out.changed || out.status < 400
 		f := proven(getWrites, route)
-		f.evidence = "Read showed something else after the request of an allowed actor; a link or an image on any page can send it, so use POST"
+		f.advised, f.evidence = true, "Read showed something else after the request of an allowed actor; a link or an image on any page can send it, so use POST"
 		f.repeat = route + " as " + c.name + " (credentials omitted)"
 		switch {
 		case out.problem != nil:

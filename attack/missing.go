@@ -42,7 +42,9 @@ func (r *runner) checkMissing(p pattern, kind string) {
 	readers := []string{first}
 	rule, ok := r.readRule(kind)
 	for _, a := range r.spec.Actors {
-		if ok && r.readsForeign(rule, a.Name) || slices.Contains(owners, a.user()) && a.Name == r.readerOf(kind, a.user()) {
+		if ok && r.readsForeign(rule, a.Name) || slices.ContainsFunc(owners, func(o string) bool {
+			return r.relationOf(a.Name, o).own() && a.Name == r.readerOf(kind, o)
+		}) {
 			note(&readers, a.Name)
 		}
 	}

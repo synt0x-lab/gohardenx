@@ -22,11 +22,12 @@ type invented struct {
 
 func (in invented) String() string { return "the cookie " + strings.Join(in.names, " and ") }
 
-// refusedVisit is a GET that refused a visitor without a login, and let somebody else in.
+// refusedVisit is a route that refused a visitor without a login, and let somebody else in.
 type refusedVisit struct {
 	plan  plan
-	cell  cell // of the visitor
-	proof bool // somebody who may use the route was recognized there
+	cell  cell    // of the visitor
+	proof bool    // somebody who may use the route was recognized there
+	out   outcome // what the visitor got
 }
 
 // inventSessions makes a value for each session cookie that findSessionCookies has recognized. The actors have
@@ -113,8 +114,13 @@ func (r *runner) attackWith(in invented) {
 		}
 		c := t.cell
 		c.as, c.invented = onInvented, &in
-		out := r.request(t.plan, c, nil, nil)
-		evidence := out.problem == nil && (out.sawMarker || out.sawText)
+		var out outcome
+		if p.writes() {
+			out = r.attempt(t.plan, c) // what it changes is evidence, too
+		} else {
+			out = r.request(t.plan, c, nil, nil)
+		}
+		evidence := out.problem == nil && (out.changed || out.sawMarker || out.sawText)
 		if !evidence && !cannotJudge(out.status) && !r.someoneGetsIn() {
 			// The application now refuses everybody, for example because of too many wrong passwords.
 			stopped = true
@@ -124,7 +130,7 @@ func (r *runner) attackWith(in invented) {
 		switch {
 		case out.problem != nil: // it worked before, so an earlier attack may have changed something
 			note(&r.report.inventedUntried, p.String())
-		case out.sawMarker || out.sawText:
+		case evidence:
 			r.letsIn(t, in, out)
 		case cannotJudge(out.status):
 			if r.failsAnyway(in, out.status) || r.request(t.plan, withoutCookie(t.cell), nil, nil).status == out.status {
@@ -136,7 +142,7 @@ func (r *runner) attackWith(in invented) {
 				reason: "with an invented value in " + in.String() + ", and without it, the page does not fail like this; a server error, a timeout or a rate limit is not a refusal"}, InvalidSession)
 		case out.status >= 400:
 			r.report.hold(p.String(), !t.proof)
-		case r.isRefusal(out, Anonymous):
+		case r.isRefusal(out, Anonymous), equalsRefusal(out, []outcome{t.out}):
 			r.report.hold(p.String(), false)
 		default:
 			open = append(open, strangeAnswer{t, out})
@@ -215,13 +221,19 @@ func withoutCookie(c cell) cell {
 func (r *runner) letsIn(t refusedVisit, in invented, out outcome) {
 	p := t.plan.pattern
 	f := proven(visitorGetsIn, p.String())
-	f.by = onInvented
-	what := "the response contained the unique marker of the object"
-	if !out.sawMarker {
+	f.by, f.what = onInvented, out.did(p)
+	what, since := "the response contained the unique marker of the object", eighthRelease
+	switch {
+	case out.changed:
+		what = "the object was changed or gone when " + r.readerText(t.plan.primary) + " read it back"
+	case !out.sawMarker:
 		what, f.byShows = provenByShows, true
 	}
+	if p.writes() {
+		since = ninthRelease
+	}
 	f.evidence = what + ". This was with an invented value in " + in.String()
-	f.news = "a visitor with an invented session cookie is new in " + eighthRelease + ", so a test that was green before can fail now"
+	f.news = "a visitor with an invented session cookie is new in " + since + ", so a test that was green before can fail now"
 	f.repeat = fmt.Sprintf("%s as a visitor, with an invented value in %s (credentials omitted)", p, in)
 	r.report.add(f, InvalidSession, "", out.status)
 }

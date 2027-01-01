@@ -54,16 +54,19 @@ type Spec struct {
 	// with a new random token each time if the real one has one. If a text differs
 	// from both, it is called more often, until a page has the same text there. For InvalidSession, it
 	// is called with Anonymous.
-	Refusals func(actor string) []Page
-	// SkipChecks leaves out checks of the answers, for example because a proxy in
-	// front of the application adds a header. The key is Headers, Cookies, NoStore,
-	// SlowClients or the name of a header: X-Content-Type-Options, X-Frame-Options (which
-	// also stands for frame-ancestors), Content-Security-Policy or Referrer-Policy. The value
-	// is the reason. The report always lists what was skipped.
+	Refusals func(actor string) []Refusal
+	// NotChecked leaves out checks of the answers, for example because a proxy in
+	// front of the application adds a header. Check is Headers, Cookies, NoStore,
+	// SlowClients, GroupMembers or the name of a header: X-Content-Type-Options,
+	// X-Frame-Options (which also stands for frame-ancestors), Content-Security-Policy or
+	// Referrer-Policy. The report always lists what was skipped.
 	//
 	// SlowClients: whether the server ends connections of slow clients. Skip it if a proxy in front of
 	// the server waits for them, or if the server cannot use connections in memory.
-	SkipChecks map[string]string
+	//
+	// GroupMembers: whether each group has a second user who can own such an object. Skip it if
+	// no group can have two users.
+	NotChecked []NotChecked
 	// Exceptions accept single findings for a limited time.
 	Exceptions []Exception
 	// LeftOut names routes that are not attacked on purpose, and why. Each must be in
@@ -79,6 +82,27 @@ type Spec struct {
 	// Sessions says how logins end, one entry for each kind of login. Only what is set is
 	// attacked. The report lists the rest.
 	Sessions []Session
+	// Races are limits that must also hold for requests at the same moment, such as the last ticket.
+	Races []Race
+	// Log returns everything that the application has logged since it started. At the end, the log must not
+	// have a login, a password, a CSRF token or a secret code that the attacks sent:
+	//
+	//	Log: func() ([]byte, error) { return os.ReadFile(logFile) }
+	//
+	// It is called many times while the application runs. So if the log is in memory, guard it with a mutex: a
+	// bytes.Buffer alone is not safe. If the log is written through a buffer, flush that first. It must be the log of
+	// this application alone, and nothing may empty it in between.
+	//
+	// The password of a login form is known if Request.PasswordIn names its field. Three things are
+	// not known, so nobody looks for them: a password that only Login or NewUser uses, a token in
+	// the body of an answer, and what the application creates and never shows, such as the hash of a
+	// password. Nothing shorter than 12 characters is looked for, so use passwords in the test
+	// that are longer.
+	//
+	// Everything that Auth adds to a request counts as a login, if it is not the same for all users. If
+	// some of it is no secret, such as a header with the number of a tenant, accept that finding with an
+	// Exception.
+	Log func() ([]byte, error)
 	// Snapshot is a file with what each user can do on each route, such as
 	// "testdata/permissions.json". If a run differs from it, the test fails and shows the
 	// difference. So a rule and the code that become wrong together do not go unnoticed.
@@ -101,8 +125,14 @@ type Spec struct {
 	Trace *Trace
 }
 
-// Page is a complete answer.
-type Page struct {
+// NotChecked is a check that is left out, and why. Use keyed literals: more fields may be added.
+type NotChecked struct {
+	Check  string // see Spec.NotChecked
+	Reason string
+}
+
+// Refusal is a complete answer that turns somebody away.
+type Refusal struct {
 	Status   int // 0 means 200
 	Location string
 	Body     string
@@ -123,6 +153,12 @@ type Actor struct {
 	// so all actors of one user own the same objects. An actor who may not use a
 	// route is also attacked on an object of their own user.
 	User string
+	// Groups are other owners whose objects this actor may use like own ones, such as a team.
+	// Name them in Owners of each kind of object that a group can own; New then gets the name of
+	// the group. An object of another user in the same group is still that of somebody else, and
+	// it is attacked too. So let two users be in each group. A group must not have the name of a user.
+	// An actor without the groups of the user, such as a token for personal data only, leaves them out.
+	Groups []string
 	// LoginCheck replaces Spec.LoginCheck for this actor.
 	LoginCheck string
 	// Login signs the actor in and returns the new credentials. It must sign in
@@ -152,9 +188,9 @@ type Params map[string]string
 type Object struct {
 	// New creates a fresh object that belongs to the named user and contains
 	// the marker in a field that can be read back. The owner is an Actor.User,
-	// which is the name of the actor if User is empty. New returns the values of
-	// the placeholders, and other values for Request.Header and Request.Query,
-	// such as a version. If the kind has no owner, ignore the name.
+	// which is the name of the actor if User is empty, or a group that Owners names.
+	// New returns the values of the placeholders, and other values for Request.Header
+	// and Request.Query, such as a version. If the kind has no owner, ignore the name.
 	New func(owner, marker string) (Params, error)
 	// Missing holds values that belong to no object, under the names that New uses. Whoever is
 	// refused must get the same answer for them as for a real object, unless the rule reveals
@@ -173,8 +209,8 @@ type Object struct {
 	// ReadAs is the Name of the actor who uses Read. By default it is the first
 	// one in Actors whose User is the owner, so list a user's full login first.
 	ReadAs string
-	// Owners names the users (Actor.User) who can own such an object. By default
-	// all can.
+	// Owners names the users (Actor.User) and the groups (Actor.Groups) who can own such an
+	// object. By default all users can, and no group.
 	Owners []string
 }
 

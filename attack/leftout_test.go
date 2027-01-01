@@ -134,7 +134,7 @@ func TestLeftOutButOpened(t *testing.T) {
 		t.Errorf("not left out: %q", got)
 	}
 	r := check(read(func(s *Spec) {
-		delete(s.SkipChecks, NoStore)
+		s.unskip(NoStore)
 	}))
 	if !strings.Contains(r.String(), "GHX-CACHE-01") || !strings.Contains(r.String(), getDoc) {
 		t.Errorf("the answers of the page must be looked at:\n%s", r)
@@ -199,6 +199,7 @@ func TestFallback(t *testing.T) {
 	wantTitles(t, "signed in only", shows(withFallback(access.SignedIn, frontPage), ""), attackByID(visitorGetsIn).Title)
 	r := wantTitles(t, "every method", shows(withFallback(access.Public, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "front page") }), ""),
 		slices.Repeat([]string{attackByID(methodNoRule).Title}, 4)...)
+	wantRepair(t, r)
 	if !strings.Contains(r.String(), "what no other route serves accepts this method too") || !strings.Contains(r.String(), "POST "+route.Fallback) {
 		t.Errorf("no advice:\n%s", r)
 	}

@@ -13,16 +13,16 @@ import (
 // when nothing is left that it fits.
 //
 //	{
-//		Route: "GET /export", Finding: "GHX-ACCESS-02",
+//		Route: "GET /export", ID: "GHX-ACCESS-02",
 //		Actors: []string{"ben"},
 //		Reason: "ticket 412: the old client still needs it", Until: "2027-01-31",
 //	}
 type Exception struct {
 	Route string
-	// Finding is the ID of the attack, such as "GHX-ACCESS-02". The report shows it
+	// ID names the attack, such as "GHX-ACCESS-02". The report shows it
 	// before the route. The file attacks.json lists all of them. An inconclusive finding
 	// has no ID, so for one of those this is its title.
-	Finding string
+	ID string
 	// Actors are exactly those that the finding lists. If one more gets in, or one
 	// less, the exception no longer fits. Without Actors, it fits only a finding that lists none.
 	Actors []string
@@ -32,8 +32,8 @@ type Exception struct {
 	// the line to copy.
 	//
 	// This is so for GHX-ACCESS-05 and 06, GHX-BODY-01, GHX-COOKIE-01 to 03, GHX-CORS-01 and 02,
-	// GHX-CSRF-01 and 02, GHX-HOST-01, GHX-LINK-01, GHX-LOGIN-01 and 02, GHX-MASS-01,
-	// GHX-METHOD-01 and GHX-REDIRECT-01. For GHX-ACCESS-01 to 04 and GHX-LINK-02, it is so if the
+	// GHX-CSRF-01 and 02, GHX-HOST-01, GHX-LINK-01, GHX-LOG-01, GHX-LOGIN-01 and 02, GHX-MASS-01,
+	// GHX-METHOD-01, GHX-RACE-01 and GHX-REDIRECT-01. For GHX-ACCESS-01 to 04 and GHX-LINK-02, it is so if the
 	// route is not a GET, because the attack may only show the object, or also change it. A GET
 	// that changes the object needs it too. It is also needed if a route has two findings with the
 	// same ID and the same actors.
@@ -50,7 +50,7 @@ var (
 	severalWays = []string{
 		mixedIDs, leakingList, unlimitedBody, foreignRead, foreignWrite, foreignHostAnswered, crossSiteWrite, subdomainWrite,
 		withoutRightCode, keptSession, knownAccount, extraField, otherMethod, openRedirect,
-		cookieScript, cookieSameSite, cookieSecure,
+		cookieScript, cookieSameSite, cookieSecure, limitOverrun, secretInLog,
 	}
 	severalOnWrites = []string{visitorGetsIn, roleMissing, ownerRole, foreignObject, foreignCode}
 )
@@ -107,10 +107,10 @@ func (e Exception) invalid() string {
 	switch _, err := time.Parse(time.DateOnly, e.Until); {
 	case e.route() == "":
 		return "it needs a Route"
-	case oneLine(e.Finding) == "":
-		return "it needs a Finding, the ID in the report"
-	case badFinding(e.Finding) != "":
-		return badFinding(e.Finding)
+	case oneLine(e.ID) == "":
+		return "it needs the ID in the report"
+	case badFinding(e.ID) != "":
+		return badFinding(e.ID)
 	case oneLine(e.Reason) == "":
 		return "it needs a Reason"
 	case err != nil:
@@ -135,7 +135,7 @@ func (e Exception) sameAttack(f *finding) bool {
 	if name == "" {
 		name = f.title
 	}
-	return f.route != "" && f.route == e.route() && name == e.Finding
+	return f.route != "" && f.route == e.route() && name == e.ID
 }
 
 func sameNames(a, b []string) bool {
@@ -161,7 +161,7 @@ func (r *report) accept(exceptions []Exception) {
 		}
 		complain := func(title, reason string) {
 			r.add(finding{verdict: inconclusive, coverage: true, route: e.route(), title: title,
-				evidence: fmt.Sprintf("%s; it is about %q", reason, e.Finding), list: lines}, "", "", 0)
+				evidence: fmt.Sprintf("%s; it is about %q", reason, e.ID), list: lines}, "", "", 0)
 		}
 		switch {
 		case len(lines) > 0:
@@ -194,7 +194,7 @@ func (r *report) visitorMoved(e Exception, found []*finding) []string {
 	same := func(f *finding) bool { return f.route == e.route() && (e.Evidence == "" || e.Evidence == f.evidence) }
 	line := func(f *finding) string {
 		quoted := quoted(f.actors)
-		text := "Finding: " + strconv.Quote(f.id) + ", Actors: []string{" + strings.Join(quoted, ", ") + "},"
+		text := "ID: " + strconv.Quote(f.id) + ", Actors: []string{" + strings.Join(quoted, ", ") + "},"
 		if len(f.what) > 0 || e.Evidence != "" {
 			text += " Evidence: " + strconv.Quote(f.evidence) + ","
 		}
@@ -203,7 +203,7 @@ func (r *report) visitorMoved(e Exception, found []*finding) []string {
 	var out []string
 	moved := false
 	for _, f := range found {
-		if f.before == e.Finding && same(f) {
+		if f.before == e.ID && same(f) {
 			moved = true
 			if !slices.ContainsFunc(r.exceptions, func(o Exception) bool { return o.sameAttack(f) }) {
 				out = append(out, line(f))
@@ -215,7 +215,7 @@ func (r *report) visitorMoved(e Exception, found []*finding) []string {
 	}
 	for _, f := range found {
 		others := without(e.Actors, []string{Anonymous})
-		if f.id == e.Finding && same(f) && (len(e.Actors) == 0 || sameNames(others, f.actors)) {
+		if f.id == e.ID && same(f) && (len(e.Actors) == 0 || sameNames(others, f.actors)) {
 			out = append(out, line(f))
 		}
 	}

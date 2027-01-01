@@ -42,7 +42,7 @@ func TestReadme(t *testing.T) {
 			t.Errorf("no sample has this %q part of the README:\n%s", kind, text)
 		}
 	}
-	if seen["go"] != 14 || seen["text"] != 2 {
+	if seen["go"] != 15 || seen["text"] != 2 {
 		t.Errorf("the README has other parts than this test knows: %v", seen)
 	}
 	rec := httptest.NewRecorder()
@@ -60,7 +60,7 @@ func TestFaulty(t *testing.T) {
 
 func accepted() attack.Exception {
 	return attack.Exception{
-		Route: "GET /notes/{id}", Finding: "GHX-ACCESS-04", Actors: []string{"root"},
+		Route: "GET /notes/{id}", ID: "GHX-ACCESS-04", Actors: []string{"root"},
 		Reason: "ticket 412: support reads notes until the new tool is ready", Until: "2027-01-31",
 	}
 }
@@ -104,7 +104,7 @@ func TestTables(t *testing.T) {
 		}
 	}
 	pages, _ := filepath.Glob("../../*.md")
-	for _, page := range append(pages, "../../docs/frameworks.md", "../../docs/files.md", "../../docs/threat-model.md", "../../measure/gobreakx/README.md") {
+	for _, page := range append(pages, "../../docs/frameworks.md", "../../docs/files.md", "../../docs/attacks.md", "../../docs/threat-model.md", "../../measure/gobreakx/README.md") {
 		for _, part := range strings.Split(read(t, page), "](")[1:] {
 			link, _, _ := strings.Cut(part, ")")
 			link, _, _ = strings.Cut(link, "#")

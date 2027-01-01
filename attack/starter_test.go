@@ -276,6 +276,75 @@ func TestManyAtOnce(t *testing.T) {
 	}
 }
 
+// The samples in the comments must compile when somebody removes the slashes, each alone and all together.
+func TestStarterSamples(t *testing.T) {
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := starter("app", []string{"GET /notes/{id}", "POST /notes/{id}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slashes := regexp.MustCompile(`(?m)^(\s*)// ?`)
+	// A sample begins with the name of a field or of a function, and ends before an empty line or a line without slashes.
+	begin := regexp.MustCompile(`(?m)^\s*// ("[^"\n]+": \{|[A-Z]\w+: |func )`)
+	end := regexp.MustCompile(`(?m)^\s*($|[^/\s])`)
+	type sample struct {
+		name     string
+		from, to int
+	}
+	var samples []sample
+	for at := 0; ; {
+		m := begin.FindStringSubmatchIndex(string(src[at:]))
+		if m == nil {
+			break
+		}
+		from, to := at+m[0], len(src)
+		if e := end.FindIndex(src[from:]); e != nil {
+			to = from + e[0]
+		}
+		samples = append(samples, sample{strings.Trim(string(src[at+m[2]:at+m[3]]), `":{ `), from, to})
+		at = to
+	}
+	var names []string
+	for _, s := range samples {
+		names = append(names, s.name)
+	}
+	if want := []string{"LeftOut", "note", "GET /admin/users", "Snapshot", "Sessions", "Races", "Log", "Hosts", "func"}; !slices.Equal(names, want) {
+		t.Fatalf("samples %q, want %q in\n%s", names, want, src)
+	}
+	dir := t.TempDir()
+	writeText(t, filepath.Join(dir, "go.mod"), "module example.test/samples\n\ngo 1.26\n\nrequire github.com/synt0x-lab/gohardenx v0.0.0\n\nreplace github.com/synt0x-lab/gohardenx => "+root+"\n")
+	for i := range len(samples) + 1 {
+		var b strings.Builder
+		last := 0
+		for j, s := range samples {
+			if i == j || i == len(samples) {
+				b.Write(src[last:s.from])
+				b.WriteString(slashes.ReplaceAllString(string(src[s.from:s.to]), "$1"))
+				last = s.to
+			}
+		}
+		b.Write(src[last:])
+		folder := filepath.Join(dir, "s"+strconv.Itoa(i))
+		writeText(t, filepath.Join(folder, "security_test.go"), b.String())
+		writeText(t, filepath.Join(folder, "app.go"), "package app\n")
+	}
+	run := func(args ...string) (string, error) {
+		cmd := exec.Command("go", args...) // #nosec G204
+		cmd.Dir, cmd.Env = dir, append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run("vet", "./..."); err != nil {
+		t.Errorf("a sample does not compile: %v\n%s", err, out)
+	}
+	if out, err := run("test", "./..."); err == nil || strings.Count(out, "--- FAIL: TestSecurity") != len(samples)+1 || strings.Contains(out, "--- PASS") {
+		t.Errorf("not every one fails until it is filled in: %v\n%s", err, out)
+	}
+}
+
 func TestStarterWriteFails(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if err := os.WriteFile("once_test.go", []byte("package x\n"), 0o600); err != nil {
