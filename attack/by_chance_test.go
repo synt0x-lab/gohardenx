@@ -131,9 +131,9 @@ func TestRefusalWithTips(t *testing.T) {
 			s := a.spec()
 			s.Rules["GET /admin"] = access.Roles("admin")
 			if where == "Refusals" {
-				s.Refusals = func(string) []Page {
+				s.Refusals = func(string) []Refusal {
 					if s, ok := text(); ok {
-						return []Page{{Body: "another page"}, {Body: s}}
+						return []Refusal{{Body: "another page"}, {Body: s}}
 					}
 					return nil
 				}

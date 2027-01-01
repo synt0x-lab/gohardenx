@@ -301,6 +301,9 @@ These attacks run only for what you name:
   that ends the other logins of the user, such as a new password. `Within` allows some time, if the
   application caches logins.
 - `Disable` and `TakeRole` are functions of yours. Call what an administrator uses in the application.
+- `Expire` is one, too. It lets the logins of a user run out, for example with a date in the database.
+- After `Logout` and after `Expire`, the old login is also sent to each route that let its user in before. Each `GET`
+  gets it once before, too.
 - `AccountIn` and `PasswordIn` are the names of the two fields. This attack sends up to 12 wrong passwords, and
   may lock the account.
 
@@ -311,7 +314,7 @@ whole sample](examples/start/sessions_test.go) shows for four defences that the 
 
 | Attacks | Question |
 |---|---|
-| `GHX-ACCESS` | Can somebody use a route or an object that is not theirs? Does an invented session cookie open a page? |
+| `GHX-ACCESS` | Can somebody use a route or an object that is not theirs? Does an invented session cookie let somebody in? |
 | `GHX-CSRF` | Can another website send a request in the name of a user? Does a GET link change something? |
 | `GHX-CORS` | Do the CORS headers let another origin read or change something as the user? |
 | `GHX-METHOD` | Can somebody get past a check by naming another method in a header or in a field? |
@@ -320,7 +323,7 @@ whole sample](examples/start/sessions_test.go) shows for four defences that the 
 | `GHX-REDIRECT` | Can an address in the request lead the user to another website? |
 | `GHX-HEADER`, `GHX-CACHE` | Do the answers have the usual security headers? May pages with personal data be stored? |
 | `GHX-COOKIE` | Does the session cookie have `HttpOnly`, `Secure` and `SameSite`? |
-| `GHX-SESSION` | Does a login still work after the logout, or after the account is disabled? Does a role still work after it was taken away? Do other logins work after a change that should end them, such as a new password? Only for what you name in `Spec.Sessions`. |
+| `GHX-SESSION` | Does a login still work after the logout, after its time is over, or after the account is disabled? Does a role still work after it was taken away? Do other logins work after a change that should end them, such as a new password? Only for what you name in `Spec.Sessions`. |
 | `GHX-LINK` | Does a page open without its secret code, with a wrong one, or with that of another object? Only with `access.Link`. |
 | `GHX-LOGIN` | Does the login keep a session ID that somebody else may know? Does the answer tell whether an account exists? Only with `Session.SignIn` and `Request.AccountIn`. |
 | `GHX-HOST` | Does a page for a user open under a name that is not yours? Only with `Spec.Hosts`. |
@@ -507,7 +510,7 @@ can look like. They do not show how much GoHardenX finds, or that the applicatio
 
 ```go
 	return attack.Exception{
-		Route: "GET /notes/{id}", Finding: "GHX-ACCESS-04", Actors: []string{"root"},
+		Route: "GET /notes/{id}", ID: "GHX-ACCESS-04", Actors: []string{"root"},
 		Reason: "ticket 412: support reads notes until the new tool is ready", Until: "2027-01-31",
 	}
 ```

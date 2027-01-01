@@ -82,6 +82,8 @@ func asks(s attack.Spec, id string) bool {
 		return session(func(s attack.Session) bool { return s.TakeRole != nil })
 	case "GHX-SESSION-04":
 		return session(func(s attack.Session) bool { return s.EndOthers != "" })
+	case "GHX-SESSION-05":
+		return session(func(s attack.Session) bool { return s.Expire != nil })
 	case "GHX-LOGIN-01":
 		return session(func(s attack.Session) bool { return s.SignIn != "" })
 	case "GHX-LOGIN-02":

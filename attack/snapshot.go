@@ -74,10 +74,7 @@ func (r *runner) measured(pl plan, c cell, result string) {
 		u.Role = r.spec.Actors[i].Role
 	}
 	if c.owner != "" && len(pl.kinds) > 0 {
-		u.Object = "of another user"
-		if r.userOf(c.owner) == r.userOf(c.name) {
-			u.Object = "own"
-		}
+		u.Object = r.relationOf(c.name, c.owner).String()
 	}
 	switch {
 	case c.code != "":
@@ -115,9 +112,10 @@ func (r *report) useSnapshot(spec Spec, update bool, test string) {
 // that an answer contained.
 func (r *report) snapshot(spec Spec) snapshot {
 	out := snapshot{About: snapshotAbout, Schema: fileSchema}
-	for _, k := range sortedKeys(spec.SkipChecks) {
-		out.Skipped = append(out.Skipped, skippedCheck{oneLine(k), oneLine(spec.SkipChecks[k])})
+	for _, c := range spec.NotChecked {
+		out.Skipped = append(out.Skipped, skippedCheck{oneLine(c.Check), oneLine(c.Reason)})
 	}
+	slices.SortFunc(out.Skipped, func(a, b skippedCheck) int { return strings.Compare(a.Check, b.Check) })
 	for _, l := range r.leftOut {
 		out.LeftOut = append(out.LeftOut, leftOutRoutes{oneLine(l.Reason), slices.SortedFunc(slices.Values(l.Routes), byPath)})
 	}
@@ -349,7 +347,7 @@ func (r *report) compareSnapshot(old, now snapshot, test string) {
 		switch {
 		case len(list) == 0:
 		case route == "":
-			differ("", "SkipChecks differs from the snapshot", list)
+			differ("", "NotChecked differs from the snapshot", list)
 		case route == offFacts:
 			differ("", "what is switched off in guard differs from the snapshot", list)
 		case route == trustFacts:

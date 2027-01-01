@@ -71,9 +71,9 @@ func (a *proofApp) spec(tr *Trace) Spec {
 	s := docsSpec(a.tiny)
 	s.Routes = a.Routes()
 	// Only X-Content-Type-Options is checked.
-	delete(s.SkipChecks, Headers)
+	s.unskip(Headers)
 	for _, c := range headerChecks[1:] {
-		s.SkipChecks[c.name] = "not what these tests are about"
+		s.skip(c.name, "not what these tests are about")
 	}
 	s.Target = Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -330,7 +330,7 @@ var proofCases = map[string]proofRun{
 		ProveRoutes(t, func(*testing.T, string) Spec {
 			s := newProofApp().spec(nil)
 			s.Rules[adminNow] = access.Nobody
-			s.Exceptions = []Exception{{Route: adminNow, Finding: "GHX-ACCESS-08", Actors: []string{"root"}, Reason: "soon", Until: "2999-01-01"}}
+			s.Exceptions = []Exception{{Route: adminNow, ID: "GHX-ACCESS-08", Actors: []string{"root"}, Reason: "soon", Until: "2999-01-01"}}
 			return s
 		}, Proof{Defence: "owner", Routes: []string{adminNow}})
 	}, false, []string{"UNPROVEN  owner: attacks succeed only where an exception accepts them anyway"}, []string{"\nGUARDED", "UNGUARDED"}},

@@ -101,7 +101,7 @@ func TestVisitorHasOneID(t *testing.T) {
 
 // old is an exception that was right up to v0.6.0.
 func old(s Spec, route, finding, evidence string, actors ...string) Spec {
-	s.Exceptions = []Exception{{Route: route, Finding: finding, Actors: actors, Evidence: evidence, Reason: "ticket 412", Until: "2027-01-31"}}
+	s.Exceptions = []Exception{{Route: route, ID: finding, Actors: actors, Evidence: evidence, Reason: "ticket 412", Until: "2027-01-31"}}
 	return s
 }
 
@@ -159,7 +159,7 @@ func TestExceptionForVisitor(t *testing.T) {
 		for _, line := range r.findings[i].list {
 			e := copied(t, line)
 			e.Route, e.Reason, e.Until = r.findings[i].route, "ticket 412", "2027-01-31"
-			ids, s.Exceptions = append(ids, e.Finding), append(s.Exceptions, e)
+			ids, s.Exceptions = append(ids, e.ID), append(s.Exceptions, e)
 		}
 		if !slices.Equal(ids, tt.lines) {
 			t.Errorf("%s: lines for %q, want %q", name, ids, tt.lines)
@@ -180,9 +180,9 @@ func TestExceptionForVisitor(t *testing.T) {
 
 	// Half of the work is done: only the other line is left.
 	s = old(both(), plans, roleMissing, "", "ben", Anonymous)
-	s.Exceptions = append(s.Exceptions, Exception{Route: plans, Finding: visitorGetsIn, Actors: []string{Anonymous}, Reason: "x", Until: "2027-01-31"})
+	s.Exceptions = append(s.Exceptions, Exception{Route: plans, ID: visitorGetsIn, Actors: []string{Anonymous}, Reason: "x", Until: "2027-01-31"})
 	r := check(s)
-	if text := r.String(); !strings.Contains(text, movedTitle) || !strings.Contains(text, "\n\tFinding: \"GHX-ACCESS-02\", Actors: []string{\"ben\"},\n") || strings.Contains(text, "\tFinding: \"GHX-ACCESS-01\"") {
+	if text := r.String(); !strings.Contains(text, movedTitle) || !strings.Contains(text, "\n\tID: \"GHX-ACCESS-02\", Actors: []string{\"ben\"},\n") || strings.Contains(text, "\tFinding: \"GHX-ACCESS-01\"") {
 		t.Errorf("want one line, got:\n%s", text)
 	}
 }
@@ -243,7 +243,7 @@ func copied(t *testing.T, line string) (e Exception) {
 	t.Helper()
 	first, evidence, some := strings.Cut(line, " Evidence: ")
 	var actors string
-	if _, err := fmt.Sscanf(first, "Finding: %q, Actors: []string{%s", &e.Finding, new(string)); err != nil {
+	if _, err := fmt.Sscanf(first, "ID: %q, Actors: []string{%s", &e.ID, new(string)); err != nil {
 		t.Fatalf("%q: %v", line, err)
 	}
 	_, actors, _ = strings.Cut(first, "[]string{")
@@ -339,7 +339,7 @@ func TestBaselineForVisitorElsewhere(t *testing.T) {
 
 	// An exception accepts the visitor already.
 	s := spec([]string{"root"}, "")
-	s.Exceptions = []Exception{{Route: plans, Finding: visitorGetsIn, Actors: []string{Anonymous}, Reason: "x", Until: "2027-01-31"}}
+	s.Exceptions = []Exception{{Route: plans, ID: visitorGetsIn, Actors: []string{Anonymous}, Reason: "x", Until: "2027-01-31"}}
 	wantRed(t, runFiles(t, s, ""), line, "1 accepted by an exception")
 	s.Exceptions[0].Until = "2026-12-01" // and then no more: the file does not take its place
 	wantRed(t, runFiles(t, s, ""), line, "BROKEN  GHX-ACCESS-01  GET /plans", "expired:")
@@ -385,9 +385,9 @@ func TestSnapshotForVisitor(t *testing.T) {
 	spec := func(rule access.Rule, finding string, in ...string) Spec {
 		s := plansFor(rule, append(in, "root", "")...)
 		s.Snapshot = snapFile
-		s.Exceptions = []Exception{{Route: plans, Finding: visitorGetsIn, Actors: []string{Anonymous}, Reason: "x", Until: "2027-01-31"}}
+		s.Exceptions = []Exception{{Route: plans, ID: visitorGetsIn, Actors: []string{Anonymous}, Reason: "x", Until: "2027-01-31"}}
 		if finding != "" {
-			s.Exceptions = append(s.Exceptions, Exception{Route: plans, Finding: finding, Actors: in, Reason: "x", Until: "2027-01-31"})
+			s.Exceptions = append(s.Exceptions, Exception{Route: plans, ID: finding, Actors: in, Reason: "x", Until: "2027-01-31"})
 		}
 		return s
 	}
@@ -521,7 +521,7 @@ func TestNoteIsNoEvidence(t *testing.T) {
 	if strings.Contains(f.evidence, "403") {
 		t.Errorf("the evidence has the status: %s", f.evidence)
 	}
-	s.Exceptions = []Exception{{Route: f.route, Finding: f.id, Actors: f.actors, Evidence: f.evidence, Reason: "x", Until: "2027-01-31"}}
+	s.Exceptions = []Exception{{Route: f.route, ID: f.id, Actors: f.actors, Evidence: f.evidence, Reason: "x", Until: "2027-01-31"}}
 	if r := check(s); !r.green() || len(r.accepted) != 1 {
 		t.Errorf("want green, got:\n%s", r)
 	}

@@ -221,7 +221,7 @@ func TestUnusedNames(t *testing.T) {
 		}, "Read does not show the marker of a fresh doc"},
 		"actor in exception": {func(s *Spec) {
 			s.Rules[editDoc] = access.Public.On("doc")
-			s.Exceptions = []Exception{{Route: editDoc, Finding: awayTitle, Actors: []string{"anonymos"}, Reason: "x", Until: "2999-01-01"}}
+			s.Exceptions = []Exception{{Route: editDoc, ID: awayTitle, Actors: []string{"anonymos"}, Reason: "x", Until: "2999-01-01"}}
 		}, "an exception is not needed"},
 	} {
 		_, s := editor("POST")

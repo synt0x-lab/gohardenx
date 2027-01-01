@@ -19,9 +19,12 @@ import (
 // Spec.Requests. The routes may be in Spec.LeftOut, because an ordinary attack on them would end
 // the logins of the other attacks.
 //
-// These attacks run after all others, and look only at LoginCheck and, for TakeRole, at the GET
-// routes that a rule keeps for this role alone. Before each of them, GoHardenX waits until the
-// login is a little more than one second old, because many applications store times in seconds.
+// These attacks run after all others, and look only at LoginCheck. There are two exceptions. TakeRole looks at
+// the GET routes that a rule keeps for this role alone. After Logout and after Expire, the same login is
+// also sent once to each route that let Actor in before, with a fresh object. That includes routes that
+// write. The GET routes get it once before, too, because an application may remember a login that it has seen.
+// Before each of them, GoHardenX waits until the login is a little more than one second old, because many
+// applications store times in seconds.
 type Session struct {
 	// Actor is the name of the actor whose kind of login this is. Empty is the first in Actors.
 	Actor string
@@ -63,6 +66,11 @@ type Session struct {
 	Disable func(user string) error
 	// TakeRole takes the role away from the user, in the same way.
 	TakeRole func(user string) error
+	// Expire makes every login of the user run out, as time would: move the clock of the application, or
+	// change the end that the session has in the database. Do not delete the session, because that is a
+	// logout. A new login must work afterwards. user is Actor.User of Actor, and not a new one, so Expire
+	// needs no NewUser. Login must sign in anew each time, as for Logout.
+	Expire func(user string) error
 	// Within is how long a login may live on, for an application that caches logins. The
 	// default is 0: it must end at once. The longest is one minute.
 	Within time.Duration
@@ -146,6 +154,7 @@ func (s Spec) notTried() []string {
 		afterDisable:  func(s Session) bool { return s.Disable != nil },
 		afterTakeRole: func(s Session) bool { return s.TakeRole != nil },
 		afterOthers:   func(s Session) bool { return s.EndOthers != "" },
+		afterExpire:   func(s Session) bool { return s.Expire != nil },
 		keptSession:   func(s Session) bool { return s.SignIn != "" },
 	} {
 		if !slices.ContainsFunc(s.Sessions, wanted) {
@@ -190,8 +199,9 @@ func (r *runner) attackSessions() {
 	if r.only == nil {
 		r.sayNotWatched()
 		r.sayNoAccountIn()
+		r.sayOverdueUntried()
 	}
-	for _, attack := range []func(Session, *Actor){r.attackEndOthers, r.attackDisable, r.attackTakeRole, r.attackSignIn, r.attackLogout} {
+	for _, attack := range []func(Session, *Actor){r.attackEndOthers, r.attackDisable, r.attackTakeRole, r.attackSignIn, r.attackLogout, r.attackExpire} {
 		for _, s := range r.spec.Sessions {
 			attack(s, r.sessionActor(s))
 		}
@@ -712,22 +722,24 @@ func (r *runner) getsAlong(a *Actor) bool {
 
 const notSent = "it would end the login of the other attacks too. It was not sent. Let Login sign in anew each time, or leave "
 
-// attackLogout looks whether a login works after its logout.
+// attackLogout looks whether a login works after its logout, on LoginCheck and then on the other routes. If
+// this run is not about the logout, it is only there to get a login that has ended.
 func (r *runner) attackLogout(s Session, a *Actor) {
 	p, err := parsePattern(s.Logout)
-	if err != nil || !r.watched(p) {
+	if err != nil {
 		return
 	}
-	fail := func(prob *problem) { r.undecided(p, *prob, a.Name) }
-	first, prob := r.enter(a, a.Name)
-	if prob != nil {
-		fail(prob)
+	mine, routes := r.watched(p), r.workedFor(a, p)
+	if !mine && len(routes) == 0 {
 		return
 	}
-	n, prob := r.enterApart(a, a.Name, notSent+"Logout empty if this kind of login has no logout", first.creds)
-	if prob == nil {
-		prob = r.livesTwice(n)
+	fail := func(prob *problem) {
+		if mine {
+			r.undecided(p, *prob, a.Name)
+		}
+		r.notJudgedEnd(routes, a, "the logout", mine, *prob)
 	}
+	n, unused, prob := r.enterAndUse(a, routes, notSent+"Logout empty if this kind of login has no logout")
 	if prob != nil {
 		fail(prob)
 		return
@@ -737,15 +749,16 @@ func (r *runner) attackLogout(s Session, a *Actor) {
 		fail(prob)
 		return
 	}
-	check := r.loginOf(a).String()
+	since, check := now(), r.loginOf(a).String()
 	end := r.watchEnd(func(int) string { return p.String() }, s.Within, []func() (bool, int, *problem){func() (bool, int, *problem) { return r.livesOn(after) }})[0]
 	advice := "end the session on the server; deleting the cookie in the browser is not enough"
 	if _, token := n.creds.parts()[credential{"header", "Authorization"}]; token {
 		advice = "keep a list of ended tokens, or refuse those from before the logout; deleting the token in the browser is not enough"
 	}
-	r.judgeEnd(ending{id: afterLogout, route: p, actor: a.Name, what: "the logout", within: s.Within,
+	r.afterEnd(ending{id: afterLogout, route: p, actor: a.Name, what: "the logout", within: s.Within,
 		evidence: fmt.Sprintf("the logout was answered with %d, and %s still shows the text in Sees to the same login; %s%s", status, check, advice, r.maybeNothing(p, status)),
-		repeat:   p.String() + " as " + a.Name + ", then " + check + " with the same login"}, end, func() bool { return r.getsAlong(a) })
+		repeat:   p.String() + " as " + a.Name + ", then " + check + " with the same login"}, end, mine, routes,
+		overdue{id: afterLogout, actor: a, login: after, since: since, within: s.Within, what: "the logout", repeat: p.String() + " as " + a.Name, route: p.String(), unused: unused})
 }
 
 // attackEndOthers looks whether another login of the same user works after a request that should end it.
@@ -1119,6 +1132,9 @@ func (r *runner) sayNotWatched() {
 			has := func(f func(Session) bool) bool { return slices.ContainsFunc(entries, f) }
 			if !has(func(s Session) bool { return s.Logout != "" }) {
 				lacks = append(lacks, "logout")
+			}
+			if !has(func(s Session) bool { return s.Expire != nil }) {
+				lacks = append(lacks, "login whose time is over")
 			}
 			if !has(func(s Session) bool { return s.Disable != nil }) {
 				lacks = append(lacks, "disabled account")

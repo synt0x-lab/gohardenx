@@ -68,9 +68,10 @@ type runner struct {
 	once  map[string]bool         // kinds whose Read shows an object only once
 
 	visits   []refusedVisit // for attackInvented
+	worked   []worked       // for the logins that are over
 	invented []invented
 
-	refusals map[string][][]Page // more pages of Spec.Refusals for each actor, see onlyByChance
+	refusals map[string][][]Refusal // more pages of Spec.Refusals for each actor, see onlyByChance
 }
 
 // problem says why an attack could not be judged.
@@ -89,7 +90,7 @@ func check(spec Spec) *report { return checkOnly(spec, nil, false) }
 func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 	r := &runner{alive: map[loginUse]session{}, only: only, nowhere: "none-" + newMarker()[3:15], last: map[string]session{}, aliveAt: map[string]int{}, ended: map[string]string{},
 		report:  &report{good: map[string][]seenAnswer{}, heldOn: map[string]int{}, ran: map[attackKind]ranOn{}, ranAny: ranOn{}, notTried: spec.notTried(), access: map[string][]userAccess{}, slowBody: slow},
-		answers: answers{checks: map[string]*tally{}}, listed: map[string]bool{}, compared: map[string]pattern{}, refusals: map[string][][]Page{}}
+		answers: answers{checks: map[string]*tally{}}, listed: map[string]bool{}, compared: map[string]pattern{}, refusals: map[string][][]Refusal{}}
 	r.report.limits = limitsOf(spec.Target.server)
 	spec.useHosts()
 	r.spec = spec.caught(func(err error) {
@@ -173,6 +174,7 @@ func (r *runner) validate() bool {
 		note(&r.users, a.user())
 		sees[a.Sees] = a.user()
 	}
+	groups := r.validGroups(bad)
 	for _, name := range sortedKeys(s.Objects) {
 		o := s.Objects[name]
 		if o.New == nil {
@@ -187,17 +189,23 @@ func (r *runner) validate() bool {
 			bad("object "+name+" names an unknown actor", "ReadAs must be the Name of an actor")
 		}
 		for _, n := range o.Owners {
-			if !slices.Contains(r.users, n) {
-				bad("object "+name+" names an unknown user", "Owners must be the User of an actor, which is the Name if User is empty")
+			if !slices.Contains(r.users, n) && !slices.Contains(groups, n) {
+				bad("object "+name+" names an unknown user", "Owners must be the User of an actor, which is the Name if User is empty, or one of its Groups")
 			}
 		}
 	}
-	for _, key := range sortedKeys(s.SkipChecks) {
-		if checkKey(key) == "" {
-			bad("SkipChecks has an unknown key", "use Headers, Cookies, NoStore, SlowClients, or the name of a header that is checked")
-		} else if oneLine(s.SkipChecks[key]) == "" {
-			bad("SkipChecks has no reason for "+checkKey(key), "say why the check is not needed here")
+	seen := map[string]bool{}
+	for _, c := range s.NotChecked {
+		key := checkKey(c.Check)
+		switch {
+		case key == "":
+			bad("NotChecked has an unknown Check", "use Headers, Cookies, NoStore, SlowClients, GroupMembers, or the name of a header that is checked")
+		case oneLine(c.Reason) == "":
+			bad("NotChecked has no reason for "+key, "say why the check is not needed here")
+		case seen[key]:
+			bad("NotChecked has "+key+" twice", "one entry and one reason are enough")
 		}
+		seen[key] = true
 	}
 	for i, e := range s.Exceptions {
 		if why := e.invalid(); why != "" {
@@ -526,10 +534,10 @@ func (a *Actor) user() string {
 	return a.Name
 }
 
-// actorOf returns the first actor of a user.
-func (r *runner) actorOf(user string) string {
+// actorOf returns the first actor of a user or in a group.
+func (r *runner) actorOf(owner string) string {
 	for _, a := range r.spec.Actors {
-		if a.user() == user {
+		if a.user() == owner || slices.Contains(a.Groups, owner) {
 			return a.Name
 		}
 	}

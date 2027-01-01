@@ -18,7 +18,7 @@
         }
       ],
       "proves": "Somebody without a login used a route that the rule keeps for people who are signed in: for all of them, for a role, or for the owner of an object. The request changed something, or the answer showed what only a successful answer shows. If the actor is \"invalid session\", the request had a session cookie with an invented value.",
-      "does_not_prove": "It does not prove that the rule itself is right, or that nobody else gets in. Without this finding, an invented session cookie was only refused where the request is a GET. A session that is over, a signed cookie that was changed, and a token in a header were not tried on each route. An application that signs its cookie, or puts a checksum in it, refuses each invented value for that alone.",
+      "does_not_prove": "It does not prove that the rule itself is right, or that nobody else gets in. An invented session cookie was not tried where the request needs a CSRF token. A signed cookie that was changed, and an invented token in a header, were not tried. An application that signs its cookie, or puts a checksum in it, refuses each invented value for that alone.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -780,8 +780,8 @@
           "note": ""
         }
       ],
-      "proves": "After the request in Session.Logout, the same login still opened LoginCheck as this user. So a copy of the cookie or of the token stays valid.",
-      "does_not_prove": "Only LoginCheck was asked: another route that checks the login in its own way, such as an API, may still accept it. Refresh tokens and other logins of the same user were not tried. The login was more than one second old.",
+      "proves": "After the request in Session.Logout, the same login still opened LoginCheck as this user, or it worked on another route that let this user in before. So a copy of the cookie or of the token stays valid.",
+      "does_not_prove": "Only LoginCheck and the routes that let this user in before were asked, each once after the end. Before the end, only GET routes got this login, so a cache that only a write fills is not noticed. Routes with a CSRF token were not asked, and for a write without Read and without Shows, a refusal that comes too late is not noticed. Refresh tokens and other logins of the same user were not tried. The login was more than one second old.",
       "skip": [],
       "since": "v0.3.0",
       "retired": ""
@@ -851,6 +851,28 @@
       "does_not_prove": "Only LoginCheck was asked: another route that checks the login in its own way, such as an API, may still accept it. It does not prove that the application must end them: the requirement asks for the possibility, and the test says that this route does it. The login was more than one second old.",
       "skip": [],
       "since": "v0.3.0",
+      "retired": ""
+    },
+    {
+      "id": "GHX-SESSION-05",
+      "title": "a login works after its time is over",
+      "cwe": [
+        "CWE-613"
+      ],
+      "owasp_top10": [
+        "A07:2025"
+      ],
+      "asvs": [
+        {
+          "id": "v5.0.0-7.4.1",
+          "covers": "part",
+          "note": ""
+        }
+      ],
+      "proves": "After Session.Expire, a login from before still opened LoginCheck as this user, or it worked on another route that let this user in before.",
+      "does_not_prove": "Only LoginCheck and the routes that let this user in before were asked, each once after the end. Before the end, only GET routes got this login, so a cache that only a write fills is not noticed. Routes with a CSRF token were not asked, and for a write without Read and without Shows, a refusal that comes too late is not noticed. It says nothing about how long a login lasts, or whether it ends when nobody uses it: Expire says that its time is over. The login was more than one second old.",
+      "skip": [],
+      "since": "v0.9.0",
       "retired": ""
     },
     {

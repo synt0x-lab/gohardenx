@@ -22,8 +22,8 @@ func TestOtherNewRequestsAreNotObserved(t *testing.T) {
 	put := s.Requests[writeDoc]
 	put.MaxBody = mib
 	s.Requests[writeDoc], s.Routes = put, a.Routes()
-	delete(s.SkipChecks, Headers)
-	delete(s.SkipChecks, Cookies)
+	s.unskip(Headers)
+	s.unskip(Cookies)
 	n := 0
 	s.Target = Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strange(r) {
@@ -56,7 +56,7 @@ func TestLimitsAccepted(t *testing.T) {
 		if id == otherMethod {
 			actors = append(actors, "ben", Anonymous)
 		}
-		s.Exceptions = []Exception{{Route: routes[id], Finding: id, Actors: actors, Evidence: evidenceOf(check(build()), id), Reason: "a test", Until: "2999-01-01"}}
+		s.Exceptions = []Exception{{Route: routes[id], ID: id, Actors: actors, Evidence: evidenceOf(check(build()), id), Reason: "a test", Until: "2999-01-01"}}
 		if r := check(s); !r.green() || len(r.accepted) != 1 {
 			t.Errorf("%s: want one accepted, got:\n%s", id, r)
 		}
@@ -212,7 +212,7 @@ func TestSlowBodyAndProve(t *testing.T) {
 		s.Target, s.Routes = Handler(a), a.Routes()
 		s.Rules[putBig], s.Rules["GET /zoo"] = access.SignedIn, access.Roles("admin")
 		s.Requests[putBig], s.Requests["GET /zoo"] = Request{Body: JSON(record{"a": 1}), MaxBody: mib}, Request{Shows: "animals"}
-		s.Exceptions = []Exception{{Route: putBig, Finding: "a very large body took too long", Actors: []string{"anna"}, Reason: "a test", Until: "2999-01-01"}}
+		s.Exceptions = []Exception{{Route: putBig, ID: "a very large body took too long", Actors: []string{"anna"}, Reason: "a test", Until: "2999-01-01"}}
 		return s
 	}, "admin-only")
 	if large[""] != 1 || large["admin-only"] != 0 {

@@ -35,6 +35,7 @@ type finding struct {
 
 	before  string // the ID that this had up to v0.6.0, if that was another one
 	byShows bool   // the only evidence is Request.Shows
+	group   string // what may be wrong with the groups in the test
 
 	by        attackKind // the requests that led to it, if the ID does not tell
 	exception *Exception // it fits, but may have expired
@@ -90,6 +91,8 @@ type report struct {
 	hostInPattern   []string
 	hostOff         []string
 	hostUntried     []string
+	endedUntried    []string // each with a reason
+	endedOthers     []string // routes that no actor of Sessions may use
 	slowOn          string   // the route of the slow clients
 	slowLimits      []string // of the server
 	getUnchecked    []string // GET without an object to look at
@@ -411,6 +414,8 @@ func (r *report) String() string {
 	list("Not checked whether a role that was taken away still works, because no GET\nroute without an object is for this role alone", r.roleUnseen)
 	list("Not tried whether these still open after the role was taken away. That is only\ntried for a GET without an object that is for this role alone", r.roleUntried)
 	list("These did not end at once, but in time", r.livedOn)
+	list("Not tried with a login that is over", r.endedUntried)
+	list("Not tried with a login that is over, because no Actor in Sessions may use these", r.endedOthers)
 	list("Not tried whether a login keeps a session ID from before, because no cookie\nsigns the user in after it", r.noCookie)
 	list("Not tried whether a login keeps a session ID that the application gave before it,\nbecause no page gave a visitor one. If one does, it must be in Routes and not in\nLeftOut, and Request.Params must fill its placeholders", r.noVisitor)
 	list("Not tried whether a login keeps the session of another user", r.otherSession)
@@ -433,8 +438,8 @@ func (r *report) String() string {
 	}
 	list("Not tried with an invented session cookie, because the request needs a CSRF token,\nor because it no longer worked at the end of the run", r.inventedUntried)
 	list("An invented session cookie led to an error here. LoginCheck had the same one with it, or\nthis page without it. So nothing shows whether these refuse it", r.inventedFailed)
-	list("Skipped, as SkipChecks says", r.skipped)
-	list("Skipped, although every answer has it. SkipChecks may not be needed", r.skippedGood)
+	list("Skipped, as NotChecked says", r.skipped)
+	list("Skipped, although every answer has it. NotChecked may not need it", r.skippedGood)
 	list("The session cookie has no Secure here. That is right only without HTTPS:\nsee Target.WithHTTPS", r.notSecure)
 	list("The flags of the session cookie were not checked, because no answer set it.\nAttack the route of the login form too, or set Session.SignIn. This is about the\nlogins of", r.cookieUnseen)
 	list("The session cookie was not recognized, so its flags were not checked: no\ncookie is enough alone, and none is needed. This is about the logins of", r.cookieUnknown)
@@ -498,6 +503,7 @@ func (f *finding) write(b *strings.Builder) {
 	}
 	line(label, f.evidence)
 	line("note", f.perhapsRefused())
+	line("note", f.group)
 	line("baseline", f.inFile)
 	line("repeat", f.repeat)
 	line("routes", strings.Join(f.routes, ", "))
@@ -517,7 +523,7 @@ func (f *finding) write(b *strings.Builder) {
 		}
 	}
 	if f.perRoute && len(f.list) > 0 {
-		text := "one Exception for each route: Route is a line below, Finding is " + f.id + ", without Actors"
+		text := "one Exception for each route: Route is a line below, ID is " + f.id + ", without Actors"
 		if len(f.what) > 0 {
 			text += ", and Evidence is the line above"
 		}

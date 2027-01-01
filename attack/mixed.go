@@ -32,19 +32,23 @@ func (r *runner) attackMixed(pl plan, own cell, proof, known bool) {
 	}
 	n := len(pl.mixable())
 	knownFor := map[string]bool{pl.primary: known}
+	_, strange := r.ownersFor(own.name, pl.owners)
+	try := func(c cell) {
+		for _, kind := range pl.foreignKinds(c.mix) {
+			of := pl
+			of.primary = kind
+			if _, ok := knownFor[kind]; !ok {
+				// How does an own object of this kind show?
+				out := r.attempt(of, own)
+				knownFor[kind] = out.problem == nil && (out.changed || out.sawMarker && !pl.pattern.writes())
+			}
+			r.judgeMixed(of, c, r.attempt(of, c), proof, knownFor[kind])
+		}
+	}
 	for cut := 1; cut < n; cut++ {
 		for _, ownFirst := range []bool{true, false} {
-			m := &mix{first: cut, ownFirst: ownFirst}
-			c := cell{name: own.name, owner: pl.somebodyElse(own.owner), mix: m}
-			for _, kind := range pl.foreignKinds(m) {
-				of := pl
-				of.primary = kind
-				if _, ok := knownFor[kind]; !ok {
-					// How does an own object of this kind show?
-					out := r.attempt(of, own)
-					knownFor[kind] = out.problem == nil && (out.changed || out.sawMarker && !pl.pattern.writes())
-				}
-				r.judgeMixed(of, c, r.attempt(of, c), proof, knownFor[kind])
+			for _, other := range strange {
+				try(cell{name: own.name, owner: other, mix: &mix{first: cut, ownFirst: ownFirst, own: own.owner}})
 			}
 		}
 	}
@@ -64,6 +68,8 @@ func (r *runner) judgeMixed(pl plan, c cell, out outcome, proof, known bool) {
 	switch {
 	case out.problem != nil:
 		r.undecided(p, *out.problem, c.name)
+	case out.same && r.relationOf(c.name, c.owner) == mate:
+		// Both have the value of their group, so this is no mix. The attack on the object of the other user has sent it.
 	case out.same:
 		note(&r.report.mixSame, p.String()+", "+values)
 	case out.changed:
@@ -146,7 +152,7 @@ func (pl plan) describe(m *mix) string {
 // it tries again with other own objects.
 func (r *runner) mixed(pl plan, c cell, foreign Params) (Params, *problem) {
 	for range 3 {
-		created, prob := r.create(pl, r.userOf(c.name), newMarker())
+		created, prob := r.create(pl, c.mix.own, newMarker())
 		if prob != nil {
 			return nil, prob
 		}

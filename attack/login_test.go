@@ -1469,7 +1469,7 @@ func TestLoginNotSet(t *testing.T) {
 		q.AccountIn, q.PasswordIn = "", ""
 		s.Requests[route] = q
 	}
-	if r := check(s); !r.green() || !strings.Contains(r.String(), title+"  POST /login\n") || !slices.Equal(sorted(r.notTried...), sorted(afterLogout, afterDisable, afterTakeRole, afterOthers, knownAccount, withoutRightCode, foreignCode, foreignHostAnswered, slowHeaders, slowBody, slowAnswer, idleClient)) {
+	if r := check(s); !r.green() || !strings.Contains(r.String(), title+"  POST /login\n") || !slices.Equal(sorted(r.notTried...), sorted(afterLogout, afterExpire, afterDisable, afterTakeRole, afterOthers, knownAccount, withoutRightCode, foreignCode, foreignHostAnswered, slowHeaders, slowBody, slowAnswer, idleClient)) {
 		t.Errorf("want green, and a line:\n%v\n%s", r.notTried, r)
 	}
 	s.Sessions = nil
@@ -1531,7 +1531,7 @@ func TestLoginAcceptedAndStored(t *testing.T) {
 		_, s := build(true)
 		found := check(s)
 		_, s = build(true)
-		s.Exceptions = []Exception{{Route: signingIn, Finding: id, Evidence: evidenceOf(found, id), Actors: []string{who}, Reason: "soon", Until: "2999-01-01"}}
+		s.Exceptions = []Exception{{Route: signingIn, ID: id, Evidence: evidenceOf(found, id), Actors: []string{who}, Reason: "soon", Until: "2999-01-01"}}
 		if r := check(s); !r.green() || len(r.accepted) != 1 {
 			t.Errorf("%s: the exception does not fit:\n%s", id, r)
 		}
@@ -1758,12 +1758,12 @@ func TestLoginCookieFlags(t *testing.T) {
 		"no SameSite":              {"; HttpOnly; Secure", cookieSameSite, nil},
 		"no Secure":                {"; HttpOnly; SameSite=Lax", cookieSecure, func(_ *formApp, s *Spec) { s.Target = s.Target.WithHTTPS() }},
 		"no Secure, without HTTPS": {"; HttpOnly; SameSite=Lax", "", nil},
-		"skipped":                  {"", "", func(_ *formApp, s *Spec) { s.SkipChecks[Cookies] = "the old client" }},
+		"skipped":                  {"", "", func(_ *formApp, s *Spec) { s.skip(Cookies, "the old client") }},
 		"also a kept session":      {"; Secure; SameSite=Lax", cookieScript, func(a *formApp, _ *Spec) { a.gives, a.keeps = true, func(string) bool { return true } }},
 	} {
 		a := newFormApp(t, false)
 		s := a.spec()
-		s.SkipChecks = map[string]string{Headers: "x"}
+		s.NotChecked = []NotChecked{{Headers, "x"}}
 		leaveOut(&s, signingIn)
 		do := s.Target.do
 		s.Target.do = func(r *http.Request) exchange {

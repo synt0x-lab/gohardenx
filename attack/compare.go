@@ -442,7 +442,7 @@ func redirectPath(e exchange) string {
 }
 
 // outcome turns the page into an answer to the same request as like.
-func (p Page) outcome(like outcome) outcome {
+func (p Refusal) outcome(like outcome) outcome {
 	status := p.Status
 	if status == 0 {
 		status = http.StatusOK

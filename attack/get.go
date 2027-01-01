@@ -26,7 +26,7 @@ func (r *runner) attackByLink(pl plan, got, maybe []success) {
 	}
 	tried := map[bool]bool{}
 	for i, c := range append(cells, r.ownCells(pl)...) {
-		owns := c.owner == r.userOf(c.name)
+		owns := r.relationOf(c.name, c.owner).own()
 		if tried[owns] {
 			continue
 		}

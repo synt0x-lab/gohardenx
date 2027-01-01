@@ -111,7 +111,7 @@ func (s Spec) caught(stopped func(error)) Spec {
 		}
 	}
 	if refusals := s.Refusals; refusals != nil {
-		s.Refusals = func(actor string) (pages []Page) {
+		s.Refusals = func(actor string) (pages []Refusal) {
 			if err := caught(func() error { pages = refusals(actor); return nil }); err != nil {
 				stopped(err)
 				return nil

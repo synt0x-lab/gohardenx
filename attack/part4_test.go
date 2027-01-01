@@ -481,7 +481,7 @@ func answering(change func(route string, h http.Header), https bool) Spec {
 		http.SetCookie(w, &http.Cookie{Name: "session", MaxAge: -1})
 	})
 	s := a.spec()
-	s.SkipChecks = nil
+	s.NotChecked = nil
 	s.Routes = a.Routes()
 	for _, p := range []string{"GET /page", "GET /json"} {
 		s.Rules[p] = access.SignedIn
@@ -599,29 +599,34 @@ func TestSessionCookie(t *testing.T) {
 	wantGreen(t, s)
 }
 
-func TestSkipChecks(t *testing.T) {
+func TestNotChecked(t *testing.T) {
 	bare := func(_ string, h http.Header) { clear(h) }
 	s := answering(bare, true)
-	s.SkipChecks = map[string]string{Headers: "nginx", Cookies: "the\nold client", NoStore: "nginx"}
+	s.NotChecked = []NotChecked{{Headers, "nginx"}, {Cookies, "the\nold client"}, {NoStore, "nginx"}}
 	r := check(s)
 	if want := []string{"X-Content-Type-Options: nginx", "X-Frame-Options: nginx", "Content-Security-Policy: nginx", "Referrer-Policy: nginx", "no-store: nginx", "cookies: the old client"}; !r.green() ||
 		!slices.Equal(r.skipped, want) || len(r.skippedGood) != 0 || len(r.cookieUnseen) != 0 {
 		t.Errorf("want green and %q, got:\n%s", want, r)
 	}
 	// One header, in any spelling. The others still count.
-	s.SkipChecks = map[string]string{"referrer-policy": "nginx"}
+	s.NotChecked = []NotChecked{{"referrer-policy", "nginx"}}
 	if r := check(s); strings.Contains(r.String(), "an HTML page has no Referrer-Policy") || r.count(broken) != 4 {
 		t.Errorf("want four findings, got:\n%s", r)
 	}
 	// Every answer has what is skipped.
 	s = answering(func(string, http.Header) {}, true)
-	s.SkipChecks = map[string]string{"Referrer-Policy": "nginx", Cookies: "x"}
+	s.NotChecked = []NotChecked{{"Referrer-Policy", "nginx"}, {Cookies, "x"}}
 	if r := check(s); !r.green() || !slices.Equal(r.skippedGood, []string{"Referrer-Policy", Cookies}) {
 		t.Errorf("want green and a list, got:\n%s", r)
 	}
-	for key, reason := range map[string]string{"Server": "x", "": "x", Headers: " \n"} {
-		s.SkipChecks = map[string]string{key: reason}
-		wantProblem(t, s, "the spec is incomplete: SkipChecks")
+	for title, checks := range map[string][]NotChecked{
+		"NotChecked has an unknown Check":           {{"Server", "x"}},
+		"NotChecked has no reason for headers":      {{Headers, " \n"}},
+		"NotChecked has no reason for GroupMembers": {{GroupMembers, ""}},
+		"NotChecked has Referrer-Policy twice":      {{"Referrer-Policy", "nginx"}, {"referrer-policy", "the old client"}},
+	} {
+		s.NotChecked = checks
+		wantProblem(t, s, "the spec is incomplete: "+title)
 	}
 }
 
@@ -630,7 +635,7 @@ func TestExceptionForOneAnswer(t *testing.T) {
 	onDay(t, "2027-01-01 12:00:00")
 	s := answering(func(_ string, h http.Header) { h.Del("X-Content-Type-Options") }, true)
 	accept := func(route string) Exception {
-		return Exception{Route: route, Finding: noSniff, Reason: "x", Until: "2027-01-31"}
+		return Exception{Route: route, ID: noSniff, Reason: "x", Until: "2027-01-31"}
 	}
 	s.Exceptions = []Exception{accept("GET /json")}
 	r := check(s)
@@ -658,7 +663,7 @@ func TestPublicPageMayBeStored(t *testing.T) {
 	})
 	a.HandleFunc("GET /style.css", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "p{}") })
 	s := a.spec()
-	s.SkipChecks = map[string]string{Headers: "x"}
+	s.NotChecked = []NotChecked{{Headers, "x"}}
 	s.Routes = []string{"GET /public/{n}", "GET /style.css"}
 	s.Rules = access.Rules{"GET /public/{n}": access.Public.On("doc"), "GET /style.css": access.Public}
 	s.Target = Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -676,7 +681,7 @@ func TestPublicPageMayBeStored(t *testing.T) {
 // The page of a document does not name the reader, but it is personal.
 func TestPersonalPageIsStored(t *testing.T) {
 	a, s := editor("POST")
-	s.SkipChecks = map[string]string{Headers: "x"}
+	s.NotChecked = []NotChecked{{Headers, "x"}}
 	s.Target = Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/me" {
 			w.Header().Set("Cache-Control", "no-store")
@@ -837,7 +842,7 @@ func TestStoredErrorPages(t *testing.T) {
 			_, _ = io.WriteString(w, tt.text)
 		}))
 		s := a.spec()
-		s.SkipChecks = map[string]string{Headers: "x"}
+		s.NotChecked = []NotChecked{{Headers, "x"}}
 		s.Routes = []string{"GET /report"}
 		s.Rules = access.Rules{"GET /report": access.Roles("admin")}
 		s.Requests["GET /report"] = Request{Shows: "report"}
@@ -951,7 +956,7 @@ func TestProofs(t *testing.T) {
 		r := &report{}
 		f.route, f.id = "GET /a", "x"
 		if name == "accepted" {
-			r.exceptions = []Exception{{Route: "GET /a", Finding: "x"}}
+			r.exceptions = []Exception{{Route: "GET /a", ID: "x"}}
 		}
 		r.add(f, "", "", 200)
 		if got := r.proofs(&report{}); len(got) != 0 {

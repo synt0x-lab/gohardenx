@@ -282,7 +282,7 @@ func (a *loginApp) actor(name, role string) Actor {
 // spec attacks everything that a login can end by. The entry is about root, who has a role.
 func (a *loginApp) spec() Spec {
 	return Spec{
-		SkipChecks: map[string]string{Headers: "not what these tests are about", Cookies: "same"},
+		NotChecked: []NotChecked{{Headers, "not what these tests are about"}, {Cookies, "same"}},
 		Target:     Handler(a), Routes: a.Routes(), LoginCheck: account, Trace: a.trace,
 		Actors: []Actor{a.actor("anna", "user"), a.actor("ben", "user"), a.actor("root", "admin")},
 		Rules: access.Rules{
@@ -727,8 +727,15 @@ func TestSessionsRunLast(t *testing.T) {
 			if !slices.Equal(old(with), old(without)) {
 				t.Errorf("%s, %s: other findings with Sessions:\n%s\nand without:\n%s", name, kind, with, without)
 			}
-			for _, p := range []string{"GET /form", readNote, setName} { // no attack on logins belongs to them
-				if with.heldOn[p] != without.heldOn[p] {
+			more := 1 // the login that the logout ended
+			if name == "every login fault" {
+				more = 0
+			}
+			for _, p := range []string{"GET /form", readNote, setName} {
+				if without.heldOn[p] == 0 {
+					more = 0 // nobody got in, because logout was attacked, too
+				}
+				if with.heldOn[p] != without.heldOn[p]+more {
 					t.Errorf("%s, %s: %s held %d times with Sessions, and %d without", name, kind, p, with.heldOn[p], without.heldOn[p])
 				}
 			}
@@ -855,7 +862,7 @@ func TestSessionsAnswersAreNotObserved(t *testing.T) {
 	for _, with := range []bool{false, true} {
 		a := newLoginApp(t, false)
 		s := a.spec()
-		s.SkipChecks = nil
+		s.NotChecked = nil
 		seen := map[string]bool{}
 		do := s.Target.do
 		s.Target.do = func(r *http.Request) exchange {
@@ -928,11 +935,12 @@ func TestSessionsOlderThanTheChange(t *testing.T) {
 
 // ProveRoutes attacks only the routes of a proof. Attacks on logins of other routes do not run.
 func TestSessionsOnly(t *testing.T) {
-	for route, want := range map[string]string{logout: logout, password: password, account: "Disable", usersNow: "TakeRole", readNote: ""} {
+	// A page needs the logout, too: the login that it ended is then sent to the page.
+	for route, want := range map[string][]string{logout: {logout}, password: {password}, account: {"Disable", logout}, usersNow: {"TakeRole", logout}, readNote: {logout}} {
 		a := newLoginApp(t, false)
 		checkOnly(a.spec(), map[string]bool{route: true}, false)
 		for _, call := range []string{logout, password, "Disable", "TakeRole"} {
-			if got := a.count(call); got != map[bool]int{true: 1}[call == want] {
+			if got := a.count(call); got != map[bool]int{true: 1}[slices.Contains(want, call)] {
 				t.Errorf("%s: %s was called %d times", route, call, got)
 			}
 		}
@@ -1009,19 +1017,18 @@ func TestSessionsWithToken(t *testing.T) {
 		s := a.spec()
 		s.Requests[logout] = Request{Token: Token{From: "GET /form", Field: "csrf"}}
 		s.Sessions[0].EndOthers = ""
-		visits := 0
+		given := map[string]bool{} // by this page
 		s.Target.do = func(inner func(*http.Request) exchange) func(*http.Request) exchange {
 			return func(r *http.Request) exchange {
 				if r.URL.Path != "/form" || a.sessions[a.secretOf(r)].Sub != "root" || !slices.Contains(a.calls, "TakeRole") {
 					return inner(r)
 				}
-				visits++
 				old := a.secretOf(r)
 				claims := a.sessions[old]
 				delete(a.sessions, old)
 				fresh := rand.Text()
-				if tt.works || visits == 1 {
-					a.sessions[fresh] = claims
+				if tt.works || !given[old] {
+					a.sessions[fresh], given[fresh] = claims, true
 				}
 				return exchange{status: 200, header: http.Header{"Set-Cookie": {"session=" + fresh}}, body: `<input name="csrf" value="` + mac(fresh) + `">`}
 			}
@@ -1029,6 +1036,10 @@ func TestSessionsWithToken(t *testing.T) {
 		r := check(s)
 		if tt.want == "" && !r.green() || !strings.Contains(r.String(), tt.want) || tt.want != "" && len(r.findings) != 1 {
 			t.Errorf("%s: want %q, got\n%s", name, tt.want, r)
+		}
+		// The login that is logged out was not on this page before, and the report says so.
+		if line := "GET /form after the logout: this page ended the login, or replaced it"; strings.Contains(r.String(), line) != (name == "moved") {
+			t.Errorf("%s: want the line %q only if the routes were tried, got\n%s", name, line, r)
 		}
 	}
 }
@@ -1118,14 +1129,14 @@ func TestSessionsRolePages(t *testing.T) {
 	if r := check(s); r.count(broken) != 0 || !strings.Contains(r.String(), "cannot tell whether a role that was taken away still opens a page") {
 		t.Errorf("got\n%s", r)
 	}
-	s.Refusals = func(string) []Page { return []Page{{Body: "sorry, only for administrators"}} }
+	s.Refusals = func(string) []Refusal { return []Refusal{{Body: "sorry, only for administrators"}} }
 	wantGreen(t, s)
 	// The same with Shows: the text is missing, but that is no known refusal.
 	_, s = build(friendly, admins, "log")
 	if r := check(s); r.count(broken) != 0 || r.count(inconclusive) != 2 || !strings.Contains(r.String(), "lacks the text in Shows; if this page turns somebody away, name it in Spec.Refusals") {
 		t.Errorf("got\n%s", r)
 	}
-	s.Refusals = func(string) []Page { return []Page{{Body: "sorry, only for administrators"}} }
+	s.Refusals = func(string) []Refusal { return []Refusal{{Body: "sorry, only for administrators"}} }
 	wantGreen(t, s)
 
 	// Another role may open it too, so losing this one proves nothing.
@@ -1234,7 +1245,7 @@ func TestSessionsRolePageByChance(t *testing.T) {
 		s := a.spec()
 		s.Rules[second] = access.Roles("admin")
 		s.Sessions[0].EndOthers, s.Sessions[0].Disable, s.Sessions[0].Logout = "", nil, ""
-		s.Refusals = func(string) []Page { return []Page{{Body: "only for administrators"}} }
+		s.Refusals = func(string) []Refusal { return []Refusal{{Body: "only for administrators"}} }
 		r := check(s)
 		if tt.want == held && !r.green() || tt.want != held && (len(r.findings) != 1 || r.findings[0].verdict != tt.want || r.findings[0].route != second) {
 			t.Errorf("%s: want the verdict %v, got\n%s", name, tt.want, r)
@@ -1277,7 +1288,7 @@ func TestSessionsRolePageForNobody(t *testing.T) {
 	})
 	s := a.spec()
 	s.Rules[second] = access.Roles("admin")
-	s.Refusals = func(string) []Page { return []Page{{Body: "only for administrators"}} }
+	s.Refusals = func(string) []Refusal { return []Refusal{{Body: "only for administrators"}} }
 	wantOnly(t, s, inconclusive, "nobody gets in after TakeRole")
 }
 
@@ -1345,7 +1356,7 @@ func TestSessionsRefusalWithSees(t *testing.T) {
 			}
 			return do(r)
 		}
-		s.Refusals = func(actor string) []Page { return []Page{{Body: actor + "@example.test is disabled"}} }
+		s.Refusals = func(actor string) []Refusal { return []Refusal{{Body: actor + "@example.test is disabled"}} }
 		wantGreen(t, s)
 	}
 }
@@ -1394,11 +1405,11 @@ func TestSessionsNotWatched(t *testing.T) {
 		want     string
 	}{
 		"nothing":       {nil, "  anna (cookie session): no entry\n  api (Authorization): no entry\n"},
-		"empty":         {[]Session{{}}, "  anna (cookie session): logout, disabled account, role taken away, session ID from before the login\n  api (Authorization): no entry\n"},
-		"logout":        {[]Session{{Logout: logout}}, "  anna (cookie session): disabled account, role taken away, session ID from before the login\n  api (Authorization): no entry\n"},
-		"all of root":   {[]Session{full}, "  anna (cookie session): session ID from before the login\n  api (Authorization): no entry\n"},
-		"two of a kind": {[]Session{{Logout: logout}, {Actor: "root", TakeRole: full.TakeRole, NewUser: full.NewUser}}, "  anna (cookie session): disabled account, session ID from before the login\n  api (Authorization): no entry\n"},
-		"token as well": {[]Session{full, {Actor: "api", Logout: logout}}, "  anna (cookie session): session ID from before the login\n  api (Authorization): disabled account\n"},
+		"empty":         {[]Session{{}}, "  anna (cookie session): logout, login whose time is over, disabled account, role taken away, session ID from before the login\n  api (Authorization): no entry\n"},
+		"logout":        {[]Session{{Logout: logout}}, "  anna (cookie session): login whose time is over, disabled account, role taken away, session ID from before the login\n  api (Authorization): no entry\n"},
+		"all of root":   {[]Session{full}, "  anna (cookie session): login whose time is over, session ID from before the login\n  api (Authorization): no entry\n"},
+		"two of a kind": {[]Session{{Logout: logout}, {Actor: "root", TakeRole: full.TakeRole, NewUser: full.NewUser}}, "  anna (cookie session): login whose time is over, disabled account, session ID from before the login\n  api (Authorization): no entry\n"},
+		"token as well": {[]Session{full, {Actor: "api", Logout: logout}}, "  anna (cookie session): login whose time is over, session ID from before the login\n  api (Authorization): login whose time is over, disabled account\n"},
 	} {
 		s.Sessions = tt.sessions
 		r := check(s)
@@ -1409,6 +1420,7 @@ func TestSessionsNotWatched(t *testing.T) {
 	// Everything is there.
 	s.Actors = s.Actors[:3]
 	full.SignIn = logout // any route, because it has no login form
+	full.Expire = func(string) error { clear(a.sessions); return nil }
 	s.Sessions = []Session{full}
 	if r := check(s); strings.Contains(r.String(), title) {
 		t.Errorf("want nothing listed:\n%s", r)
@@ -1489,7 +1501,7 @@ func TestSessionsAcceptedAndStored(t *testing.T) {
 				return a, a.spec()
 			}
 			_, s := build(true)
-			s.Exceptions = []Exception{{Route: tt.route, Finding: id, Actors: []string{"root"}, Reason: "soon", Until: "2999-01-01"}}
+			s.Exceptions = []Exception{{Route: tt.route, ID: id, Actors: []string{"root"}, Reason: "soon", Until: "2999-01-01"}}
 			if r := check(s); !r.green() || len(r.accepted) != 1 {
 				t.Errorf("%s, %s: the exception does not fit:\n%s", kind, id, r)
 			}
@@ -1582,21 +1594,21 @@ func TestSessionsWithoutSees(t *testing.T) {
 	for name, tt := range map[string]struct {
 		visitor func() exchange // nil: 401
 		ended   func() exchange
-		refusal Page
+		refusal Refusal
 		green   bool
 	}{
-		"another name":                {nil, func() exchange { return html(200, "deleted-17@example.test, your notes: 3", "") }, Page{}, false},
-		"another name, login page":    {loginPage, func() exchange { return html(200, "deleted-17@example.test, your notes: 3", "") }, Page{}, false},
-		"no content":                  {nil, func() exchange { return html(204, "", "") }, Page{}, false},
-		"login page":                  {loginPage, loginPage, Page{}, true},
-		"login page, but no visitor":  {nil, loginPage, Page{}, false},
-		"disabled":                    {nil, func() exchange { return html(200, "Your account is disabled", "") }, Page{}, false},
-		"disabled, in Refusals":       {nil, func() exchange { return html(200, "Your account is disabled", "") }, Page{Body: "Your account is disabled"}, true},
-		"to the login page":           {func() exchange { return html(302, "", "/login") }, func() exchange { return html(302, "", "/login") }, Page{}, true},
-		"to the login page, reason":   {func() exchange { return html(302, "", "/login") }, func() exchange { return html(302, "", "/login?reason=ended") }, Page{}, true},
-		"to another page":             {func() exchange { return html(302, "", "/login") }, func() exchange { return html(302, "", "/welcome") }, Page{}, false},
-		"to a login page, no visitor": {nil, func() exchange { return html(302, "", "/login") }, Page{}, false},
-		"not found":                   {nil, func() exchange { return html(404, "", "") }, Page{}, true},
+		"another name":                {nil, func() exchange { return html(200, "deleted-17@example.test, your notes: 3", "") }, Refusal{}, false},
+		"another name, login page":    {loginPage, func() exchange { return html(200, "deleted-17@example.test, your notes: 3", "") }, Refusal{}, false},
+		"no content":                  {nil, func() exchange { return html(204, "", "") }, Refusal{}, false},
+		"login page":                  {loginPage, loginPage, Refusal{}, true},
+		"login page, but no visitor":  {nil, loginPage, Refusal{}, false},
+		"disabled":                    {nil, func() exchange { return html(200, "Your account is disabled", "") }, Refusal{}, false},
+		"disabled, in Refusals":       {nil, func() exchange { return html(200, "Your account is disabled", "") }, Refusal{Body: "Your account is disabled"}, true},
+		"to the login page":           {func() exchange { return html(302, "", "/login") }, func() exchange { return html(302, "", "/login") }, Refusal{}, true},
+		"to the login page, reason":   {func() exchange { return html(302, "", "/login") }, func() exchange { return html(302, "", "/login?reason=ended") }, Refusal{}, true},
+		"to another page":             {func() exchange { return html(302, "", "/login") }, func() exchange { return html(302, "", "/welcome") }, Refusal{}, false},
+		"to a login page, no visitor": {nil, func() exchange { return html(302, "", "/login") }, Refusal{}, false},
+		"not found":                   {nil, func() exchange { return html(404, "", "") }, Refusal{}, true},
 	} {
 		for kind, token := range bothKinds {
 			for only, id := range map[string]string{"Logout": afterLogout, "EndOthers": afterOthers, "Disable": afterDisable} {
@@ -1631,8 +1643,8 @@ func TestSessionsWithoutSees(t *testing.T) {
 					}
 					return do(r)
 				}
-				if tt.refusal != (Page{}) {
-					s.Refusals = func(string) []Page { return []Page{tt.refusal} }
+				if tt.refusal != (Refusal{}) {
+					s.Refusals = func(string) []Refusal { return []Refusal{tt.refusal} }
 				}
 				r := check(s)
 				if tt.green {
@@ -1706,7 +1718,9 @@ func TestSessionsAdvice(t *testing.T) {
 		return do(r)
 	}
 	wantOnly(t, s, broken, "if that page says that the account is disabled, it is a refusal: name it in Spec.Refusals")
-	s.Refusals = func(actor string) []Page { return []Page{{Body: "The account " + actor + "@example.test is disabled"}} }
+	s.Refusals = func(actor string) []Refusal {
+		return []Refusal{{Body: "The account " + actor + "@example.test is disabled"}}
+	}
 	wantGreen(t, s)
 
 	const maybe = "but the answer was a redirect, so perhaps nothing happened, for example because a CSRF token is missing: set Request.Token, or Request.Shows"
@@ -1777,7 +1791,7 @@ func TestSessionsRoleToLoginPage(t *testing.T) {
 		}
 		return out
 	}
-	s.Refusals = func(string) []Page { return []Page{{Status: 302, Location: "/login?reason=role"}} } // for the ordinary attack
+	s.Refusals = func(string) []Refusal { return []Refusal{{Status: 302, Location: "/login?reason=role"}} } // for the ordinary attack
 	wantGreen(t, s)
 	s.Refusals = nil
 	if r := check(s); strings.Contains(r.String(), cannotTellRole) || r.count(broken) > 0 {

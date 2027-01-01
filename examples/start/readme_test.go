@@ -60,7 +60,7 @@ func TestFaulty(t *testing.T) {
 
 func accepted() attack.Exception {
 	return attack.Exception{
-		Route: "GET /notes/{id}", Finding: "GHX-ACCESS-04", Actors: []string{"root"},
+		Route: "GET /notes/{id}", ID: "GHX-ACCESS-04", Actors: []string{"root"},
 		Reason: "ticket 412: support reads notes until the new tool is ready", Until: "2027-01-31",
 	}
 }

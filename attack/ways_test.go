@@ -352,7 +352,7 @@ func TestAcceptedIsNotWider(t *testing.T) {
 			wantGreenFiles(t, run(w.before, ""))
 
 			// An exception.
-			e := Exception{Route: w.route, Finding: w.id, Actors: f.actors, Reason: "x", Until: "2027-01-31"}
+			e := Exception{Route: w.route, ID: w.id, Actors: f.actors, Reason: "x", Until: "2027-01-31"}
 			with := func(build func(*testing.T) Spec) *report {
 				s := build(t)
 				s.Exceptions = []Exception{e}
@@ -763,7 +763,7 @@ func TestReadsNeedNoEvidence(t *testing.T) {
 		t.Errorf("got\n%s", text)
 	}
 	s = build(false)
-	s.Exceptions = []Exception{{Route: "GET /docs/{n}", Finding: foreignObject, Actors: []string{"anna", "ben", "root"}, Reason: "x", Until: "2027-01-31"}}
+	s.Exceptions = []Exception{{Route: "GET /docs/{n}", ID: foreignObject, Actors: []string{"anna", "ben", "root"}, Reason: "x", Until: "2027-01-31"}}
 	if r := check(s); !r.green() || len(r.accepted) != 1 {
 		t.Errorf("want it accepted:\n%s", r)
 	}
@@ -847,7 +847,7 @@ func TestAcceptedOnAnotherPort(t *testing.T) {
 		var all []Exception
 		for _, f := range first.inBaseline {
 			evidence = append(evidence, f.evidence)
-			all = append(all, Exception{Route: f.route, Finding: f.id, Actors: f.actors, Evidence: f.evidence, Reason: "x", Until: "2027-01-31"})
+			all = append(all, Exception{Route: f.route, ID: f.id, Actors: f.actors, Evidence: f.evidence, Reason: "x", Until: "2027-01-31"})
 		}
 		if r := run("", all...); !r.green() {
 			t.Errorf("the exceptions of another port do not fit:\n%s", r)

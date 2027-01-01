@@ -83,7 +83,7 @@ func TestCatalog(t *testing.T) {
 		}
 		for _, key := range e.Skip {
 			if checkKey(key) != key {
-				t.Errorf("%s: SkipChecks has no %s", e.ID, key)
+				t.Errorf("%s: NotChecked has no %s", e.ID, key)
 			}
 			skips[key] = true
 		}
@@ -94,7 +94,7 @@ func TestCatalog(t *testing.T) {
 		}
 	}
 	if len(skips) != len(headerChecks)+4 {
-		t.Errorf("not every key of SkipChecks is named: %v", skips)
+		t.Errorf("not every key of NotChecked is named: %v", skips)
 	}
 }
 
@@ -213,6 +213,9 @@ func faultyApps(t *testing.T) map[string]Spec {
 		fault(a)
 		faulty[id] = a.spec()
 	}
+	forgets := newOverdueApp(t, false)
+	forgets.keepsExpired = account
+	faulty[afterExpire] = forgets.spec()
 	badLink, liveLink := newLinkApp("query"), newLinkApp("query", liveCode)
 	badLink.opens = linkFaults["what cannot be read opens it"].opens
 	faulty[withoutRightCode], faulty[foreignCode] = badLink.spec(), liveLink.spec()
@@ -330,7 +333,7 @@ func TestExceptionNamesTheID(t *testing.T) {
 	onDay(t, "2027-01-01 12:00:00")
 	for _, e := range catalog {
 		for _, title := range []string{e.Title, e.Title + " [" + e.CWE[0] + "]"} {
-			if got := badFinding(title); got != "its Finding is a title, which may change; use the ID "+e.ID {
+			if got := badFinding(title); got != "its ID is a title, which may change; use "+e.ID {
 				t.Errorf("%q: %q", title, got)
 			}
 		}
@@ -339,13 +342,13 @@ func TestExceptionNamesTheID(t *testing.T) {
 		}
 	}
 	for finding, want := range map[string]string{
-		"1 route has no rule that says who may use it":                "use the ID " + routeNoRule,
-		"12 routes have no rule that says who may use them [CWE-862]": "use the ID " + routeNoRule,
-		"GHX-ACCESS-99": "an ID that does not exist: GHX-ACCESS-99",
+		"1 route has no rule that says who may use it":                "may change; use " + routeNoRule,
+		"12 routes have no rule that says who may use them [CWE-862]": "may change; use " + routeNoRule,
+		"GHX-ACCESS-99": "its ID does not exist: GHX-ACCESS-99",
 	} {
 		s := withHole()
 		e := accepted()
-		e.Finding = finding
+		e.ID = finding
 		s.Exceptions = []Exception{e}
 		if r := check(s); r.green() || !strings.Contains(r.String(), "bad exception number 1") || !strings.Contains(r.String(), want) {
 			t.Errorf("%q: want %q, got:\n%s", finding, want, r)
@@ -355,7 +358,7 @@ func TestExceptionNamesTheID(t *testing.T) {
 	for _, finding := range []string{"ghx-access-04", "GHX-ACCESS-01 ", "x"} {
 		s := withHole()
 		e := accepted()
-		e.Finding = finding
+		e.ID = finding
 		s.Exceptions = []Exception{e}
 		if r := check(s); r.count(broken) != 1 || !strings.Contains(r.String(), "an exception is not needed") {
 			t.Errorf("%q: want both red, got:\n%s", finding, r)
@@ -380,7 +383,7 @@ func TestExceptionForInconclusive(t *testing.T) {
 		t.Fatalf("want one inconclusive finding, got:\n%s", r)
 	}
 	f := r.findings[0]
-	s.Exceptions = []Exception{{Route: "GET /export", Finding: f.title, Actors: f.actors, Reason: "looked at it", Until: "2027-01-31"}}
+	s.Exceptions = []Exception{{Route: "GET /export", ID: f.title, Actors: f.actors, Reason: "looked at it", Until: "2027-01-31"}}
 	wantGreen(t, s)
 	s.Requests["GET /export"] = Request{Shows: "rows"}
 	if r := check(s); r.count(broken) == 0 || r.count(inconclusive) == 0 {

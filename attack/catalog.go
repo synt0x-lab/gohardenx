@@ -46,6 +46,7 @@ const (
 	afterDisable        = "GHX-SESSION-02"
 	afterTakeRole       = "GHX-SESSION-03"
 	afterOthers         = "GHX-SESSION-04"
+	afterExpire         = "GHX-SESSION-05"
 	keptSession         = "GHX-LOGIN-01"
 	knownAccount        = "GHX-LOGIN-02"
 
@@ -63,7 +64,7 @@ type entry struct {
 	ASVS         []requirement `json:"asvs"`
 	Proves       string        `json:"proves"`
 	DoesNotProve string        `json:"does_not_prove"`
-	Skip         []string      `json:"skip"` // keys of Spec.SkipChecks
+	Skip         []string      `json:"skip"` // values of NotChecked.Check
 	Since        string        `json:"since"`
 	Retired      string        `json:"retired"` // the version that no longer has the attack
 }
@@ -96,7 +97,9 @@ const (
 	thirdRelease  = "v0.3.0"
 	sixthRelease  = "v0.6.0"
 	eighthRelease = "v0.8.0"
+	ninthRelease  = "v0.9.0"
 	visitorSince  = "v0.7.0" // from here on, a visitor is always visitorGetsIn
+	onlyEnded     = "Only LoginCheck and the routes that let this user in before were asked, each once after the end. Before the end, only GET routes got this login, so a cache that only a write fills is not noticed. Routes with a CSRF token were not asked, and for a write without Read and without Shows, a refusal that comes too late is not noticed. "
 	onlyLogin     = "Only LoginCheck was asked: another route that checks the login in its own way, such as an API, may still accept it. "
 	sameSiteOnly  = "It does not prove that a browser sends the login. With SameSite=Lax or Strict, it does so only from a page of the same site, such as another subdomain, and that page must be allowed too."
 )
@@ -113,7 +116,7 @@ var catalog = []entry{
 	{ID: visitorGetsIn, Title: "a visitor without a login gets in",
 		CWE: []string{"CWE-306"}, OWASP: []string{"A07:2025"}, ASVS: asvs("8.2.1"),
 		Proves:       "Somebody without a login used a route that the rule keeps for people who are signed in: for all of them, for a role, or for the owner of an object. The request changed something, or the answer showed what only a successful answer shows. If the actor is \"invalid session\", the request had a session cookie with an invented value.",
-		DoesNotProve: byRule + " Without this finding, an invented session cookie was only refused where the request is a GET. A session that is over, a signed cookie that was changed, and a token in a header were not tried on each route. An application that signs its cookie, or puts a checksum in it, refuses each invented value for that alone."},
+		DoesNotProve: byRule + " An invented session cookie was not tried where the request needs a CSRF token. A signed cookie that was changed, and an invented token in a header, were not tried. An application that signs its cookie, or puts a checksum in it, refuses each invented value for that alone."},
 	{ID: roleMissing, Title: "somebody without the required role gets in",
 		CWE: []string{"CWE-862"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.1"),
 		Proves:       "Somebody who is signed in, but without the role that the rule asks for, used the route. The request changed something, or the answer showed what only a successful answer shows.",
@@ -240,8 +243,8 @@ var catalog = []entry{
 		"A client read an answer, and sent nothing more on the same connection. The server waited for the next request and had set no time limit."),
 	{ID: afterLogout, Title: "a login works after the logout", Since: thirdRelease,
 		CWE: []string{"CWE-613"}, OWASP: []string{"A07:2025"}, ASVS: asvs("7.4.1"),
-		Proves:       "After the request in Session.Logout, the same login still opened LoginCheck as this user. So a copy of the cookie or of the token stays valid.",
-		DoesNotProve: onlyLogin + "Refresh tokens and other logins of the same user were not tried. The login was more than one second old."},
+		Proves:       "After the request in Session.Logout, the same login still opened LoginCheck as this user, or it worked on another route that let this user in before. So a copy of the cookie or of the token stays valid.",
+		DoesNotProve: onlyEnded + "Refresh tokens and other logins of the same user were not tried. The login was more than one second old."},
 	{ID: afterDisable, Title: "the login of a disabled account works", Since: thirdRelease,
 		CWE: []string{"CWE-613"}, OWASP: []string{"A07:2025"}, ASVS: asvs("7.4.2"),
 		Proves:       "After Session.Disable, a login from before still opened LoginCheck as this user.",
@@ -254,6 +257,10 @@ var catalog = []entry{
 		CWE: []string{"CWE-613"}, OWASP: []string{"A07:2025"}, ASVS: asvs("7.4.3"),
 		Proves:       "After the request in Session.EndOthers, another login of the same user still opened LoginCheck.",
 		DoesNotProve: onlyLogin + "It does not prove that the application must end them: the requirement asks for the possibility, and the test says that this route does it. The login was more than one second old."},
+	{ID: afterExpire, Title: "a login works after its time is over", Since: ninthRelease,
+		CWE: []string{"CWE-613"}, OWASP: []string{"A07:2025"}, ASVS: asvs("7.4.1"),
+		Proves:       "After Session.Expire, a login from before still opened LoginCheck as this user, or it worked on another route that let this user in before.",
+		DoesNotProve: onlyEnded + "It says nothing about how long a login lasts, or whether it ends when nobody uses it: Expire says that its time is over. The login was more than one second old."},
 	{ID: keptSession, Title: "the login keeps a session ID that was known before", Since: thirdRelease,
 		CWE: []string{"CWE-384"}, OWASP: []string{"A07:2025"},
 		ASVS:         asvsNote("7.2.4", "The requirement also asks that a new login ends the current session of the user. This attack does not look at that half."),
@@ -305,7 +312,7 @@ var (
 	manyNoRules = regexp.MustCompile(`^[0-9]+ routes? ha(s|ve) no rule`)
 )
 
-// badFinding says what is wrong with the Finding of an exception, or nothing.
+// badFinding says what is wrong with the ID of an exception, or nothing.
 func badFinding(finding string) string {
 	e := attackByID(finding)
 	switch {
@@ -314,7 +321,7 @@ func badFinding(finding string) string {
 	case e != nil:
 		return finding + " is not tried since " + e.Retired + "; remove the exception"
 	case idShape.MatchString(finding):
-		return "its Finding is an ID that does not exist: " + finding
+		return "its ID does not exist: " + finding
 	}
 	title := finding
 	if at := strings.LastIndex(title, " [CWE-"); at >= 0 {
@@ -324,7 +331,7 @@ func badFinding(finding string) string {
 		title = attackByID(routeNoRule).Title
 	}
 	if at := slices.IndexFunc(catalog, func(e entry) bool { return e.Title == title }); at >= 0 {
-		return "its Finding is a title, which may change; use the ID " + catalog[at].ID
+		return "its ID is a title, which may change; use " + catalog[at].ID
 	}
 	return "" // the title of an inconclusive finding, or it fits nothing, which is red
 }

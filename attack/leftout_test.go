@@ -134,7 +134,7 @@ func TestLeftOutButOpened(t *testing.T) {
 		t.Errorf("not left out: %q", got)
 	}
 	r := check(read(func(s *Spec) {
-		delete(s.SkipChecks, NoStore)
+		s.unskip(NoStore)
 	}))
 	if !strings.Contains(r.String(), "GHX-CACHE-01") || !strings.Contains(r.String(), getDoc) {
 		t.Errorf("the answers of the page must be looked at:\n%s", r)

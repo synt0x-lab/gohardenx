@@ -443,7 +443,7 @@ func TestPanicsAreWithheld(t *testing.T) {
 				o.New = func(string, string) (Params, error) { panic(value) }
 				s.Objects["doc"] = o
 			case "Refusals":
-				s.Refusals = func(string) []Page { panic(value) }
+				s.Refusals = func(string) []Refusal { panic(value) }
 			}
 			r := check(s)
 			want := fmt.Sprintf("panicked with a %T; its text is withheld", value)

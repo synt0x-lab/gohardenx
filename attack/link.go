@@ -103,17 +103,17 @@ func (pl *plan) takeLink() *problem {
 }
 
 // withLink returns the plan with the code, and says whether there is no other.
-func (pl plan) withLink(refused []cell, userOf func(string) string) (with plan, alone bool) {
+func (pl plan) withLink(refused []cell, relationOf func(actor, owner string) relation) (with plan, alone bool) {
 	for _, c := range refused {
 		// What an own object shows to its owner is no question of the code.
-		if c.name == Anonymous || c.owner != userOf(c.name) {
+		if !relationOf(c.name, c.owner).own() {
 			pl.link.attackers = append(pl.link.attackers, cell{name: c.name, owner: c.owner})
 		}
 	}
 	with = pl
 	with.coded, with.owned = true, false
 	with.alone = pl.link.inPath || len(pl.rule.Grants) == 0
-	with.cells = []cell{{name: Anonymous, owner: pl.somebodyElse(""), allowed: true}}
+	with.cells = []cell{{name: Anonymous, owner: pl.owners[0], allowed: true}}
 	return with, with.alone
 }
 
@@ -242,7 +242,7 @@ func (r *runner) checkCode(pl plan) *problem {
 			return &problem{title: "Request.Params has the code", reason: "the code must be the one that New returns; remove {" + k + "} there"}
 		}
 	}
-	created, prob := r.create(pl, pl.somebodyElse(""), newMarker())
+	created, prob := r.create(pl, r.somebodyElse(pl, ""), newMarker())
 	if prob != nil {
 		return prob
 	}

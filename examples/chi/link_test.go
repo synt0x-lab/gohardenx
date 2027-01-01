@@ -60,7 +60,7 @@ func TestSecretLinkInPath(t *testing.T) {
 		}}, {Name: "ben", Sees: "signed in as ben", Login: func() (attack.Auth, error) {
 			return func(r *http.Request) error { r.AddCookie(&http.Cookie{Name: "who", Value: "ben"}); return nil }, nil
 		}}}
-		s.SkipChecks = map[string]string{attack.Cookies: "this application is only about links", attack.Headers: "the same"}
+		s.NotChecked = []attack.NotChecked{{Check: attack.Cookies, Reason: "this application is only about links"}, {Check: attack.Headers, Reason: "the same"}}
 		link := access.Link("draft", "code")
 		s.Rules = access.Rules{"GET /account": access.SignedIn, "GET /drafts/{id}/{code}": link, "POST /drafts/{id}/{code}": link}
 		s.Requests = map[string]attack.Request{"POST /drafts/{id}/{code}": {Body: attack.Body{ContentType: "application/x-www-form-urlencoded", Data: "text=" + attack.Marker}}}

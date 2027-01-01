@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -84,7 +85,7 @@ func (a *inventedApp) spec() Spec {
 		}}
 	}
 	return Spec{
-		SkipChecks: map[string]string{Headers: "not what these tests are about", Cookies: "same", NoStore: "same"},
+		NotChecked: []NotChecked{{Headers, "not what these tests are about"}, {Cookies, "same"}, {NoStore, "same"}},
 		Target:     Handler(a.mux), Routes: []string{account1, report1, note1}, LoginCheck: account1,
 		Actors: []Actor{actor("anna", "user"), actor("ben", "user"), actor("root", "admin")},
 		Rules:  access.Rules{account1: access.SignedIn, report1: access.Roles("admin"), note1: access.Owner("note")},
@@ -208,11 +209,11 @@ func TestInventedSession(t *testing.T) {
 		"page in Refusals": {unknown: status(200, "Over"), spec: func(s *Spec) {
 			noShows(s)
 			onlyRoute(s, account1)
-			s.Refusals = func(actor string) []Page {
+			s.Refusals = func(actor string) []Refusal {
 				if actor != Anonymous && actor != "anna" && actor != "ben" && actor != "root" {
 					panic("unknown actor " + actor)
 				}
-				return []Page{{Body: "Over"}}
+				return []Refusal{{Body: "Over"}}
 			}
 		}, held: 1},
 		"greets a user without a name": {unknown: goOn, spec: func(s *Spec) { s.Requests = map[string]Request{} }, want: []string{"BROKEN " + note1, "INCONCLUSIVE " + account1, "INCONCLUSIVE " + report1}},
@@ -349,7 +350,7 @@ func TestInventedSessionInTheReport(t *testing.T) {
 		actors []string
 		green  bool
 	}{"its name": {[]string{InvalidSession}, true}, "the visitor": {[]string{Anonymous}, false}} {
-		s.Exceptions = []Exception{{Route: report1, Finding: "GHX-ACCESS-01", Actors: tt.actors, Reason: "soon", Until: "2999-01-01"}}
+		s.Exceptions = []Exception{{Route: report1, ID: "GHX-ACCESS-01", Actors: tt.actors, Reason: "soon", Until: "2999-01-01"}}
 		if r := check(s); r.green() != tt.green {
 			t.Errorf("%s: green %v, want %v:\n%s", name, r.green(), tt.green, r)
 		}
@@ -398,7 +399,7 @@ func TestInventedSessionAndFiles(t *testing.T) {
 	}
 	// An accepted finding is in there with its ID, and who it is about is in the Exception.
 	a.open["/report"] = true
-	s.Exceptions = []Exception{{Route: report1, Finding: "GHX-ACCESS-01", Actors: []string{InvalidSession}, Reason: "soon", Until: "2999-01-01"}}
+	s.Exceptions = []Exception{{Route: report1, ID: "GHX-ACCESS-01", Actors: []string{InvalidSession}, Reason: "soon", Until: "2999-01-01"}}
 	runFiles(t, s, "snapshot")
 	if r := runFiles(t, s, ""); !r.green() || !strings.Contains(readText(t, s.Snapshot), "GHX-ACCESS-01") || strings.Contains(readText(t, s.Snapshot), InvalidSession) {
 		t.Errorf("with an Exception, the snapshot is\n%s\nafter\n%s", readText(t, s.Snapshot), r)
@@ -435,24 +436,7 @@ func TestInventedSessionNotSent(t *testing.T) {
 			t.Errorf("%s:\n%s", name, r)
 		}
 	}
-	// A write is not tried, and neither is a page for whoever has a secret link.
-	a := newInventedApp(status(401, ""))
-	a.mux.HandleFunc("POST /other", func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie("session")
-		if err != nil || r.Header.Get("Origin") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin" {
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		if a.sessions[c.Value] == "" {
-			t.Error("a write had an invented session")
-		}
-		_, _ = io.WriteString(w, "It is done")
-	})
-	s = a.spec()
-	s.Routes, s.Rules["POST /other"], s.Requests["POST /other"] = append(s.Routes, "POST /other"), access.SignedIn, Request{Shows: "It is done"}
-	if r := check(s); !r.green() {
-		t.Errorf("a write:\n%s", r)
-	}
+	// A page for whoever has a secret link is not tried.
 	for where, rule := range map[string]access.Rule{
 		"path": access.Link("draft", "code"), "query": access.AnyOf(access.Owner("draft"), access.Link("draft", "code")),
 	} {
@@ -475,7 +459,7 @@ func TestInventedSessionNotSent(t *testing.T) {
 		}
 	}
 	// A page with a CSRF token is listed.
-	a = newInventedApp(status(401, ""))
+	a := newInventedApp(status(401, ""))
 	s = a.spec()
 	q := s.Requests[report1]
 	q.Token = Token{From: account1, Field: "csrf"}
@@ -692,7 +676,7 @@ func TestInventedSessionIsNotObserved(t *testing.T) {
 		return false
 	})
 	s := a.spec()
-	s.SkipChecks = nil
+	s.NotChecked = nil
 	s.Target = Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Cache-Control", "no-store")
@@ -704,5 +688,61 @@ func TestInventedSessionIsNotObserved(t *testing.T) {
 	}))
 	if r := check(s); !r.green() || len(a.sent) == 0 || len(r.inlineScripts) > 0 {
 		t.Errorf("after %d requests, inline scripts on %q:\n%s", len(a.sent), r.inlineScripts, r)
+	}
+}
+
+// A write is tried as well. What it changes is evidence, and so is the text in Shows.
+func TestInventedSessionWrites(t *testing.T) {
+	const write = "POST /notes/{id}"
+	for name, tt := range map[string]struct {
+		unknown func(http.ResponseWriter, *http.Request) bool
+		any     bool // every cookie is enough to write
+		code    int  // for an unknown session
+		token   bool
+		want    string
+	}{
+		"right":        {unknown: status(401, ""), code: 401},
+		"any cookie":   {unknown: status(401, ""), any: true, want: "the object was changed or gone"},
+		"fails":        {unknown: status(500, ""), code: 500, want: "An invented session cookie led to an error here"},
+		"a CSRF token": {unknown: status(401, ""), any: true, token: true, want: "because the request needs a CSRF token"},
+	} {
+		a := newInventedApp(tt.unknown)
+		a.mux.HandleFunc(write, func(w http.ResponseWriter, r *http.Request) {
+			c, err := r.Cookie("session")
+			id := r.PathValue("id")
+			n := a.notes[id]
+			switch {
+			case err != nil || r.Header.Get("Sec-Fetch-Site") != "same-origin":
+				w.WriteHeader(http.StatusUnauthorized)
+			case a.sessions[c.Value] == "" && !tt.any:
+				w.WriteHeader(tt.code)
+			case a.sessions[c.Value] != "" && a.sessions[c.Value] != n[0]:
+				w.WriteHeader(http.StatusNotFound)
+			default:
+				a.notes[id] = [2]string{n[0], r.PostFormValue("text")}
+			}
+		})
+		s := a.spec()
+		o := s.Objects["note"]
+		o.Read = note1
+		s.Objects["note"] = o
+		s.Routes, s.Rules[write] = append(s.Routes, write), access.Owner("note")
+		q := Request{Body: Form(url.Values{"text": {Marker}})}
+		if tt.token {
+			a.mux.HandleFunc("GET /form", func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `<input name="csrf" value="t">`)
+			})
+			s.Routes, s.Rules["GET /form"] = append(s.Routes, "GET /form"), access.Public
+			q.Token = Token{From: "GET /form", Field: "csrf"}
+		}
+		s.Requests[write] = q
+		r := check(s)
+		var found []string
+		if name == "any cookie" {
+			found = []string{"BROKEN " + write}
+		}
+		if got := inventedOnly(r); !slices.Equal(got, found) || !strings.Contains(r.String(), tt.want) || len(found) > 0 && !strings.Contains(r.String(), "is new in v0.9.0") {
+			t.Errorf("%s: want %q and %q, got %q:\n%s", name, found, tt.want, got, r)
+		}
 	}
 }

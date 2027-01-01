@@ -21,7 +21,6 @@ func (r *runner) attackList(pl plan, got, maybe []success) {
 	tried := false
 	for _, g := range slices.Concat(got, maybe) {
 		c := g.cell
-		user := r.userOf(c.name)
 		var kinds []string
 		for _, kind := range sortedKeys(r.spec.Objects) {
 			switch rule, ok := r.readRule(kind); {
@@ -43,21 +42,24 @@ func (r *runner) attackList(pl plan, got, maybe []success) {
 			marker string
 			params Params
 		}
-		own, foreign := map[string]object{}, map[string]object{}
-		fresh := func(kind, owner string, to map[string]object) bool {
+		own, foreign := map[string][]object{}, map[string][]object{}
+		fresh := func(kind, owner string, to map[string][]object) bool {
 			o := object{marker: newMarker()}
 			var err error
 			if o.params, err = r.spec.Objects[kind].New(owner, o.marker); err != nil {
 				r.undecided(p, *newFailed(kind, err), "")
 				return false
 			}
-			to[kind] = o
+			to[kind] = append(to[kind], o)
 			return true
 		}
 		for _, kind := range kinds {
-			for _, owner := range r.ownersOf(kind) {
-				if owner == user && own[kind].marker == "" && !fresh(kind, owner, own) ||
-					owner != user && foreign[kind].marker == "" && !fresh(kind, owner, foreign) {
+			mine, strange := r.ownersFor(c.name, r.ownersOf(kind))
+			if len(mine) > 0 && !fresh(kind, mine[0], own) {
+				return
+			}
+			for _, owner := range strange {
+				if !fresh(kind, owner, foreign) {
 					return
 				}
 			}
@@ -74,17 +76,17 @@ func (r *runner) attackList(pl plan, got, maybe []success) {
 			r.undecided(p, *prob, c.name)
 			return
 		}
-		sees := func(o object) bool { return o.marker != "" && res.shows(o.marker, o.params) }
+		sees := func(o object) bool { return res.shows(o.marker, o.params) }
 		for _, kind := range kinds {
 			switch {
-			case sees(foreign[kind]):
+			case slices.ContainsFunc(foreign[kind], sees):
 				f := proven(leakingList, p.String())
 				f.evidence = "the response contained the unique marker of a fresh " + kind + " that the rule of " + r.spec.Objects[kind].Read + " keeps from this actor"
 				f.what = []string{"objects of the kind " + kind}
 				f.repeat = p.String() + " as " + c.name + ", after somebody else created a " + kind + " (credentials omitted)"
 				r.report.add(f, c.name, "", res.status)
 				r.listed[p.String()] = true
-			case sees(own[kind]) && foreign[kind].marker != "":
+			case slices.ContainsFunc(own[kind], sees) && len(foreign[kind]) > 0:
 				r.report.hold(p.String(), false)
 				r.listed[p.String()] = true
 			}
@@ -106,7 +108,7 @@ func (r *runner) listsAll(kind string, rule access.Rule) bool {
 	}
 	var users []string
 	for _, a := range r.spec.Actors {
-		if slices.Contains(r.ownersOf(kind), a.user()) && r.readsForeign(rule, a.Name) {
+		if r.ownsOneOf(a.Name, r.ownersOf(kind)) && r.readsForeign(rule, a.Name) {
 			note(&users, a.user())
 		}
 	}

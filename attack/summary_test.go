@@ -71,7 +71,7 @@ var summaryCases = map[string]func(t *testing.T){
 		delete(s.Rules, adminNow)
 		delete(s.Requests, adminNow)
 		s.LeftOut = []LeftOut{{Routes: []string{adminNow}, Reason: "LEFT-OUT-REASON"}}
-		s.SkipChecks[Headers] = "SKIP-REASON"
+		s.skip(Headers, "SKIP-REASON")
 		Run(t, s)
 	},
 	"accepted": func(t *testing.T) {
@@ -87,7 +87,7 @@ var summaryCases = map[string]func(t *testing.T){
 			s.Actors[i].Name += evil
 		}
 		s.Routes = append(s.Routes, "GET /"+evil)
-		s.Exceptions = []Exception{{Route: readDoc, Finding: evil, Reason: evil, Until: evil}}
+		s.Exceptions = []Exception{{Route: readDoc, ID: evil, Reason: evil, Until: evil}}
 		t.Run(evil, func(t *testing.T) { Run(t, s) })
 		s.Exceptions = nil
 		t.Run(evil, func(t *testing.T) { Run(t, s) })
