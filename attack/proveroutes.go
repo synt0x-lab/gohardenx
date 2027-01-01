@@ -45,7 +45,8 @@ type Proof struct {
 //
 // Proofs with the same Defence share one build, which may call t.Parallel, as with Prove. The time
 // limits of attack.Server are for Prove: they belong to the server and not to a route, so ProveRoutes
-// tries no slow clients.
+// tries no slow clients. In the same way, it looks at Spec.Log only for the complete application, and a
+// defence that keeps secrets out of the log belongs in Prove.
 func ProveRoutes(t *testing.T, build func(t *testing.T, off string) Spec, proofs ...Proof) {
 	t.Helper()
 	onlyInTests()
@@ -87,13 +88,15 @@ func ProveRoutes(t *testing.T, build func(t *testing.T, off string) Spec, proofs
 			unproven = append(unproven, route)
 		}
 	}
+	races := raceProofs{full: full}
+	t.Cleanup(func() { races.say(t) })
 	for _, d := range defences {
 		for _, w := range wanted[d] {
 			if len(w.runs) == 0 {
 				unchecked = append(unchecked, d+" on "+w.route)
 			}
 		}
-		t.Run("without "+d, func(t *testing.T) { proveLoss(t, build, full, d, wanted[d]) })
+		t.Run("without "+d, func(t *testing.T) { proveLoss(t, build, full, d, wanted[d], &races) })
 	}
 	if len(unchecked) > 0 {
 		t.Logf("\nNot checked whether an attack reached the code in place of the defence, because Runs is empty:\n  %s", strings.Join(unchecked, "\n  "))
@@ -220,7 +223,7 @@ func (r *report) whyNotAttacked(route string) string {
 }
 
 // proveLoss builds the application without one defence and judges each route.
-func proveLoss(t *testing.T, build func(*testing.T, string) Spec, full *report, defence string, wanted []wantedLoss) {
+func proveLoss(t *testing.T, build func(*testing.T, string) Spec, full *report, defence string, wanted []wantedLoss, races *raceProofs) {
 	t.Helper()
 	only := map[string]bool{}
 	for _, w := range wanted {
@@ -241,6 +244,7 @@ func proveLoss(t *testing.T, build func(*testing.T, string) Spec, full *report, 
 	for _, w := range wanted {
 		by, text, unclear := r.loss(full, w, trace)
 		if text == "" {
+			races.add(by)
 			for _, f := range by {
 				note(&guardedBy, f.short())
 			}
@@ -313,7 +317,11 @@ func (r *report) loss(full *report, w wantedLoss, trace *Trace) (by []*finding, 
 	case r.heldOn[w.route] == 0:
 		return nil, "UNPROVEN  without it, the route was not attacked; build must return the same Routes and Rules", true
 	}
-	if missing := ran.missing(w.route, w.runs); len(missing) > 0 {
+	missing := ran.missing(w.route, w.runs)
+	if raced := r.ran[inRace].missing(w.route, missing); len(missing) > 0 && len(raced) == 0 {
+		return nil, "UNGUARDED  " + onlyRaced(missing), false
+	}
+	if len(missing) > 0 {
 		return nil, "UNPROVEN  no attack reached the code in its place " + inParens(missing) + "\n" +
 			"  Something refused the requests earlier, or the application uses other code there.", false
 	}
@@ -321,6 +329,10 @@ func (r *report) loss(full *report, w wantedLoss, trace *Trace) (by []*finding, 
 	if r.limits != full.limits {
 		text += "\n  The time limits of the server are others here, and ProveRoutes tries no slow clients: those attacks are\n" +
 			"  about the server, and not about one route. Name this defence in Prove."
+	}
+	if r.logUntried {
+		text += "\n  Whether a secret is in the log was not tried here, because that is not about one route. If this defence\n" +
+			"  keeps secrets out of the log, name it in Prove."
 	}
 	return nil, text, false
 }

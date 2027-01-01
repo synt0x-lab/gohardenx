@@ -95,6 +95,22 @@ func ways() map[string]way {
 	endsWith := func(end string) func(string, string) bool {
 		return func(host, _ string) bool { return strings.HasSuffix(host, end) }
 	}
+	limits := func(most int) func(*testing.T) Spec {
+		return func(*testing.T) Spec {
+			s := newTicketApp(false).spec()
+			s.Races[0].Most = most
+			return s
+		}
+	}
+	logged := func(fields ...string) func(*testing.T) Spec {
+		return func(t *testing.T) Spec {
+			s := newFormApp(t, false).spec()
+			(&logbook{}).logging(&s, func(r *http.Request, _ http.Header) string {
+				return map[bool]string{true: sessionOf(r)}[slices.Contains(fields, "session")] + " " + map[bool]string{true: r.PostForm.Get("password")}[slices.Contains(fields, "password")]
+			})
+			return s
+		}
+	}
 	known := func(id string, a *formApp) bool { _, live := a.known(id); return live }
 	every := func(string) bool { return true }
 	null := func(o string) bool { return o == "null" }
@@ -132,6 +148,8 @@ func ways() map[string]way {
 		"readable cookie":      {cookieScript, "POST /login", cookies("one=x; Secure; SameSite=Lax"), cookies("two=x; Secure; SameSite=Lax"), "the cookie one", "the cookie two"},
 		"cookie for everybody": {cookieSameSite, "POST /login", cookies("one=x; Secure; HttpOnly"), cookies("one=x; Secure; HttpOnly; SameSite=None"), noSameSite, fromAnyway},
 		"another cookie":       {cookieSameSite, "POST /login", cookies("one=x; Secure; HttpOnly"), cookies("two=x; Secure; HttpOnly"), "the cookie one", "the cookie two"},
+		"another limit":        {limitOverrun, buying, limits(1), limits(2), "more than 1 took effect", "more than 2 took effect"},
+		"another secret":       {secretInLog, account, logged("session"), logged("password"), "cookie session", "password"},
 		"cookie without HTTPS": {cookieSecure, "POST /login", cookies("one=x; HttpOnly; SameSite=Lax"), cookies("two=x; HttpOnly; SameSite=Lax"), "the cookie one", "the cookie two"},
 		"another owner":        {extraField, addItem, gives("ben"), gives("root"), "the field owner, for ben", "the field owner, for root"},
 		"one more owner":       {extraField, addItem, gives("ben"), gives("ben", "root"), "the field owner, for ben", "the field owner, for root"},

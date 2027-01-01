@@ -469,6 +469,10 @@ func TestSessionsUndecided(t *testing.T) {
 	add("error", "Disable", func(_ *loginApp, s *Spec) { s.Sessions[0].Disable = failing }, "Disable returned an error of type *errors.errorString; its text is withheld", 0)
 	add("error", "TakeRole", func(_ *loginApp, s *Spec) { s.Sessions[0].TakeRole = failing }, "TakeRole returned an error of type *errors.errorString; its text is withheld", 0)
 	add("panic", "Disable", func(_ *loginApp, s *Spec) { s.Sessions[0].Disable = func(string) error { panic(secret) } }, "panicked with a string; its text is withheld", 0)
+	add("error", "Expire", func(_ *loginApp, s *Spec) { s.Sessions[0].NewUser, s.Sessions[0].Expire = nil, failing }, "Expire returned an error of type *errors.errorString; its text is withheld", 0)
+	add("panic", "Expire", func(_ *loginApp, s *Spec) {
+		s.Sessions[0].NewUser, s.Sessions[0].Expire = nil, func(string) error { panic(secret) }
+	}, "panicked with a string; its text is withheld", 0)
 	add("another role", "TakeRole", user(func(_ *loginApp, u *Actor) { u.Role = "user" }), "NewUser returned a user with another role", 0)
 	add("no role", "TakeRole", user(func(_ *loginApp, u *Actor) { u.Role = "" }), "NewUser returned a user with another role", 0)
 	add("no access before", "TakeRole", user(func(a *loginApp, u *Actor) { a.users[u.User].role = "user" }), "a page for the role did not open before TakeRole", 0)

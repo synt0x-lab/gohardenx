@@ -32,6 +32,12 @@ The old names are gone. The files of a snapshot and of a baseline keep their for
   - If the test does not name the group as an owner, a finding says that this may be the reason.
 - **`Session.Expire` and `GHX-SESSION-05`:** does a login still work after its time is over? You write the function that lets the
   logins of a user run out.
+- **`Spec.Races` and `GHX-RACE-01`:** does a limit, such as the last ticket or a coupon that is valid once, also hold for 20 requests at
+  the same moment? You write a function that creates a fresh limit, and one that counts in the database how often it was used.
+- **`Spec.Log` and `GHX-LOG-01`:** is a login, a password, a CSRF token or the code of a link that the attacks sent in the log of
+  the application? `Prove` tries it without each defence. `ProveRoutes` only looks at the log of the complete application.
+
+Both attacks are new settings, so they change nothing until you use them. A baseline then needs one update.
 
 ### Changed
 
@@ -49,6 +55,7 @@ The old names are gone. The files of a snapshot and of a baseline keep their for
 - **A clock on a page no longer makes the result INCONCLUSIVE when a minute, an hour or a day begins.**
 - **The snapshot says "own" for the right objects if `Actor.User` is not the name of an actor.** Until now, it said "of another
   user". The results of the attacks were right. Such a snapshot needs one update.
+- A panic in `Session.Expire` no longer ends the whole test.
 - An invented session cookie is no longer INCONCLUSIVE on a route that answers it like a visitor without a login.
 
 ## [0.8.1] - 2026-12-31

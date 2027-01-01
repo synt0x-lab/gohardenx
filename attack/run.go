@@ -71,6 +71,9 @@ type runner struct {
 	worked   []worked       // for the logins that are over
 	invented []invented
 
+	secrets secrets     // for attackLog
+	log     *watchedLog // nil if this run does not look at it
+
 	refusals map[string][][]Refusal // more pages of Spec.Refusals for each actor, see onlyByChance
 }
 
@@ -97,9 +100,14 @@ func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 		r.report.add(finding{verdict: inconclusive, title: "Refusals did not return", evidence: explain("Refusals returned an error", err)}, "", "", 0)
 	})
 	r.findLinks()
-	if !r.validate() || !r.checkAnonymous() {
+	if !r.validate() {
 		return r.report
 	}
+	r.openLog()
+	if !r.checkAnonymous() {
+		return r.report
+	}
+	r.readLog()
 	r.dropLeftRules()
 	r.coverage()
 	if only == nil {
@@ -109,6 +117,7 @@ func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 		}
 	}
 	r.findSessionCookies()
+	r.attackRaces()
 	for _, attack := range r.later {
 		attack()
 	}
@@ -124,6 +133,7 @@ func checkOnly(spec Spec, only map[string]bool, slow bool) *report {
 		r.explainLeftRules()
 		r.compareRoutes()
 	}
+	r.attackLog()
 	r.report.accept(slices.DeleteFunc(slices.Clone(spec.Exceptions), func(e Exception) bool { return only != nil && !only[e.route()] }))
 	return r.report
 }
@@ -215,6 +225,11 @@ func (r *runner) validate() bool {
 	for i := range s.Sessions {
 		if why := r.invalidSession(i); why != "" {
 			bad(fmt.Sprintf("bad Sessions number %d", i+1), why)
+		}
+	}
+	for i := range s.Races {
+		if why := r.invalidRace(i); why != "" {
+			bad(fmt.Sprintf("bad Races number %d", i+1), why)
 		}
 	}
 	for _, key := range sortedKeys(s.Requests) {

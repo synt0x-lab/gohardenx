@@ -219,6 +219,10 @@ func faultyApps(t *testing.T) map[string]Spec {
 	badLink, liveLink := newLinkApp("query"), newLinkApp("query", liveCode)
 	badLink.opens = linkFaults["what cannot be read opens it"].opens
 	faulty[withoutRightCode], faulty[foreignCode] = badLink.spec(), liveLink.spec()
+	faulty[limitOverrun] = newTicketApp(false).spec()
+	writesAll, all := newLoginApp(t, false).spec(), &logbook{}
+	all.logging(&writesAll, func(r *http.Request, _ http.Header) string { return r.Header.Get("Cookie") })
+	faulty[secretInLog] = writesAll
 	anyHost := newTiny().spec()
 	anyHost.Hosts = []string{"app.example.com"}
 	faulty[foreignHostAnswered] = anyHost

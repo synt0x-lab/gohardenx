@@ -82,6 +82,27 @@ type Spec struct {
 	// Sessions says how logins end, one entry for each kind of login. Only what is set is
 	// attacked. The report lists the rest.
 	Sessions []Session
+	// Races are limits that must also hold for requests at the same moment, such as the last ticket.
+	Races []Race
+	// Log returns everything that the application has logged since it started. At the end, the log must not
+	// have a login, a password, a CSRF token or a secret code that the attacks sent:
+	//
+	//	Log: func() ([]byte, error) { return os.ReadFile(logFile) }
+	//
+	// It is called many times while the application runs. So if the log is in memory, guard it with a mutex: a
+	// bytes.Buffer alone is not safe. If the log is written through a buffer, flush that first. It must be the log of
+	// this application alone, and nothing may empty it in between.
+	//
+	// The password of a login form is known if Request.PasswordIn names its field. Three things are
+	// not known, so nobody looks for them: a password that only Login or NewUser uses, a token in
+	// the body of an answer, and what the application creates and never shows, such as the hash of a
+	// password. Nothing shorter than 12 characters is looked for, so use passwords in the test
+	// that are longer.
+	//
+	// Everything that Auth adds to a request counts as a login, if it is not the same for all users. If
+	// some of it is no secret, such as a header with the number of a tenant, accept that finding with an
+	// Exception.
+	Log func() ([]byte, error)
 	// Snapshot is a file with what each user can do on each route, such as
 	// "testdata/permissions.json". If a run differs from it, the test fails and shows the
 	// difference. So a rule and the code that become wrong together do not go unnoticed.

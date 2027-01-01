@@ -310,6 +310,36 @@ These attacks run only for what you name:
 The entries belong to the first of your `Actors`, or to the one in `Actor`. The report lists what is not set. [The
 whole sample](examples/start/sessions_test.go) shows for four defences that the test notices when one is missing.
 
+## Limits and the log
+
+Two more fields of the `Spec` ask for attacks that need your help:
+
+```go
+Races: []attack.Race{{
+	Route: "POST /events/{id}/tickets", Actors: []string{"anna", "ben"}, Most: 1,
+	New: func() (attack.Params, attack.Body, error) { // an event with one seat
+		return attack.Params{"id": a.newEvent(1)}, attack.Body{}, nil
+	},
+	Count: func(p attack.Params) (int, error) { return a.sold(p["id"]), nil },
+}},
+Log: a.log.read,
+```
+
+- **`Races`** sends 20 requests at the same moment, in ten rounds or more, and each round gets a new limit from `New`. If `Count`
+  says more than `Most`, the limit does not hold.
+  - **Count what happened, in the database,** and not the answers. An application may answer a repeated request with 200
+    and do nothing.
+  - Keep as many database connections open as requests come at once: `db.SetMaxIdleConns(20)`. If most requests end in an
+    error, the result is INCONCLUSIVE.
+  - Green does not mean that it cannot happen. The shorter the time between the check and the write, the more often it
+    goes unnoticed. With `Prove`, take the lock out and see whether the test notices.
+- **`Log`** returns what the application has logged since it started. At the very end, it must not have a login, a password, a CSRF
+  token or the code of a link that the attacks sent. The report names the kind, and never the value.
+  - A password is known only with `PasswordIn`. Secrets of fewer than 12 characters are not looked for, and the report lists them.
+  - Flush a buffer first, and do not rotate the log during the test. If the log is a file, `os.ReadFile` is enough.
+
+[The whole sample](examples/start/limits_test.go) shows that the test notices a missing lock, and a log without its filter.
+
 ## What it attacks
 
 | Attacks | Question |
@@ -326,6 +356,8 @@ whole sample](examples/start/sessions_test.go) shows for four defences that the 
 | `GHX-SESSION` | Does a login still work after the logout, after its time is over, or after the account is disabled? Does a role still work after it was taken away? Do other logins work after a change that should end them, such as a new password? Only for what you name in `Spec.Sessions`. |
 | `GHX-LINK` | Does a page open without its secret code, with a wrong one, or with that of another object? Only with `access.Link`. |
 | `GHX-LOGIN` | Does the login keep a session ID that somebody else may know? Does the answer tell whether an account exists? Only with `Session.SignIn` and `Request.AccountIn`. |
+| `GHX-RACE` | Does a limit, such as the last ticket, hold for 20 requests at the same moment? Only for what you name in `Spec.Races`. |
+| `GHX-LOG` | Is a login, a password or a secret code in the log? Only with `Spec.Log`. |
 | `GHX-HOST` | Does a page for a user open under a name that is not yours? Only with `Spec.Hosts`. |
 | `GHX-SLOW` | Does the server wait for ever for a client that sends slowly, does not read the answer, or does nothing? Only with `attack.Server`. |
 | `GHX-RULE` | Is there a route that nobody wrote a rule for? |
@@ -336,7 +368,7 @@ prove, and its CWE, OWASP Top 10 and ASVS numbers.
 ## What it does not attack
 
 - SQL injection, cross-site scripting, server-side requests, path traversal, uploads.
-- Passwords, rate limits, many connections at once, race conditions, encryption, dependencies.
+- Passwords, rate limits, many connections at once, encryption, dependencies. Race conditions other than the limits in `Spec.Races`.
 - The rest of the login. GoHardenX asks only the two questions at `GHX-LOGIN`.
 - Mistakes in your rules. If a rule lets everybody in, that is what GoHardenX expects.
 - Routes that are missing from the list you give it. Only with `guard.WithRules`, the test fails if one is missing.

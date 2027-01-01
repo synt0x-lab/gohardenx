@@ -88,6 +88,10 @@ func asks(s attack.Spec, id string) bool {
 		return session(func(s attack.Session) bool { return s.SignIn != "" })
 	case "GHX-LOGIN-02":
 		return slices.ContainsFunc(slices.Collect(maps.Values(s.Requests)), func(q attack.Request) bool { return q.AccountIn != "" })
+	case "GHX-RACE-01":
+		return len(s.Races) > 0
+	case "GHX-LOG-01":
+		return s.Log != nil
 	case "GHX-HOST-01":
 		return len(s.Hosts) > 0
 	case wrongCode, codeOfAnother:

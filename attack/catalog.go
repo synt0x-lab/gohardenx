@@ -52,6 +52,9 @@ const (
 
 	withoutRightCode = "GHX-LINK-01"
 	foreignCode      = "GHX-LINK-02"
+
+	limitOverrun = "GHX-RACE-01"
+	secretInLog  = "GHX-LOG-01"
 )
 
 // An entry describes one attack. attacks.json is written from these.
@@ -278,6 +281,15 @@ var catalog = []entry{
 		CWE: []string{"CWE-639"}, OWASP: []string{"A01:2025"}, ASVS: asvs("8.2.2"),
 		Proves:       "Somebody used the route for one object with the code of another one, while every other wrong code was refused. So whoever has one link can open other objects.",
 		DoesNotProve: "Both objects belonged to the same user, unless all objects of a user have one code: then the report says so, and the code of another user was tried. If a request names the object only by its code, this is not tried. Whether somebody can find out the names of other objects was not tried."},
+	{ID: limitOverrun, Title: "a limit does not hold for requests at the same moment", Since: ninthRelease,
+		CWE: []string{"CWE-362"}, OWASP: []string{"A06:2025"}, ASVS: asvs("15.4.2", "2.3.4"),
+		Proves:       "20 requests came at the same moment, and more of them took effect than Race.Most allows, as Race.Count says. One request alone took effect once.",
+		DoesNotProve: "It is a matter of chance whether two requests meet between the check and the write. If there is little time between them, as in memory, ten rounds may find nothing. With one processor, they find less. Several servers with one database were not tried, nor was a limit that no entry in Races names."},
+	{ID: secretInLog, Title: "a secret is in the log", Since: ninthRelease,
+		CWE: []string{"CWE-532"}, OWASP: []string{"A09:2025"}, ASVS: asvs("16.2.5"),
+		Proves: "What Spec.Log returned after the attacks has a login, a password, a CSRF token or the code of a secret link that an attack sent, or that an answer set as a cookie. The report says which kind it was, and not the value.",
+		DoesNotProve: "It does not prove that somebody else can read the log. Only what Log returns was looked at, and not other files or services. Only whole secrets of 12 characters or more were looked for, as they are, and with the escapes of JSON, Go, HTML and a URL, in Base64 and in hexadecimal. " +
+			"A password that only the functions of the test know, and a token in the body of an answer, were not looked for. What is logged only in an error that no attack caused is not seen."},
 }
 
 func init() {

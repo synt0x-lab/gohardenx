@@ -67,6 +67,9 @@ const (
 
 	// This one is new in v0.8.
 	onInvented attackKind = "invented session"
+
+	// This one is new in v0.9. Actors who may use the route send it.
+	inRace attackKind = "at the same moment"
 )
 
 // isNew reports whether the kind is new since v0.2. The answers to such requests are no ordinary
@@ -78,7 +81,7 @@ func (k attackKind) isNew() bool {
 // byAllowed reports whether an actor who may use the route sends such requests, or whether
 // they are no attack. They say nothing about who is refused.
 func (k attackKind) byAllowed() bool {
-	return slices.Contains([]attackKind{onCORS, onRedirect, signedInOnPublic, onMethodForged, onExtra, onLargeBody, onHost, forComparison, besideSession}, k)
+	return slices.Contains([]attackKind{onCORS, onRedirect, signedInOnPublic, onMethodForged, onExtra, onLargeBody, onHost, forComparison, besideSession, inRace}, k)
 }
 
 func (c cell) kind() attackKind {
@@ -110,6 +113,7 @@ type mix struct {
 }
 
 type plan struct {
+	fresh   Params // what New of a Race returned; on the page with the CSRF token, it counts more than Request.Params
 	pattern pattern
 	rule    access.Rule
 	request Request
@@ -758,6 +762,11 @@ func (r *runner) signIn(name string, reader bool) (session, *problem) {
 			reason: "LoginCheck does not show the text in Sees, so a refusal would prove nothing" + r.sinceAlive(name)}
 	}
 	r.alive[use], r.last[name], r.aliveAt[name] = s, s, len(r.wrote)
+	if r.secrets.wanted {
+		if c, prob := r.credentialsOf(a, auth); prob == nil {
+			r.secrets.login(credentials{}, c, a.user())
+		}
+	}
 	return s, nil
 }
 
@@ -855,13 +864,16 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 	if s.tokenHeader != "" {
 		req.Header.Set(s.tokenHeader, s.token)
 	}
+	before := credentials{req.Header.Clone(), req.URL.Query()}
 	if s.auth != nil {
 		if err := s.auth(req); err != nil {
 			return exchange{}, &problem{title: "the credentials of " + s.actor.Name + " could not be added", global: true,
 				reason: explain("Auth returned an error", err)}
 		}
 	}
+	r.secrets.login(before, credentials{req.Header, req.URL.Query()}, "")
 	addPageCookies(req, s.cookies)
+	r.secrets.sent(req, s, request)
 	if s.host != nil {
 		s.host.put(req, r.spec.Target.addr != "")
 	}
@@ -876,6 +888,7 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 		}
 		out = r.spec.Target.do(req)
 	})
+	r.secrets.given(out)
 	login, _ := parsePattern(r.spec.LoginCheck)
 	r.report.meet(p, req.URL.EscapedPath(), out.guard, p.withMethod("") == login.withMethod(""))
 	if !r.kind.isNew() {
@@ -903,6 +916,7 @@ func (r *runner) send(s session, p pattern, params Params, request Request, mark
 // attackRoute first lets everybody in who should get in, then attacks.
 func (r *runner) attackRoute(p pattern, rule access.Rule) {
 	note(&r.report.attacked, p.String())
+	defer r.readLog()
 	pl, prob := r.plan(p, rule)
 	// This does not wait for a success, because the report speaks about every write.
 	r.report.corsOther = r.report.corsOther || p.writes() && !pl.nobody && (prob != nil || !pl.request.sentUnasked(p))

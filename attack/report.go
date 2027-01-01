@@ -25,6 +25,7 @@ type finding struct {
 	id       string // of a proven one, see catalog
 	title    string
 	evidence string
+	aside    string // what may be another thing in the next run, so it is no part of the evidence
 	repeat   string
 	what     []string // exactly what succeeded, in words that stay the same, if the ID alone does not say it
 	inFile   string   // what the baseline has of this attack, if that is less
@@ -93,6 +94,16 @@ type report struct {
 	hostUntried     []string
 	endedUntried    []string // each with a reason
 	endedOthers     []string // routes that no actor of Sessions may use
+	raceHeld        []string // each with its limit
+	raceOneCPU      []string
+	raceOneUser     []string // each with the user
+	raced           []string // routes in Races that were attacked
+	logUntried      bool     // Log is set, and this run is about single routes
+	logLooked       []string // kinds of secrets
+	logShort        []string // kinds
+	logPublic       []string // kinds
+	logNoPassword   []string // login forms
+	logCut          bool     // the last line has no end
 	slowOn          string   // the route of the slow clients
 	slowLimits      []string // of the server
 	getUnchecked    []string // GET without an object to look at
@@ -438,6 +449,19 @@ func (r *report) String() string {
 	}
 	list("Not tried with an invented session cookie, because the request needs a CSRF token,\nor because it no longer worked at the end of the run", r.inventedUntried)
 	list("An invented session cookie led to an error here. LoginCheck had the same one with it, or\nthis page without it. So nothing shows whether these refuse it", r.inventedFailed)
+	list(fmt.Sprintf("Ten rounds of %d requests at the same moment did not get past the limit. If there is\nless time between the check and the write, it can still happen", raceRequests), r.raceHeld)
+	list("This test has only one processor (GOMAXPROCS=1), so requests at the same moment go\none after the other more often, and these attacks find less", r.raceOneCPU)
+	list("One user sent all of these requests. An application may let in only one request of a\nuser at a time, and then nothing shows whether the limit holds between users. Name a\nsecond user in Race.Actors", r.raceOneUser)
+	if r.logUntried {
+		b.WriteString("\nNot tried here whether a secret is in the log. Prove tries it.\n")
+	}
+	list("Looked for these in the log, whole and in the usual forms. A part of one, and other\nplaces such as a file or another service, were not looked at", r.logLooked)
+	list(fmt.Sprintf("Not looked for in the log, because these are shorter than %d characters in this test", shortestSecret), r.logShort)
+	list("Not looked for in the log, because several users have the same, or it is the name or\nthe Sees of one", r.logPublic)
+	list("The password of these login forms is not known, so nobody looked for it in the log.\nSet Request.AccountIn and PasswordIn", r.logNoPassword)
+	if r.logCut {
+		b.WriteString("\nThe log does not end with a whole line. If it is written through a buffer, let Log flush\nthat first: a secret may be in the part that is missing.\n")
+	}
 	list("Skipped, as NotChecked says", r.skipped)
 	list("Skipped, although every answer has it. NotChecked may not need it", r.skippedGood)
 	list("The session cookie has no Secure here. That is right only without HTTPS:\nsee Target.WithHTTPS", r.notSecure)
@@ -504,6 +528,7 @@ func (f *finding) write(b *strings.Builder) {
 	line(label, f.evidence)
 	line("note", f.perhapsRefused())
 	line("note", f.group)
+	line("note", f.aside)
 	line("baseline", f.inFile)
 	line("repeat", f.repeat)
 	line("routes", strings.Join(f.routes, ", "))

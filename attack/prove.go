@@ -23,7 +23,7 @@ import (
 // about a defence that is not guarded.
 //
 // Build may call t.Parallel. The applications are then built and attacked at the same time, so
-// each needs its own data, such as a database of its own.
+// each needs its own data, such as a database and a log of its own.
 //
 // Build must fail for a name that it does not know. Keep the code that removes
 // a defence in a _test.go file, so that it is never part of the real program.
@@ -49,6 +49,8 @@ func Prove(t *testing.T, build func(t *testing.T, off string) Spec, defences ...
 	}
 	var mu sync.Mutex
 	var noticed []string // routes
+	races := raceProofs{full: full}
+	t.Cleanup(func() { races.say(t) })
 	// A build may call t.Parallel. Its part of the test then goes on after Prove has returned.
 	t.Cleanup(func() {
 		if rest := slices.DeleteFunc(slices.Clone(full.attacked), func(s string) bool { return slices.Contains(noticed, s) }); len(rest) > 0 {
@@ -63,9 +65,12 @@ func Prove(t *testing.T, build func(t *testing.T, off string) Spec, defences ...
 			}
 			mu.Lock()
 			for _, f := range r.proving(full) {
-				note(&noticed, f.route)
+				if f.id != secretInLog { // its route is only that of LoginCheck
+					note(&noticed, f.route)
+				}
 			}
 			mu.Unlock()
+			races.add(r.proving(full))
 			unproven := func(why string) {
 				t.Helper()
 				t.Errorf("\nUNPROVEN  %s: %s\n\n%s", d, why, r)
@@ -82,6 +87,9 @@ func Prove(t *testing.T, build func(t *testing.T, off string) Spec, defences ...
 				unproven(notJudged)
 			default:
 				why := unguarded(trace, r.ranInAttacks().all())
+				if names := r.ran[inRace].all(); len(names) > 0 && len(r.ranInAttacks().all()) == 0 {
+					why = onlyRaced(names)
+				}
 				t.Errorf("\nUNGUARDED  %s: %s", d, why)
 				summarize(t, wholeTest(t), r, "UNGUARDED  "+shortLine(d, mostInName)+": "+why)
 			}
@@ -116,6 +124,41 @@ func unguarded(trace *Trace, ran []string) string {
 		text += "\n  Nothing reported itself to Spec.Trace. If the code in its place calls Ran, no attack reached it."
 	}
 	return text
+}
+
+// onlyRaced is what unguarded says if the code in place of a defence was reached by the requests at the
+// same moment, and by no other attack.
+func onlyRaced(names []string) string {
+	return "the attacks do not succeed without it either\n" +
+		"  Requests at the same moment reached the code in its place " + inParens(names) + ", but the limit held all the same.\n" +
+		"  If there is little time between the check and the write, let that code wait there, for example 5 ms."
+}
+
+// raceProofs remembers on which routes the loss of a lock was noticed. Builds may run at the same time.
+type raceProofs struct {
+	full   *report
+	mu     sync.Mutex
+	routes []string
+}
+
+func (p *raceProofs) add(by []*finding) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, f := range by {
+		if f.id == limitOverrun {
+			note(&p.routes, f.route)
+		}
+	}
+}
+
+// say lists the limits that may hold for another reason than that the attack works.
+func (p *raceProofs) say(t *testing.T) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if rest := slices.DeleteFunc(slices.Clone(p.full.raced), func(s string) bool { return slices.Contains(p.routes, s) }); len(rest) > 0 {
+		t.Logf("\nThe limit in Races on these routes was not proven: take its lock out in %s. If\nthat is done and nothing was noticed, the time between the check and the write may be too short:\n  %s",
+			t.Name(), strings.Join(rest, "\n  "))
+	}
 }
 
 // proveComplete attacks the complete application. It returns nil, after failing the test, if

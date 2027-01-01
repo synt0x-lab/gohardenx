@@ -2,6 +2,7 @@ package attack
 
 import (
 	"html"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -122,6 +123,13 @@ func (r *runner) openPage(pl plan, page, name string) (pattern, Request, Params,
 	}
 	if of.request.Params == nil {
 		of.request.Params = pl.request.Params
+	}
+	if pl.fresh != nil {
+		of.request.Params = maps.Clone(of.request.Params)
+		if of.request.Params == nil {
+			of.request.Params = Params{}
+		}
+		maps.Copy(of.request.Params, pl.fresh)
 	}
 	values, missing := of.resolve(created)
 	if missing != "" {

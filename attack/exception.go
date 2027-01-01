@@ -32,8 +32,8 @@ type Exception struct {
 	// the line to copy.
 	//
 	// This is so for GHX-ACCESS-05 and 06, GHX-BODY-01, GHX-COOKIE-01 to 03, GHX-CORS-01 and 02,
-	// GHX-CSRF-01 and 02, GHX-HOST-01, GHX-LINK-01, GHX-LOGIN-01 and 02, GHX-MASS-01,
-	// GHX-METHOD-01 and GHX-REDIRECT-01. For GHX-ACCESS-01 to 04 and GHX-LINK-02, it is so if the
+	// GHX-CSRF-01 and 02, GHX-HOST-01, GHX-LINK-01, GHX-LOG-01, GHX-LOGIN-01 and 02, GHX-MASS-01,
+	// GHX-METHOD-01, GHX-RACE-01 and GHX-REDIRECT-01. For GHX-ACCESS-01 to 04 and GHX-LINK-02, it is so if the
 	// route is not a GET, because the attack may only show the object, or also change it. A GET
 	// that changes the object needs it too. It is also needed if a route has two findings with the
 	// same ID and the same actors.
@@ -50,7 +50,7 @@ var (
 	severalWays = []string{
 		mixedIDs, leakingList, unlimitedBody, foreignRead, foreignWrite, foreignHostAnswered, crossSiteWrite, subdomainWrite,
 		withoutRightCode, keptSession, knownAccount, extraField, otherMethod, openRedirect,
-		cookieScript, cookieSameSite, cookieSecure,
+		cookieScript, cookieSameSite, cookieSecure, limitOverrun, secretInLog,
 	}
 	severalOnWrites = []string{visitorGetsIn, roleMissing, ownerRole, foreignObject, foreignCode}
 )

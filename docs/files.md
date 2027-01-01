@@ -86,7 +86,7 @@ gohardenx: 0 broken, 0 inconclusive, 38 checks held, 2 accepted by the baseline
 
   If the request can later also store `admin`, that is a new finding. If somebody could see an object
   and can now change it, that is one too. If less succeeds than before, the test fails until you update the file.
-- **New attacks can begin to run,** with a new version of GoHardenX, or because you set `Hosts`, `Sessions`,
+- **New attacks can begin to run,** with a new version of GoHardenX, or because you set `Hosts`, `Sessions`, `Races`, `Log`,
   `AccountIn` or `access.Link`, or give the test an `attack.Server`. The test then fails once and asks for an update. That update accepts what these attacks find,
   and the date stays. It is also needed if they find nothing, so that they cannot be used to accept
   something later.
@@ -118,7 +118,7 @@ the others, such as `GHX-ACCESS-02`.
 
 ## Limits
 
-- **If you remove a setting, its attack does not run any more.** Without `Hosts`, `Disable`, `TakeRole` or `Extra`, for example,
+- **If you remove a setting, its attack does not run any more.** Without `Hosts`, `Races`, `Log`, `Disable`, `TakeRole` or `Extra`, for example,
   the test can stay green, and neither file changes, unless the baseline has a finding of that attack. Only the
   lists in the report show it.
 - For `GHX-LINK-01`, the baseline has the users and the wrong codes, but not which user got in with which code. If

@@ -146,7 +146,7 @@ func (r *runner) sessionActor(s Session) *Actor {
 	return r.actor(s.Actor)
 }
 
-// notTried returns the IDs of attacks that nothing in Sessions, Requests, Rules or Hosts asks for.
+// notTried returns the IDs of attacks that nothing in Sessions, Requests, Rules, Hosts, Races or Log asks for.
 func (s Spec) notTried() []string {
 	var out []string
 	for id, wanted := range map[string]func(Session) bool{
@@ -174,6 +174,12 @@ func (s Spec) notTried() []string {
 	}
 	if len(s.Hosts) == 0 {
 		out = append(out, foreignHostAnswered)
+	}
+	if len(s.Races) == 0 {
+		out = append(out, limitOverrun)
+	}
+	if s.Log == nil {
+		out = append(out, secretInLog)
 	}
 	if s.Target.server == nil || s.skipReason(SlowClients) != "" {
 		out = append(out, slowHeaders, slowBody, slowAnswer, idleClient)
@@ -204,6 +210,7 @@ func (r *runner) attackSessions() {
 	for _, attack := range []func(Session, *Actor){r.attackEndOthers, r.attackDisable, r.attackTakeRole, r.attackSignIn, r.attackLogout, r.attackExpire} {
 		for _, s := range r.spec.Sessions {
 			attack(s, r.sessionActor(s))
+			r.readLog()
 		}
 	}
 	for _, p := range r.spec.accountForms() {

@@ -114,13 +114,15 @@ func (f *finding) kind() attackKind {
 		return onCORS
 	case f.id == foreignHostAnswered:
 		return onHost
+	case f.id == limitOverrun:
+		return inRace
 	case f.id == openRedirect:
 		return onRedirect
 	case slices.Contains([]string{afterLogout, afterDisable, afterTakeRole, afterOthers, afterExpire, keptSession, knownAccount}, f.id):
 		return onSession
 	case f.id == storedPublic:
 		return signedInOnPublic
-	case f.perRoute, slices.Contains([]string{slowHeaders, slowBody, slowAnswer, idleClient}, f.id):
+	case f.perRoute, slices.Contains([]string{slowHeaders, slowBody, slowAnswer, idleClient, secretInLog}, f.id):
 		return ""
 	case f.id == withoutRightCode || f.id == foreignCode:
 		return withCode
