@@ -665,6 +665,7 @@ type ending struct {
 	actor    string // the one in Session, also for a new user
 	what     string // that should have ended it, such as "the logout"
 	evidence string
+	advised  bool // the evidence says how to repair it
 	repeat   string
 	within   time.Duration
 }
@@ -679,7 +680,7 @@ func (r *runner) judgeEnd(e ending, a afterwards, alive func() bool) {
 		return
 	case a.still:
 		f := proven(e.id, route)
-		f.evidence, f.repeat = e.evidence, e.repeat+" (credentials omitted)"
+		f.evidence, f.advised, f.repeat = e.evidence, e.advised, e.repeat+" (credentials omitted)"
 		if e.within > 0 {
 			f.evidence += "; that was later than Within allows, which is " + e.within.String()
 		}
@@ -762,7 +763,7 @@ func (r *runner) attackLogout(s Session, a *Actor) {
 	if _, token := n.creds.parts()[credential{"header", "Authorization"}]; token {
 		advice = "keep a list of ended tokens, or refuse those from before the logout; deleting the token in the browser is not enough"
 	}
-	r.afterEnd(ending{id: afterLogout, route: p, actor: a.Name, what: "the logout", within: s.Within,
+	r.afterEnd(ending{id: afterLogout, route: p, actor: a.Name, what: "the logout", within: s.Within, advised: true,
 		evidence: fmt.Sprintf("the logout was answered with %d, and %s still shows the text in Sees to the same login; %s%s", status, check, advice, r.maybeNothing(p, status)),
 		repeat:   p.String() + " as " + a.Name + ", then " + check + " with the same login"}, end, mine, routes,
 		overdue{id: afterLogout, actor: a, login: after, since: since, within: s.Within, what: "the logout", repeat: p.String() + " as " + a.Name, route: p.String(), unused: unused})
@@ -838,7 +839,7 @@ func (r *runner) attackDisable(s Session, like *Actor) {
 		return
 	}
 	end := r.watchEnd(func(int) string { return p.String() }, s.Within, []func() (bool, int, *problem){func() (bool, int, *problem) { return r.livesOn(n.session) }})[0]
-	r.judgeEnd(ending{id: afterDisable, route: p, actor: like.Name, what: "Disable", within: s.Within,
+	r.judgeEnd(ending{id: afterDisable, route: p, actor: like.Name, what: "Disable", within: s.Within, advised: true,
 		evidence: "Disable returned no error, and " + p.String() + " still shows the text in Sees to a login from before; end all sessions of the user, or look at the account in each request; " +
 			"if that page says that the account is disabled, it is a refusal: name it in Spec.Refusals",
 		repeat: p.String() + " as " + who + ", with a login from before Disable"}, end, func() bool { return r.getsAlong(like) })
@@ -1088,7 +1089,7 @@ func (r *runner) attackTakeRole(s Session, like *Actor) {
 	}
 	ends := r.watchEnd(func(i int) string { return names[i] }, s.Within, asks)
 	for i, at := range all {
-		r.judgeEnd(ending{id: afterTakeRole, route: at.plan.pattern, actor: like.Name, what: "TakeRole", within: s.Within,
+		r.judgeEnd(ending{id: afterTakeRole, route: at.plan.pattern, actor: like.Name, what: "TakeRole", within: s.Within, advised: true,
 			evidence: "TakeRole returned no error, and a login from before still opens the page; read the role anew in each request, or end all sessions of the user",
 			repeat:   names[i] + " as " + who + ", with a login from before TakeRole"}, ends[i], func() bool {
 			c, prob := r.enter(like, like.Name)

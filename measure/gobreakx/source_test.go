@@ -26,7 +26,7 @@ const (
 var current = flag.Bool("current", false, "the stored result must be from this source code, as a release needs")
 
 // lastResults are what a release publishes.
-var lastResults = []string{newerFile, newestFile, resultFile}
+var lastResults = []string{newerFile, newestFile, ninthFile, resultFile}
 
 // earlier reports whether a file has a measurement that was not the last one.
 func earlier(file string) bool {

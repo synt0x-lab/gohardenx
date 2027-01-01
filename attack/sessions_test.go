@@ -362,6 +362,7 @@ func TestSessions(t *testing.T) {
 			a := newLoginApp(t, token)
 			tt.fault(a)
 			r := check(a.spec())
+			wantRepair(t, r)
 			if len(r.findings) != 1 || r.findings[0].id != id || r.findings[0].route != tt.route || !slices.Equal(r.findings[0].actors, []string{"root"}) {
 				t.Errorf("%s: want only %s on %s for root, got:\n%s", kind, id, tt.route, r)
 			}

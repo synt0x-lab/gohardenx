@@ -162,6 +162,7 @@ func TestOverdueLogin(t *testing.T) {
 					a.keepsExpired = route
 				}
 				r := check(a.spec())
+				wantRepair(t, r)
 				if len(r.findings) != 1 || r.findings[0].id != id || r.findings[0].route != route || r.findings[0].verdict != broken {
 					t.Errorf("%s: want only %s on %s, got:\n%s", kind, id, route, r)
 				}
@@ -260,6 +261,7 @@ func TestOverdueOneCause(t *testing.T) {
 	a = newOverdueApp(t, false)
 	a.keepsExpired = account
 	r = check(a.spec())
+	wantRepair(t, r)
 	if len(r.findings) != 1 || r.findings[0].id != afterExpire || r.findings[0].route != account ||
 		!strings.Contains(r.String(), "every route that anna may use, with a login from before Expire: see the finding about it above") {
 		t.Errorf("LoginCheck forgets the time: want one finding and a line, got:\n%s", r)

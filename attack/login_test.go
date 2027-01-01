@@ -860,6 +860,7 @@ func TestAccounts(t *testing.T) {
 			s := a.spec()
 			s.Sessions = nil
 			r := check(s)
+			wantRepair(t, r)
 			if !nothingBut(r, broken, knownAccount, signingIn) || !strings.Contains(r.String(), tt.want) || !strings.Contains(r.String(), "How long the answers took was not compared") {
 				t.Errorf("%s, %q: want %q:\n%s", name, csrf, tt.want, r)
 			}
@@ -1286,6 +1287,7 @@ func TestAccountsReset(t *testing.T) {
 		leaveOut(&s, resetting)
 		r := check(s)
 		if tt.want != "" {
+			wantRepair(t, r)
 			if !nothingBut(r, broken, knownAccount, resetting) || !strings.Contains(r.String(), tt.want) || strings.Contains(r.String(), "wrong password") || strings.Contains(r.String(), "locks an account") {
 				t.Errorf("%s: want %q:\n%s", name, tt.want, r)
 			}

@@ -25,6 +25,7 @@ type finding struct {
 	id       string // of a proven one, see catalog
 	title    string
 	evidence string
+	advised  bool   // the evidence says how to repair it, so the report does not say it twice
 	aside    string // what may be another thing in the next run, so it is no part of the evidence
 	repeat   string
 	what     []string // exactly what succeeded, in words that stay the same, if the ID alone does not say it
@@ -531,7 +532,7 @@ func (f *finding) write(b *strings.Builder) {
 	line("note", f.aside)
 	line("baseline", f.inFile)
 	line("repeat", f.repeat)
-	if e := attackByID(f.id); e != nil && f.verdict == broken && f.exception == nil && !saysHow(f.id) {
+	if e := attackByID(f.id); e != nil && f.verdict == broken && f.exception == nil && !f.advised {
 		line("repair", e.Repair)
 	}
 	line("routes", strings.Join(f.routes, ", "))

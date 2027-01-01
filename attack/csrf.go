@@ -191,6 +191,7 @@ func (r *runner) judgeForged(pl plan, c cell, out, legit outcome) bool {
 	f.what = append([]string{with}, outcome{changed: out.changed}.did(p)...)
 	with = ". This was with " + with
 	advice := ". A SameSite cookie may keep a browser from sending this, which cannot be seen here; do not rely on it alone, and check Origin too, for example with http.CrossOriginProtection"
+	f.advised = !c.forged.cors
 	if c.forged.cors {
 		advice = ". The answer to OPTIONS had allowed this origin together with the login"
 	}

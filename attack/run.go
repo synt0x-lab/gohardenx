@@ -460,7 +460,7 @@ func noRules(routes, list []string) finding {
 		f.title = "1 route has no rule that says who may use it"
 	}
 	f.coverage, f.noRule, f.list = true, routes, list
-	f.evidence = "Rules has no entry for them, or one that grants nothing; copy the lines and replace access.Rule{}"
+	f.advised, f.evidence = true, "Rules has no entry for them, or one that grants nothing; copy the lines and replace access.Rule{}"
 	return f
 }
 
@@ -511,7 +511,7 @@ func (r *runner) attackMethod(p, like pattern, rule access.Rule) {
 		case res.status < 400:
 			f := proven(methodNoRule, p.String())
 			f.coverage = true
-			f.evidence = "the pattern is registered without a method, and the handler accepts this one; register it with a method"
+			f.advised, f.evidence = true, "the pattern is registered without a method, and the handler accepts this one; register it with a method"
 			if p.fallback {
 				f.evidence = "what no other route serves accepts this method too; refuse it there, or write a rule for it"
 			}

@@ -354,16 +354,6 @@ var repairs = map[string]string{
 	secretInLog:         "Log the method, path and status. Leave out headers, bodies and the query, or remove secrets first.",
 }
 
-// saysHow reports whether the evidence of this attack always says how to repair it, so that the report would
-// say it twice.
-func saysHow(id string) bool {
-	switch id {
-	case crossSiteWrite, subdomainWrite, getWrites, unlimitedBody, foreignHostAnswered, withoutRightCode, foreignCode, routeNoRule, methodNoRule:
-		return true
-	}
-	return slices.Contains([]string{"SESSION", "SLOW"}, middleOf(id))
-}
-
 func attackByID(id string) *entry {
 	for i := range catalog {
 		if catalog[i].ID == id {

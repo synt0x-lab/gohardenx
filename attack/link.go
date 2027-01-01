@@ -910,7 +910,7 @@ func (l *linkRun) report() {
 			with = string(t.by)
 		}
 		f.what, f.byShows = append(f.what, t.did...), t.how == provenByShows
-		f.evidence = "it opens with: " + t.names() + ". With " + with + ", " + t.how + ". " + advice
+		f.advised, f.evidence = true, "it opens with: "+t.names()+". With "+with+", "+t.how+". "+advice
 		for _, w := range t.codes {
 			f.what = append(f.what, string(w))
 		}
@@ -920,7 +920,7 @@ func (l *linkRun) report() {
 	if t := &l.foreign; len(t.codes) > 0 {
 		f := proven(foreignCode, p.String())
 		f.what, f.byShows = t.did, t.how == provenByShows
-		f.evidence = t.how + ", and every other wrong code was refused. Check that the code belongs to this " + object
+		f.advised, f.evidence = true, t.how+", and every other wrong code was refused. Check that the code belongs to this "+object
 		f.repeat = repeat("the code of another " + object)
 		t.report(r, f)
 	}

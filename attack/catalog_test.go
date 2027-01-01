@@ -142,13 +142,26 @@ func TestAttacksPage(t *testing.T) {
 	}
 }
 
-// inEvidence has the attacks whose evidence says how to repair it, and words from there. The report does not say
-// it twice.
-var inEvidence = map[string]string{
-	crossSiteWrite: "check Origin too", subdomainWrite: "check Origin too", getWrites: "use POST", unlimitedBody: "http.MaxBytesReader",
-	foreignHostAnswered: "refuse every host that is not yours", withoutRightCode: "Refuse when", foreignCode: "Check that the code belongs to this",
-	routeNoRule: "replace access.Rule{}", methodNoRule: "register it with a method",
-	slowHeaders: "Set ReadHeaderTimeout", slowBody: "Set ReadTimeout", slowAnswer: "Set WriteTimeout", idleClient: "Set IdleTimeout",
+// advice has all words with which evidence says how to repair something. The report does not say it twice.
+var advice = []string{
+	"check Origin too", "so use POST", "http.MaxBytesReader", "refuse every host that is not yours",
+	"Refuse when", "Check that the code belongs to this", "replace access.Rule{}", "register it with a method", "refuse it there",
+	"Set ReadHeaderTimeout", "Set ReadTimeout", "Set WriteTimeout", "Set IdleTimeout",
+	"end the session on the server", "keep a list of ended tokens", "end all sessions of the user", "compare the end of the login with the time",
+	"create a new session", "give the same answer to both", "Lock both",
+}
+
+// wantRepair fails unless each finding says how to repair it exactly once: in the evidence or in a line of its own.
+func wantRepair(t *testing.T, r *report) {
+	t.Helper()
+	for _, f := range r.findings {
+		var b strings.Builder
+		f.write(&b)
+		said := slices.ContainsFunc(advice, func(words string) bool { return strings.Contains(f.evidence, words) })
+		if got, want := strings.Contains(b.String(), "\n  repair:   "), f.verdict == broken && f.exception == nil && !said; got != want {
+			t.Errorf("a line with the repair: %t, want %t\n%s", got, want, b.String())
+		}
+	}
 }
 
 // The report says how to repair what is broken. That is no part of the evidence, which exceptions compare.
@@ -162,14 +175,19 @@ func TestRepairInTheReport(t *testing.T) {
 		var b strings.Builder
 		f := proven(e.ID, readDoc)
 		f.write(&b)
-		if got := strings.Contains(b.String(), "\n  repair:   "+e.Repair+"\n"); got == (inEvidence[e.ID] != "" || middleOf(e.ID) == "SESSION") {
-			t.Errorf("%s: %v\n%s", e.ID, got, b.String())
+		if got := strings.Contains(b.String(), "\n  repair:   "+e.Repair+"\n"); !got {
+			t.Errorf("%s:\n%s", e.ID, b.String())
 		}
-		b.Reset()
-		f.exception = &Exception{Until: "2027-01-31"}
-		f.write(&b)
-		if strings.Contains(b.String(), "repair:") {
-			t.Errorf("%s is accepted:\n%s", e.ID, b.String())
+		for _, not := range []func(*finding){
+			func(f *finding) { f.advised = true },
+			func(f *finding) { f.exception = &Exception{Until: "2027-01-31"} },
+		} {
+			f := proven(e.ID, readDoc)
+			not(&f)
+			b.Reset()
+			if f.write(&b); strings.Contains(b.String(), "repair:") {
+				t.Errorf("%s: nobody needs this line:\n%s", e.ID, b.String())
+			}
 		}
 	}
 	for _, f := range r.findings {
@@ -388,10 +406,8 @@ func TestEveryAttackSucceeds(t *testing.T) {
 			!strings.Contains(r.String(), "\nBROKEN  "+e.ID+"  ") {
 			t.Errorf("%s: the attack did not succeed:\n%s", e.ID, r)
 		}
+		wantRepair(t, r)
 		for _, f := range r.findings {
-			if words := inEvidence[f.id]; !strings.Contains(f.evidence, words) {
-				t.Errorf("%s: the report has no repair, and the evidence does not say %q: %q", f.id, words, f.evidence)
-			}
 			if !hasWhat(f) {
 				t.Errorf("%s: whether the ID says what succeeded is wrong: %q", f.id, f.what)
 			}

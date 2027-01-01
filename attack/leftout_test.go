@@ -199,6 +199,7 @@ func TestFallback(t *testing.T) {
 	wantTitles(t, "signed in only", shows(withFallback(access.SignedIn, frontPage), ""), attackByID(visitorGetsIn).Title)
 	r := wantTitles(t, "every method", shows(withFallback(access.Public, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "front page") }), ""),
 		slices.Repeat([]string{attackByID(methodNoRule).Title}, 4)...)
+	wantRepair(t, r)
 	if !strings.Contains(r.String(), "what no other route serves accepts this method too") || !strings.Contains(r.String(), "POST "+route.Fallback) {
 		t.Errorf("no advice:\n%s", r)
 	}

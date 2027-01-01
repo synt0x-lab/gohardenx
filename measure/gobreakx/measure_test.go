@@ -28,8 +28,10 @@ func (r *recorder) Log(args ...any)              { r.text += fmt.Sprint(args...)
 func (r *recorder) Errorf(f string, args ...any) { r.text += fmt.Sprintf(f, args...) }
 
 func TestMeasure(t *testing.T) {
-	if absent(newestFile) && !*write {
-		t.Fatal(newestFile + " is not there, and without -write the first result would be lost")
+	for _, file := range []string{newestFile, ninthFile} {
+		if absent(file) && !*write {
+			t.Fatal(file + " is not there, and without -write the first result would be lost")
+		}
 	}
 	m := measurement{
 		About:     "What gohardenx finds in gobreakx. The same authors wrote both, so this is a regression measurement and no independent evidence.",
@@ -37,8 +39,8 @@ func TestMeasure(t *testing.T) {
 		Gohardenx: "unreleased", Source: sourceHash(t), Gobreakx: version, Images: images, Database: mysqlImage, Go: runtime.Version(),
 		Seconds: map[string]int{}, Summary: map[string]string{}, Counts: map[string]int{},
 	}
-	variants, specs := []string{"vulnerable", "secure"}, []string{mainSpec, draftSpec, hostSpec}
-	var measured [2][3]struct { // by image and Spec
+	variants, specs := []string{"vulnerable", "secure"}, []string{mainSpec, draftSpec, hostSpec, raceSpec, logSpec}
+	var measured [2][5]struct { // by image and Spec
 		run
 		seconds int
 	}
@@ -48,8 +50,8 @@ func TestMeasure(t *testing.T) {
 			t.Run(variant, func(t *testing.T) {
 				t.Parallel()
 				env := start(t, images[variant])
-				main, drafts, hosts := newSpecs(t, env, routesOf(t, variant))
-				for j, spec := range []attack.Spec{main, drafts, hosts} {
+				main, drafts, hosts, races, log := newSpecs(t, env, routesOf(t, variant))
+				for j, spec := range []attack.Spec{main, drafts, hosts, races, log} {
 					if err := nothingAccepted(spec); err != nil {
 						t.Fatal(err)
 					}
@@ -67,11 +69,18 @@ func TestMeasure(t *testing.T) {
 		return
 	}
 	runs, seconds, answers := map[string]map[string]run{}, map[string]map[string]int{}, map[string]map[string]int{}
+	texts, ninthSeconds := map[string]map[string]string{}, map[string]map[string]int{}
 	for i, variant := range variants {
 		runs[variant], seconds[variant], answers[variant] = map[string]run{}, map[string]int{}, foreign[i]
+		texts[variant], ninthSeconds[variant] = map[string]string{}, map[string]int{}
 		for j, spec := range specs {
+			if spec == raceSpec || spec == logSpec { // they have a result of their own
+				texts[variant][spec], ninthSeconds[variant][spec] = measured[i][j].text, measured[i][j].seconds
+				continue
+			}
 			runs[variant][spec], seconds[variant][spec] = measured[i][j].run, measured[i][j].seconds
 		}
 	}
+	concludeNinth(t, m, texts, ninthSeconds, ninthFile, *write && absent(ninthFile)) // first, so that nothing below can lose it
 	conclude(t, m, runs, seconds, answers, slices.Collect(maps.Keys(rules())), files{resultFile, newerFile, newestFile}, *write)
 }

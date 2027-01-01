@@ -215,7 +215,7 @@ func (r *runner) judgeSlow(p pattern, client slowClient, got slowResult, s *http
 	switch got.how {
 	case waitsForEver:
 		f := proven(client.id, p.String())
-		f.evidence = "the server waited, and had set no time limit. " + client.advice
+		f.advised, f.evidence = true, "the server waited, and had set no time limit. "+client.advice
 		f.repeat = "over a connection of your own, without a login: " + p.String() + ", " + client.repeat
 		r.report.add(f, "", "", 0)
 	case hasLimit:

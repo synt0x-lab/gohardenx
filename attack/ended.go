@@ -264,7 +264,7 @@ func (r *runner) attackExpire(s Session, a *Actor) {
 	clear(r.alive) // the other logins of the user are over, too
 	end := r.watchEnd(func(int) string { return p.String() }, s.Within, []func() (bool, int, *problem){func() (bool, int, *problem) { return r.livesOn(n.session) }})[0]
 	repeat := "Expire for " + a.user()
-	r.afterEnd(ending{id: afterExpire, route: p, actor: a.Name, what: "Expire", within: s.Within,
+	r.afterEnd(ending{id: afterExpire, route: p, actor: a.Name, what: "Expire", within: s.Within, advised: true,
 		evidence: "Expire returned no error, and " + p.String() + " still shows the text in Sees to a login from before; compare the end of the login with the time in each request",
 		repeat:   p.String() + " as " + a.Name + ", with a login from before Expire"}, end, mine, routes,
 		overdue{id: afterExpire, actor: a, login: n.session, since: since, within: s.Within, what: "Expire", repeat: repeat, route: p.String(), unused: unused})

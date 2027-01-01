@@ -622,9 +622,11 @@ We ran GoHardenX against [GoBreakX](https://github.com/synt0x-lab/gobreakx-vulne
 - The attacks that are new in v0.3 find three more cases: a login that tells which accounts exist, a login that
   keeps a known session ID, and a draft that opens with a broken code.
   **We knew these three when we designed the attacks,** and our test names the form and the page.
-- The other 43 cases are out of scope (30) or traps (13). A trap is safe code that looks insecure.
-  GoHardenX does not test what these 13 are about yet, so they say nothing about false alarms.
-  The secure twin does: see the next line.
+- The attacks that are new in v0.9 find three more: a last seat that is sold twice, a coupon that is used too often, and
+  logins in the log. **We knew these three too.** Our test creates the seat and the coupon, counts in the database, and hands
+  over the log.
+- The other 40 cases are out of scope (27) or traps (13). A trap is safe code that looks insecure. GoHardenX tests what one of
+  these 13 is about, a check-in that looks like a race, and did not report it. The other 12 say nothing about false alarms.
 - In the secure twin, nothing was broken. There is one route that GoHardenX cannot judge.
 
 **The same authors wrote both programs, knew the cases, and used them to develop GoHardenX.** So this shows
@@ -634,7 +636,7 @@ whether GoHardenX gets worse from one version to the next. It does not show what
 ## Limits
 
 - It is as good as your list of routes and your rules.
-- An attack sends one request after another. It does not look for races.
+- It sends requests at the same moment only for the limits in `Spec.Races`. It does not look for other races.
 - The slow clients ask only for the page in `LoginCheck`, without a login and over HTTP/1.1. The report shows the limits of
   the server, but not whether they are short enough for you.
 - It does not check whether stored data turns into other data later. The

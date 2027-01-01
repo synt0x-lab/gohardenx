@@ -1,0 +1,27 @@
+{
+  "written": "2027-01-01T14:42:56+01:00",
+  "about": "What v0.9 is expected to find in gobreakx 0.1.8. Written from reading the code of both images, before the first run of v0.9 against them, and not changed since. The other files with expectations stay as they are. found: the attack is reported on the route, for this limit or this secret. held: the attack ran, and the report says that it did not get through.",
+  "gobreakx": "0.1.8",
+  "before": {"gohardenx": "v0.8.1", "gohardenx_source_sha256": "c7c0ad186ebcbad72f77c641e2d5141459e9943ef6b8484c598c16caba989b6a"},
+  "attacks": [
+    {"case": "VA-AUDIT-02", "attack": "GHX-LOG-01", "spec": "log", "route": "GET /api/v1/me", "about": "cookie session", "configuration": "Spec.Log, which reads what the container wrote", "expect": {"vulnerable": "found", "secure": "held"},
+      "why": "The vulnerable image logs each request with all headers, and Cookie is one of them. The secure one logs the method, the path, the status and the time."},
+    {"case": "VA-RACE-01", "attack": "GHX-RACE-01", "spec": "races", "route": "POST /api/v1/events/{eventId}/tickets", "about": "at most 1", "configuration": "a Race: an event with one seat, and Count reads the tickets from the database", "expect": {"vulnerable": "found", "secure": "held"},
+      "why": "The vulnerable image counts the tickets and then inserts one, in two statements. The secure one takes the seat with one conditional UPDATE, in the transaction that inserts the ticket."},
+    {"case": "VA-RACE-02", "attack": "GHX-RACE-01", "spec": "races", "route": "POST /api/v1/events/{eventId}/tickets", "about": "at most 3", "configuration": "a Race: a coupon for three, and Count reads the free tickets from the database", "expect": {"vulnerable": "found", "secure": "held"},
+      "why": "The vulnerable image reads a number in memory, and adds one to it after the ticket is stored. The secure one takes a use with one conditional UPDATE."},
+    {"case": "VA-RACE-03", "attack": "GHX-RACE-01", "spec": "races", "route": "POST /api/v1/orgs/{org}/checkin", "about": "at most 1", "configuration": "a Race: a sold ticket, and Count reads the entries that say ticket.checked_in from the database", "expect": {"vulnerable": "held", "secure": "held"},
+      "why": "A trap. Both images look at the status first, which looks like a race. But the UPDATE asks for the status again, and the entry is only written if it changed a row. The status of the ticket is the same after one check-in and after two, so Count does not read that."}
+  ],
+  "summary": {
+    "vulnerable": {"main": "11 broken, 2 inconclusive", "drafts": "1 broken, 0 inconclusive, 42 checks held", "hosts": "2 broken, 0 inconclusive, 9 checks held", "races": "3 broken, 0 inconclusive", "log": "2 broken, 0 inconclusive"},
+    "secure": {"main": "0 broken, 1 inconclusive", "drafts": "0 broken, 0 inconclusive, 74 checks held", "hosts": "0 broken, 0 inconclusive, 11 checks held", "races": "0 broken, 0 inconclusive", "log": "0 broken, 0 inconclusive"}
+  },
+  "also_found": {
+    "why": "VA-CORS-01 is on every route of the API, and both new Specs need GET /api/v1/me. The main Spec finds it there as before.",
+    "vulnerable": [{"spec": "races", "attack": "GHX-CORS-01", "route": "GET /api/v1/me"}, {"spec": "log", "attack": "GHX-CORS-01", "route": "GET /api/v1/me"}],
+    "secure": []
+  },
+  "older_attacks_that_try_more": "v0.9 sends a login from before the logout to each route, and an invented session ID also to writes. Both images look for the session in the database on each request, and the logout deletes it. So all of that is refused, and the main Spec has more checks that held than v0.8.1 had: more than 712 and more than 719. How many is not predicted. The Specs of the drafts and the hosts have no logout and no write, so their numbers stay.",
+  "everything_else": "As expected-0.8.json says."
+}
