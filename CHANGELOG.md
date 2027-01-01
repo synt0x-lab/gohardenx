@@ -39,6 +39,16 @@ The old names are gone. The files of a snapshot and of a baseline keep their for
 
 Both attacks are new settings, so they change nothing until you use them. A baseline then needs one update.
 
+- **The report says how to repair what is broken,** in the new line `repair`, if `evidence` does not say it already.
+  [docs/attacks.md](docs/attacks.md) is a new page with every attack, and `attacks.json` has the new field `repair`. The line
+  `evidence` stays as it was, so exceptions and a baseline still fit.
+- **`GOHARDENX_SARIF`** is a variable with the full path of a folder. Each test then writes its findings there in SARIF 2.1.0. If
+  something was not judged, the name of the file ends in `.partial.sarif`, and it must be uploaded as a partial result.
+- **`WriteAgentRules`** writes rules for coding agents into a new file, such as `AGENTS.md`. It never changes a file that
+  exists.
+- **The file of `WriteStarter` has more samples in comments:** `Snapshot`, `Sessions`, `Races`, `Log`, `Hosts` and a test with
+  `ProveRoutes`.
+
 ### Changed
 
 - **`GHX-SESSION-01` tries the login from before the logout on each route** that let its user in before, and not only on

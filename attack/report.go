@@ -531,6 +531,9 @@ func (f *finding) write(b *strings.Builder) {
 	line("note", f.aside)
 	line("baseline", f.inFile)
 	line("repeat", f.repeat)
+	if e := attackByID(f.id); e != nil && f.verdict == broken && f.exception == nil && !saysHow(f.id) {
+		line("repair", e.Repair)
+	}
 	line("routes", strings.Join(f.routes, ", "))
 	if f.exception != nil {
 		name := "until"

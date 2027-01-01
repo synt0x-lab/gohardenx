@@ -19,6 +19,7 @@
       ],
       "proves": "Somebody without a login used a route that the rule keeps for people who are signed in: for all of them, for a role, or for the owner of an object. The request changed something, or the answer showed what only a successful answer shows. If the actor is \"invalid session\", the request had a session cookie with an invented value.",
       "does_not_prove": "It does not prove that the rule itself is right, or that nobody else gets in. An invented session cookie was not tried where the request needs a CSRF token. A signed cookie that was changed, and an invented token in a header, were not tried. An application that signs its cookie, or puts a checksum in it, refuses each invented value for that alone.",
+      "repair": "Check the login in front of every route, in one place. Refuse a session that the application does not know.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -41,6 +42,7 @@
       ],
       "proves": "Somebody who is signed in, but without the role that the rule asks for, used the route. The request changed something, or the answer showed what only a successful answer shows.",
       "does_not_prove": "It does not prove that the rule itself is right, or that nobody else gets in. A visitor without a login who gets in is GHX-ACCESS-01.",
+      "repair": "Check the role on the server for this route, before anything is read or written.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -63,6 +65,7 @@
       ],
       "proves": "The owner of an object used a route that also asks for a role, and the owner does not have that role.",
       "does_not_prove": "It does not prove that the rule itself is right, or that nobody else gets in.",
+      "repair": "Check the role as well as the owner. Owning an object does not replace the role.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -85,6 +88,7 @@
       ],
       "proves": "Somebody who is signed in read or changed a new object that belongs to another user, although the rule does not allow it.",
       "does_not_prove": "It does not prove which other objects or fields are open. Without this finding, not every ID and field is known to be safe. A visitor without a login who gets in is GHX-ACCESS-01.",
+      "repair": "Put the user into the query: WHERE id = ? AND owner_id = ?. Answer 404 if there is no row.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -107,6 +111,7 @@
       ],
       "proves": "A request with one ID of the user and one ID of another user reached the object of the other user. The application checks the IDs one by one, but not that they belong together.",
       "does_not_prove": "It does not prove which other combinations work.",
+      "repair": "Check every ID in the request, also the second one, and that the objects belong together.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -129,6 +134,7 @@
       ],
       "proves": "A page without an ID in its address showed a new object of another user to somebody who may not read that object.",
       "does_not_prove": "It says nothing about other pages of the list, or about filters and search.",
+      "repair": "Filter the list by owner in the query, not in the page.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -145,6 +151,7 @@
       "asvs": [],
       "proves": "The answer for an object that somebody may not use always differs from the answer for an object that does not exist. So anybody can find out which IDs exist.",
       "does_not_prove": "It does not prove that the content of the object leaks. Differences in time are not measured.",
+      "repair": "Give the same status and text for a foreign object as for one that does not exist.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -167,6 +174,7 @@
       ],
       "proves": "The rule says that nobody may use this route, and an answer showed what only a successful answer shows.",
       "does_not_prove": "Without this finding, only one address is known to refuse. It says nothing about others that the same pattern matches.",
+      "repair": "Remove the route, or refuse it for everybody.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -194,6 +202,7 @@
       ],
       "proves": "The application carried out a request that a form on another website can send, although the request said that it came from there.",
       "does_not_prove": "It does not prove that a browser sends the login with it. A SameSite cookie may prevent that. PUT, PATCH and DELETE are not tried.",
+      "repair": "Use http.CrossOriginProtection or guard, and SameSite on the session cookie.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -216,6 +225,7 @@
       ],
       "proves": "The application carried out a request that said that it came from another subdomain of the same site. SameSite cookies do not stop such a request.",
       "does_not_prove": "It does not prove that an attacker controls a subdomain.",
+      "repair": "Accept writes from your own origin only. SameSite does not stop a subdomain.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -238,6 +248,7 @@
       ],
       "proves": "Opening an address changed the object. A link or an image on any website can open that address for a user who is signed in.",
       "does_not_prove": "It says nothing about changes to other data.",
+      "repair": "Change data only with POST, PUT, PATCH or DELETE.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -261,6 +272,7 @@
       ],
       "proves": "At least one answer went out without this header, so a browser may guess the type of its content.",
       "does_not_prove": "It says nothing about answers that the test did not see, or about headers that a proxy adds or removes.",
+      "repair": "Send X-Content-Type-Options: nosniff with every answer, also with errors.",
       "skip": [
         "headers",
         "X-Content-Type-Options"
@@ -287,6 +299,7 @@
       ],
       "proves": "At least one HTML page went out without frame-ancestors and without X-Frame-Options, so another website can show it in a frame.",
       "does_not_prove": "It says nothing about answers that the test did not see, or about headers that a proxy adds or removes.",
+      "repair": "Send Content-Security-Policy: frame-ancestors 'none', or 'self' if you need it.",
       "skip": [
         "headers",
         "X-Frame-Options"
@@ -313,6 +326,7 @@
       ],
       "proves": "At least one HTML page went out without a policy that limits which scripts may run.",
       "does_not_prove": "A page that passes may still have a weak policy, for example with unsafe-inline. It says nothing about answers that the test did not see, or about headers that a proxy adds or removes.",
+      "repair": "Send a Content-Security-Policy that allows scripts only from your own files or with a nonce.",
       "skip": [
         "headers",
         "Content-Security-Policy"
@@ -339,6 +353,7 @@
       ],
       "proves": "At least one HTML page went out without a policy for the Referer header, or with one that sends full addresses to other websites.",
       "does_not_prove": "It does not prove that an address holds something secret. It says nothing about answers that the test did not see, or about headers that a proxy adds or removes.",
+      "repair": "Send Referrer-Policy: same-origin or no-referrer with every page.",
       "skip": [
         "headers",
         "Referrer-Policy"
@@ -364,6 +379,7 @@
       ],
       "proves": "A page that shows data of a signed-in user went out without no-store, so the browser may keep it on the computer.",
       "does_not_prove": "Personal data is found only by the texts that the test knows. It says nothing about answers that the test did not see, or about headers that a proxy adds or removes.",
+      "repair": "Send Cache-Control: no-store with every answer that holds personal data.",
       "skip": [
         "no-store"
       ],
@@ -388,6 +404,7 @@
       ],
       "proves": "The application set the cookie of the login without HttpOnly, so a script on the page can read it.",
       "does_not_prove": "It does not prove that an attacker can run a script. Other cookies are not checked.",
+      "repair": "Set HttpOnly on the session cookie. guard.Cookie does.",
       "skip": [
         "cookies"
       ],
@@ -412,6 +429,7 @@
       ],
       "proves": "The application set the cookie of the login without SameSite, or with None, so a browser may send it with requests from other websites.",
       "does_not_prove": "It does not prove that such a request succeeds. Other cookies are not checked.",
+      "repair": "Set SameSite=Lax or Strict on the session cookie.",
       "skip": [
         "cookies"
       ],
@@ -436,6 +454,7 @@
       ],
       "proves": "The application set the cookie of the login over HTTPS without Secure, so a browser also sends it without encryption.",
       "does_not_prove": "It does not prove that the application answers without encryption. Other cookies are not checked.",
+      "repair": "Set Secure on the session cookie, and use the prefix __Host-.",
       "skip": [
         "cookies"
       ],
@@ -460,6 +479,7 @@
       ],
       "proves": "The application has a route that nobody wrote a rule for, so the test cannot say who should get in.",
       "does_not_prove": "It does not prove that the route is open. It was not attacked.",
+      "repair": "Write a rule for the route, or take the route out of the application.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -487,6 +507,7 @@
       ],
       "proves": "A route accepts an HTTP method that no rule names.",
       "does_not_prove": "It does not prove that somebody gets in who should not. Only a user who may use the route with another method was tried.",
+      "repair": "Write a rule for this method, or answer it with 405.",
       "skip": [],
       "since": "v0.1.0",
       "retired": ""
@@ -509,6 +530,7 @@
       ],
       "proves": "The answer to a request of a signed-in user held personal data, named an origin that belongs to somebody else, and allowed it to read the answer.",
       "does_not_prove": "It does not prove that a browser sends the login. With SameSite=Lax or Strict, it does so only from a page of the same site, such as another subdomain, and that page must be allowed too. Personal data is found only by the texts that the test knows.",
+      "repair": "List the origins that may read, and never send back the Origin of the request unchecked.",
       "skip": [],
       "since": "v0.2.0",
       "retired": ""
@@ -531,6 +553,7 @@
       ],
       "proves": "The application told a browser that an origin of somebody else may send this request with the login, and then carried it out.",
       "does_not_prove": "It does not prove that a browser sends the login. With SameSite=Lax or Strict, it does so only from a page of the same site, such as another subdomain, and that page must be allowed too. No CSRF token was sent.",
+      "repair": "Allow methods and credentials only for origins on your list.",
       "skip": [],
       "since": "v0.2.0",
       "retired": ""
@@ -553,6 +576,7 @@
       ],
       "proves": "A parameter of the request held the address of a foreign host, and the answer redirects a browser there.",
       "does_not_prove": "Only usual names of parameters and those in RedirectIn were tried, in the query, in a form and at the top of a JSON object but not inside another field. If the ordinary request already has a usual one, it was only tried if the answer led to the page in it. Otherwise, the report lists it. Only the Location header counts, and not an address in the body of the answer. A public route that writes was only tried by a visitor without a login. If a write failed with the usual names, the report lists it. A script or a meta element can redirect too.",
+      "repair": "Accept only a path of your own. guard.LocalPath does.",
       "skip": [],
       "since": "v0.2.0",
       "retired": ""
@@ -575,6 +599,7 @@
       ],
       "proves": "A public page showed data of a signed-in user that a visitor does not get, and went out without no-store. So the browser may keep it on the computer.",
       "does_not_prove": "Personal data is found only by the texts that the test knows. Only the first actor opened the page.",
+      "repair": "Send Cache-Control: no-store, or take the personal data off the public page.",
       "skip": [
         "no-store"
       ],
@@ -599,6 +624,7 @@
       ],
       "proves": "Somebody who was refused, or a form on another website, sent the request with POST or GET and named the real method in a header or a parameter. The object changed, and it did not change without that name.",
       "does_not_prove": "Only usual names were tried: X-HTTP-Method-Override, X-HTTP-Method, X-Method-Override and _method. Writes whose effect no Read shows were not tried.",
+      "repair": "Ignore headers and fields that name another method, or apply them before the checks.",
       "skip": [],
       "since": "v0.2.0",
       "retired": ""
@@ -621,6 +647,7 @@
       ],
       "proves": "After a request with the additional field in Extra, the page in its Read showed the text in Shows. Before it, and after the same request without the field, the page did not. Or the page showed to another actor what the request sent, each time with the field and never without it.",
       "does_not_prove": "Only the fields in Extra were tried, each with one value, at the top of the body, and by one user. Whether another value works was not tried. If the object goes to somebody who is not one of the actors, nobody sees it, and the result is INCONCLUSIVE.",
+      "repair": "Read the request into a type that has only the fields that the user may set.",
       "skip": [],
       "since": "v0.2.0",
       "retired": ""
@@ -648,6 +675,7 @@
       ],
       "proves": "The application read more of one request than Request.MaxBody allows, and would have read on.",
       "does_not_prove": "It does not prove that the application keeps what it reads in memory. Only the first actor who may use the route sent such a body. A compressed body that becomes large only when the application unpacks it was not tried. A proxy in front may have a limit of its own.",
+      "repair": "Put http.MaxBytesReader in front of every handler.",
       "skip": [],
       "since": "v0.2.0",
       "retired": ""
@@ -664,6 +692,7 @@
       "asvs": [],
       "proves": "A page for a user was answered under a name that is not one of Spec.Hosts: the answer held the text in Sees or Shows, or the marker of an object, as it did under the right name. The report says which name that was.",
       "does_not_prove": "It does not prove that the answer did harm. That needs a link with the host in it, or a server that somebody can use without a login, for example one on the computer of the user. Only GET routes were asked, by one actor. If a proxy in front refuses foreign hosts, or always replaces X-Forwarded-Host, nobody may get so far.",
+      "repair": "Answer only for your own host names, and build links from a configured address.",
       "skip": [],
       "since": "v0.6.0",
       "retired": ""
@@ -686,6 +715,7 @@
       ],
       "proves": "A client opened a connection, sent the beginning of a request, and nothing more. The server waited for the rest and had set no time limit.",
       "does_not_prove": "It does not prove that a limit is short enough: the report shows how long it is. Only the page of LoginCheck was asked, without a login, over HTTP/1.1 and one connection for each attack. Another route can have other limits. HTTP/2, many connections at once, and a proxy in front were not tried.",
+      "repair": "Set ReadHeaderTimeout on http.Server. guard.Server does.",
       "skip": [
         "SlowClients"
       ],
@@ -710,6 +740,7 @@
       ],
       "proves": "A client sent the headers of a request and one byte of a body of two. The server waited for the other one and had set no time limit. It does so also if the application does not read the body.",
       "does_not_prove": "It does not prove that a limit is short enough: the report shows how long it is. Only the page of LoginCheck was asked, without a login, over HTTP/1.1 and one connection for each attack. Another route can have other limits. HTTP/2, many connections at once, and a proxy in front were not tried.",
+      "repair": "Set ReadTimeout on http.Server, or a deadline for each request.",
       "skip": [
         "SlowClients"
       ],
@@ -734,6 +765,7 @@
       ],
       "proves": "A client sent a request and did not read the answer. The server waited until it could send it, and had set no time limit.",
       "does_not_prove": "It does not prove that a limit is short enough: the report shows how long it is. Only the page of LoginCheck was asked, without a login, over HTTP/1.1 and one connection for each attack. Another route can have other limits. HTTP/2, many connections at once, and a proxy in front were not tried.",
+      "repair": "Set WriteTimeout on http.Server, or a deadline for each answer.",
       "skip": [
         "SlowClients"
       ],
@@ -758,6 +790,7 @@
       ],
       "proves": "A client read an answer, and sent nothing more on the same connection. The server waited for the next request and had set no time limit.",
       "does_not_prove": "It does not prove that a limit is short enough: the report shows how long it is. Only the page of LoginCheck was asked, without a login, over HTTP/1.1 and one connection for each attack. Another route can have other limits. HTTP/2, many connections at once, and a proxy in front were not tried.",
+      "repair": "Set IdleTimeout on http.Server.",
       "skip": [
         "SlowClients"
       ],
@@ -782,6 +815,7 @@
       ],
       "proves": "After the request in Session.Logout, the same login still opened LoginCheck as this user, or it worked on another route that let this user in before. So a copy of the cookie or of the token stays valid.",
       "does_not_prove": "Only LoginCheck and the routes that let this user in before were asked, each once after the end. Before the end, only GET routes got this login, so a cache that only a write fills is not noticed. Routes with a CSRF token were not asked, and for a write without Read and without Shows, a refusal that comes too late is not noticed. Refresh tokens and other logins of the same user were not tried. The login was more than one second old.",
+      "repair": "End the session on the server at the logout, and look it up on every route.",
       "skip": [],
       "since": "v0.3.0",
       "retired": ""
@@ -804,6 +838,7 @@
       ],
       "proves": "After Session.Disable, a login from before still opened LoginCheck as this user.",
       "does_not_prove": "Only LoginCheck was asked: another route that checks the login in its own way, such as an API, may still accept it. It says nothing about other ways to disable or delete an account, or about a new login. The login was more than one second old.",
+      "repair": "End all sessions of an account when it is disabled, or check the account on each request.",
       "skip": [],
       "since": "v0.3.0",
       "retired": ""
@@ -827,6 +862,7 @@
       ],
       "proves": "After Session.TakeRole, a login from before still opened a page that the rule keeps for this role.",
       "does_not_prove": "Only GET routes without an object that are for this role alone were tried. It says nothing about rights to single objects, or about a role that was given. The login was more than one second old.",
+      "repair": "Read the role on each request, and do not keep it in the session or token.",
       "skip": [],
       "since": "v0.3.0",
       "retired": ""
@@ -849,6 +885,7 @@
       ],
       "proves": "After the request in Session.EndOthers, another login of the same user still opened LoginCheck.",
       "does_not_prove": "Only LoginCheck was asked: another route that checks the login in its own way, such as an API, may still accept it. It does not prove that the application must end them: the requirement asks for the possibility, and the test says that this route does it. The login was more than one second old.",
+      "repair": "End the other sessions when the password or second factor changes.",
       "skip": [],
       "since": "v0.3.0",
       "retired": ""
@@ -871,6 +908,7 @@
       ],
       "proves": "After Session.Expire, a login from before still opened LoginCheck as this user, or it worked on another route that let this user in before.",
       "does_not_prove": "Only LoginCheck and the routes that let this user in before were asked, each once after the end. Before the end, only GET routes got this login, so a cache that only a write fills is not noticed. Routes with a CSRF token were not asked, and for a write without Read and without Shows, a refusal that comes too late is not noticed. It says nothing about how long a login lasts, or whether it ends when nobody uses it: Expire says that its time is over. The login was more than one second old.",
+      "repair": "Check the end of the session on the server for every route, and not only in the cookie.",
       "skip": [],
       "since": "v0.9.0",
       "retired": ""
@@ -893,6 +931,7 @@
       ],
       "proves": "After the login in Session.SignIn, a cookie with a value from before the login opened LoginCheck as this user. So somebody who put that cookie into the browser of the user is signed in too.",
       "does_not_prove": "It does not prove that somebody else can put a cookie into the browser. It says nothing about whether the new login ends an older session of the user, about later steps of a login such as a second factor, or about a login with another provider. A login that is not in a cookie was not tried.",
+      "repair": "Make a new session ID at each login, and throw the old one away.",
       "skip": [],
       "since": "v0.3.0",
       "retired": ""
@@ -915,6 +954,7 @@
       ],
       "proves": "The answers for the account in Request.AccountIn and for an invented one of the same form differed again and again, in the status, the redirect, the names of the cookies, the body or the page after the redirect.",
       "does_not_prove": "The time of the answers was not compared, nor were other headers, nor what the application sends by mail. Only one account was tried, and only the forms with AccountIn: a registration or a password reset may tell it too.",
+      "repair": "Give the same answer, in the same time, whether the account exists or not.",
       "skip": [],
       "since": "v0.3.0",
       "retired": ""
@@ -944,6 +984,7 @@
       ],
       "proves": "Somebody whom only the code of a secret link lets in used the route with a wrong code, such as one that is one character short or that cannot be read. If the rule has nothing but Link, that may also be a request without a code.",
       "does_not_prove": "It does not prove that somebody can guess the code. An object without a code was not tried, as New always returns one: if its stored code is empty, an empty code may open it, so the application must always refuse an empty stored code. Whether the code expires, whether it works only once, and whether it gets into a log or a Referer header was not tried. A code in the body of a request was not tried. Nobody was tried on an object of their own.",
+      "repair": "Refuse when the code is missing, wrong or cannot be read. Compare it in constant time.",
       "skip": [],
       "since": "v0.3.0",
       "retired": ""
@@ -966,6 +1007,7 @@
       ],
       "proves": "Somebody used the route for one object with the code of another one, while every other wrong code was refused. So whoever has one link can open other objects.",
       "does_not_prove": "Both objects belonged to the same user, unless all objects of a user have one code: then the report says so, and the code of another user was tried. If a request names the object only by its code, this is not tried. Whether somebody can find out the names of other objects was not tried.",
+      "repair": "Look the object up by its code, or check that the code belongs to this object.",
       "skip": [],
       "since": "v0.3.0",
       "retired": ""
@@ -993,6 +1035,7 @@
       ],
       "proves": "20 requests came at the same moment, and more of them took effect than Race.Most allows, as Race.Count says. One request alone took effect once.",
       "does_not_prove": "It is a matter of chance whether two requests meet between the check and the write. If there is little time between them, as in memory, ten rounds may find nothing. With one processor, they find less. Several servers with one database were not tried, nor was a limit that no entry in Races names.",
+      "repair": "Check and change in one step: a conditional UPDATE, a unique key, or a lock on the row.",
       "skip": [],
       "since": "v0.9.0",
       "retired": ""
@@ -1015,6 +1058,7 @@
       ],
       "proves": "What Spec.Log returned after the attacks has a login, a password, a CSRF token or the code of a secret link that an attack sent, or that an answer set as a cookie. The report says which kind it was, and not the value.",
       "does_not_prove": "It does not prove that somebody else can read the log. Only what Log returns was looked at, and not other files or services. Only whole secrets of 12 characters or more were looked for, as they are, and with the escapes of JSON, Go, HTML and a URL, in Base64 and in hexadecimal. A password that only the functions of the test know, and a token in the body of an answer, were not looked for. What is logged only in an error that no attack caused is not seen.",
+      "repair": "Log the method, path and status. Leave out headers, bodies and the query, or remove secrets first.",
       "skip": [],
       "since": "v0.9.0",
       "retired": ""

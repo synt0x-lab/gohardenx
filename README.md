@@ -47,7 +47,8 @@ For other frameworks, there are [adapters](#frameworks).
 
 ### 2. Fill it in
 
-The new file compiles, and says in seven steps what to write. Run it after each one:
+The new file compiles, and says in seven steps what to write. After them, it has samples in comments for what the test can
+also try. Run it after each step:
 
 ```sh
 go test -run TestSecurity -v .
@@ -98,6 +99,7 @@ BROKEN  GHX-ACCESS-04  GET /notes/{id}: somebody gets at an object of another us
   status:   200
   evidence: the response contained the unique marker of the object
   repeat:   GET /notes/{id} as anna on a fresh note of ben (credentials omitted)
+  repair:   Put the user into the query: WHERE id = ? AND owner_id = ?. Answer 404 if there is no row.
 ```
 
 BROKEN means that the attack succeeded. The [other results](#three-results) are held and
@@ -362,8 +364,8 @@ Log: a.log.read,
 | `GHX-SLOW` | Does the server wait for ever for a client that sends slowly, does not read the answer, or does nothing? Only with `attack.Server`. |
 | `GHX-RULE` | Is there a route that nobody wrote a rule for? |
 
-[attacks.json](attack/attacks.json) lists every attack: what it proves, what it does not
-prove, and its CWE, OWASP Top 10 and ASVS numbers.
+[The list of all attacks](docs/attacks.md) says what each one proves, what it does not prove, how to repair what it
+finds, and its CWE, OWASP Top 10 and ASVS numbers. [attacks.json](attack/attacks.json) is the same for other programs.
 
 ## What it does not attack
 
@@ -385,6 +387,42 @@ Use other tools and reviews for these.
 
 Only `held` is green. BROKEN and INCONCLUSIVE both fail the test. The report also lists what
 was not checked, so read it once even when it is green.
+
+## For other programs: SARIF
+
+With the variable `GOHARDENX_SARIF`, each test also writes its findings into a file in SARIF 2.1.0, a format that many
+programs read. Nothing changes in the test.
+
+```sh
+rm -rf "$PWD/sarif" && GOHARDENX_SARIF="$PWD/sarif" go test -count=1 ./...
+```
+
+- **There are two kinds of files. They must not be uploaded in the same way.** Many programs close a finding that the
+  next file no longer has.
+  - `….sarif` is from a test without anything INCONCLUSIVE, where each route has a rule. Upload it as a full result,
+    also if it is empty: that closes what you repaired. What the report lists as not checked is not in the file either.
+  - `….partial.sarif` is from a test with something INCONCLUSIVE, or with a route without a rule. A finding that is
+    missing there may still be open. Upload it as a partial result, which closes nothing. With
+    [TriageX](https://github.com/synt0x-lab/triagex), that is `--partial`. Do not upload it to a program that has no
+    partial results. That happens easily if you upload a whole folder.
+- A test that was stopped before its end, for example by a panic or a time limit, writes no file.
+- Give the full path of the folder, as above: `go test` runs each package in its own folder. Begin with an empty one, because the
+  file of a test that did not run stays there. `-count=1` is needed, because a result from the cache writes nothing.
+- Each `Run`, `Prove` and `ProveRoutes` has a file and a tool name of its own, with the package and the test. `Prove` and
+  `ProveRoutes` write only what they found in the complete application.
+- The packages `app` and `app_test` can both have a test of the same name in one folder. If nothing tells which of them called
+  `Run`, the file is a partial one, and the log says so.
+- A finding that an exception or the baseline accepts is in the file with `suppressions`. TriageX then closes it, and opens
+  it again when it is no longer accepted.
+- **A route in `LeftOut` and a check in `NotChecked` are not in the file.** A program that closes what is missing also closes their
+  findings, although nobody repaired them.
+- If the file cannot be written, the test fails.
+
+## For coding agents
+
+`attack.WriteAgentRules(t, "AGENTS.md")` writes rules for coding agents into a new file: how to check a change, what a new
+route needs, and that nobody makes a red test green by weakening it. Call it once from a test, like `WriteStarter`. If there is
+such a file already, it stays as it is, and the test shows the part to add.
 
 ## In GitHub Actions
 

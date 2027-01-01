@@ -221,7 +221,7 @@ func withoutCookie(c cell) cell {
 func (r *runner) letsIn(t refusedVisit, in invented, out outcome) {
 	p := t.plan.pattern
 	f := proven(visitorGetsIn, p.String())
-	f.by = onInvented
+	f.by, f.what = onInvented, out.did(p)
 	what, since := "the response contained the unique marker of the object", eighthRelease
 	switch {
 	case out.changed:

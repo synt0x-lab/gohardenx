@@ -22,8 +22,8 @@ Write simple English: short sentences and common words.
 2. Write the attack. A result needs evidence: a changed object, or a text that only a
    successful answer shows. A status code alone is not enough.
 3. Give it the next free ID in `attack/catalog.go`: its title, CWE, OWASP Top 10 and ASVS
-   numbers, the version that it is new in, what it proves and what it does not prove. Then run
-   `go test ./attack -run TestAttacksJSON -update`.
+   numbers, the version that it is new in, what it proves, what it does not prove, and how to repair it. Then run
+   `go test ./attack -run 'TestAttacksJSON|TestAttacksPage' -update`.
 4. An attack on a route that has no rule, or that `LeftOut` names, must not send anything. If the
    attack asks for something in the `Spec`, the report lists the routes where that is missing.
 5. Take the check out of the correct application with `attack.Prove`. It must be GUARDED.

@@ -165,9 +165,13 @@ func (p *raceProofs) say(t *testing.T) {
 // that is not green, if it was not attacked to the end, or if wrong finds mistakes in the proofs.
 func proveComplete(t *testing.T, build func(*testing.T, string) Spec, wrong func(*report) []string) *report {
 	t.Helper()
+	// Only the complete application is the real one. What is found in the others is no hole.
+	file := openSarif(t)
 	var full *report
+	var trace *Trace
 	complete := func(t *testing.T) {
-		r, trace := buildAndCheck(t, build, "", nil, nil)
+		var r *report
+		r, trace = buildAndCheck(t, build, "", nil, nil)
 		full = r
 		if r == nil {
 			return
@@ -199,6 +203,9 @@ func proveComplete(t *testing.T, build func(*testing.T, string) Spec, wrong func
 	// If the build calls t.Parallel, its test only goes on when the one around it has returned. So there
 	// is one around it that is not this one, and t.Run waits for both.
 	ok := t.Run("complete", func(t *testing.T) { t.Run("app", complete) })
+	if saved := file.save(t, full, trace); saved != "" {
+		t.Log("gohardenx: " + saved)
+	}
 	switch {
 	case !ok:
 		return nil

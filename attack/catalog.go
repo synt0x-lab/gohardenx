@@ -67,6 +67,7 @@ type entry struct {
 	ASVS         []requirement `json:"asvs"`
 	Proves       string        `json:"proves"`
 	DoesNotProve string        `json:"does_not_prove"`
+	Repair       string        `json:"repair"`
 	Skip         []string      `json:"skip"` // values of NotChecked.Check
 	Since        string        `json:"since"`
 	Retired      string        `json:"retired"` // the version that no longer has the attack
@@ -300,7 +301,67 @@ func init() {
 		if catalog[i].Skip == nil {
 			catalog[i].Skip = []string{}
 		}
+		catalog[i].Repair = repairs[catalog[i].ID]
 	}
+}
+
+// repairs says for each attack how to repair what it finds. The text is in the report, in attacks.json, in
+// the files for other programs and in docs/attacks.md.
+var repairs = map[string]string{
+	visitorGetsIn:       "Check the login in front of every route, in one place. Refuse a session that the application does not know.",
+	roleMissing:         "Check the role on the server for this route, before anything is read or written.",
+	ownerRole:           "Check the role as well as the owner. Owning an object does not replace the role.",
+	foreignObject:       "Put the user into the query: WHERE id = ? AND owner_id = ?. Answer 404 if there is no row.",
+	mixedIDs:            "Check every ID in the request, also the second one, and that the objects belong together.",
+	leakingList:         "Filter the list by owner in the query, not in the page.",
+	foreignShows:        "Give the same status and text for a foreign object as for one that does not exist.",
+	nobodyMay:           "Remove the route, or refuse it for everybody.",
+	crossSiteWrite:      "Use http.CrossOriginProtection or guard, and SameSite on the session cookie.",
+	subdomainWrite:      "Accept writes from your own origin only. SameSite does not stop a subdomain.",
+	getWrites:           "Change data only with POST, PUT, PATCH or DELETE.",
+	noSniff:             "Send X-Content-Type-Options: nosniff with every answer, also with errors.",
+	framing:             "Send Content-Security-Policy: frame-ancestors 'none', or 'self' if you need it.",
+	scriptPolicy:        "Send a Content-Security-Policy that allows scripts only from your own files or with a nonce.",
+	referrerPolicy:      "Send Referrer-Policy: same-origin or no-referrer with every page.",
+	storedAnswer:        "Send Cache-Control: no-store with every answer that holds personal data.",
+	storedPublic:        "Send Cache-Control: no-store, or take the personal data off the public page.",
+	cookieScript:        "Set HttpOnly on the session cookie. guard.Cookie does.",
+	cookieSameSite:      "Set SameSite=Lax or Strict on the session cookie.",
+	cookieSecure:        "Set Secure on the session cookie, and use the prefix __Host-.",
+	routeNoRule:         "Write a rule for the route, or take the route out of the application.",
+	methodNoRule:        "Write a rule for this method, or answer it with 405.",
+	foreignRead:         "List the origins that may read, and never send back the Origin of the request unchecked.",
+	foreignWrite:        "Allow methods and credentials only for origins on your list.",
+	openRedirect:        "Accept only a path of your own. guard.LocalPath does.",
+	otherMethod:         "Ignore headers and fields that name another method, or apply them before the checks.",
+	extraField:          "Read the request into a type that has only the fields that the user may set.",
+	unlimitedBody:       "Put http.MaxBytesReader in front of every handler.",
+	foreignHostAnswered: "Answer only for your own host names, and build links from a configured address.",
+	slowHeaders:         "Set ReadHeaderTimeout on http.Server. guard.Server does.",
+	slowBody:            "Set ReadTimeout on http.Server, or a deadline for each request.",
+	slowAnswer:          "Set WriteTimeout on http.Server, or a deadline for each answer.",
+	idleClient:          "Set IdleTimeout on http.Server.",
+	afterLogout:         "End the session on the server at the logout, and look it up on every route.",
+	afterDisable:        "End all sessions of an account when it is disabled, or check the account on each request.",
+	afterTakeRole:       "Read the role on each request, and do not keep it in the session or token.",
+	afterOthers:         "End the other sessions when the password or second factor changes.",
+	keptSession:         "Make a new session ID at each login, and throw the old one away.",
+	knownAccount:        "Give the same answer, in the same time, whether the account exists or not.",
+	withoutRightCode:    "Refuse when the code is missing, wrong or cannot be read. Compare it in constant time.",
+	foreignCode:         "Look the object up by its code, or check that the code belongs to this object.",
+	afterExpire:         "Check the end of the session on the server for every route, and not only in the cookie.",
+	limitOverrun:        "Check and change in one step: a conditional UPDATE, a unique key, or a lock on the row.",
+	secretInLog:         "Log the method, path and status. Leave out headers, bodies and the query, or remove secrets first.",
+}
+
+// saysHow reports whether the evidence of this attack always says how to repair it, so that the report would
+// say it twice.
+func saysHow(id string) bool {
+	switch id {
+	case crossSiteWrite, subdomainWrite, getWrites, unlimitedBody, foreignHostAnswered, withoutRightCode, foreignCode, routeNoRule, methodNoRule:
+		return true
+	}
+	return slices.Contains([]string{"SESSION", "SLOW"}, middleOf(id))
 }
 
 func attackByID(id string) *entry {

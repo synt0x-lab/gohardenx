@@ -134,26 +134,28 @@ func ways() map[string]way {
 		"every host":         {foreignHostAnswered, "GET /account", hosts(strings.HasSuffix), hosts(func(string, string) bool { return true }), hostEnds, otherHost},
 		"another ID": {mixedIDs, getIssue, func(*testing.T) Spec { return newTracker("child", false).spec() }, func(*testing.T) Spec { return newTracker("parent", false).spec() },
 			"an own {p} and a foreign {n}", "an own {n} and a foreign {p}"},
-		"another kind":         {leakingList, "GET /all", twoKinds("note"), twoKinds("invoice"), "objects of the kind note", "objects of the kind invoice"},
-		"without a length":     {unlimitedBody, putBig, reading(true), reading(false), "a body with its Content-Length", "a body without Content-Length"},
-		"without a token":      {subdomainWrite, "POST /docs/{n}", siblings(true), siblings(false), "the CSRF token of somebody else", "an Origin in the same domain, Sec-Fetch-Site: same-site"},
-		"a visitor changes it": {visitorGetsIn, putNote, notes(access.SignedIn.On("doc"), Anonymous, false), notes(access.SignedIn.On("doc"), Anonymous, true), showsIt, changesIt},
-		"a role changes it":    {roleMissing, putNote, notes(access.Roles("admin").On("doc"), "ben", false), notes(access.Roles("admin").On("doc"), "ben", true), showsIt, changesIt},
-		"an owner changes it":  {ownerRole, putNote, notes(access.Owner("doc").WithRole("user"), "root", false), notes(access.Owner("doc").WithRole("user"), "root", true), showsIt, changesIt},
-		"others change it":     {foreignObject, putNote, notes(access.Owner("doc"), "ben", false), notes(access.Owner("doc"), "ben", true), showsIt, changesIt},
-		"a code changes it":    {withoutRightCode, "POST /drafts/{id}", linkWrites(shorter, false), linkWrites(shorter, true), showsIt, changesIt},
-		"another code does":    {foreignCode, "POST /drafts/{id}", linkWrites(nil, false), linkWrites(nil, true), showsIt, changesIt},
-		"a site changes it":    {crossSiteWrite, "POST /docs/{n}", showing(false), showing(true), answersIt, changesIt},
-		"an ID changes it":     {mixedIDs, putIssue, mixedWrite(false), mixedWrite(true), showsIt, changesIt},
-		"readable cookie":      {cookieScript, "POST /login", cookies("one=x; Secure; SameSite=Lax"), cookies("two=x; Secure; SameSite=Lax"), "the cookie one", "the cookie two"},
-		"cookie for everybody": {cookieSameSite, "POST /login", cookies("one=x; Secure; HttpOnly"), cookies("one=x; Secure; HttpOnly; SameSite=None"), noSameSite, fromAnyway},
-		"another cookie":       {cookieSameSite, "POST /login", cookies("one=x; Secure; HttpOnly"), cookies("two=x; Secure; HttpOnly"), "the cookie one", "the cookie two"},
-		"another limit":        {limitOverrun, buying, limits(1), limits(2), "more than 1 took effect", "more than 2 took effect"},
-		"another secret":       {secretInLog, account, logged("session"), logged("password"), "cookie session", "password"},
-		"cookie without HTTPS": {cookieSecure, "POST /login", cookies("one=x; HttpOnly; SameSite=Lax"), cookies("two=x; HttpOnly; SameSite=Lax"), "the cookie one", "the cookie two"},
-		"another owner":        {extraField, addItem, gives("ben"), gives("root"), "the field owner, for ben", "the field owner, for root"},
-		"one more owner":       {extraField, addItem, gives("ben"), gives("ben", "root"), "the field owner, for ben", "the field owner, for root"},
-		"told by more":         {knownAccount, signingIn, form(tells("no such account")), form(tells("no such account here")), "the status", "the body"},
+		"another kind":          {leakingList, "GET /all", twoKinds("note"), twoKinds("invoice"), "objects of the kind note", "objects of the kind invoice"},
+		"without a length":      {unlimitedBody, putBig, reading(true), reading(false), "a body with its Content-Length", "a body without Content-Length"},
+		"without a token":       {subdomainWrite, "POST /docs/{n}", siblings(true), siblings(false), "the CSRF token of somebody else", "an Origin in the same domain, Sec-Fetch-Site: same-site"},
+		"a visitor changes it":  {visitorGetsIn, putNote, notes(access.SignedIn.On("doc"), Anonymous, false), notes(access.SignedIn.On("doc"), Anonymous, true), showsIt, changesIt},
+		"any cookie changes it": {visitorGetsIn, savedNote, anyCookie(false), anyCookie(true), showsIt, changesIt},
+		"any cookie is enough":  {visitorGetsIn, savedNote, anyCookieAnswers, anyCookie(true), answersIt, changesIt},
+		"a role changes it":     {roleMissing, putNote, notes(access.Roles("admin").On("doc"), "ben", false), notes(access.Roles("admin").On("doc"), "ben", true), showsIt, changesIt},
+		"an owner changes it":   {ownerRole, putNote, notes(access.Owner("doc").WithRole("user"), "root", false), notes(access.Owner("doc").WithRole("user"), "root", true), showsIt, changesIt},
+		"others change it":      {foreignObject, putNote, notes(access.Owner("doc"), "ben", false), notes(access.Owner("doc"), "ben", true), showsIt, changesIt},
+		"a code changes it":     {withoutRightCode, "POST /drafts/{id}", linkWrites(shorter, false), linkWrites(shorter, true), showsIt, changesIt},
+		"another code does":     {foreignCode, "POST /drafts/{id}", linkWrites(nil, false), linkWrites(nil, true), showsIt, changesIt},
+		"a site changes it":     {crossSiteWrite, "POST /docs/{n}", showing(false), showing(true), answersIt, changesIt},
+		"an ID changes it":      {mixedIDs, putIssue, mixedWrite(false), mixedWrite(true), showsIt, changesIt},
+		"readable cookie":       {cookieScript, "POST /login", cookies("one=x; Secure; SameSite=Lax"), cookies("two=x; Secure; SameSite=Lax"), "the cookie one", "the cookie two"},
+		"cookie for everybody":  {cookieSameSite, "POST /login", cookies("one=x; Secure; HttpOnly"), cookies("one=x; Secure; HttpOnly; SameSite=None"), noSameSite, fromAnyway},
+		"another cookie":        {cookieSameSite, "POST /login", cookies("one=x; Secure; HttpOnly"), cookies("two=x; Secure; HttpOnly"), "the cookie one", "the cookie two"},
+		"another limit":         {limitOverrun, buying, limits(1), limits(2), "more than 1 took effect", "more than 2 took effect"},
+		"another secret":        {secretInLog, account, logged("session"), logged("password"), "cookie session", "password"},
+		"cookie without HTTPS":  {cookieSecure, "POST /login", cookies("one=x; HttpOnly; SameSite=Lax"), cookies("two=x; HttpOnly; SameSite=Lax"), "the cookie one", "the cookie two"},
+		"another owner":         {extraField, addItem, gives("ben"), gives("root"), "the field owner, for ben", "the field owner, for root"},
+		"one more owner":        {extraField, addItem, gives("ben"), gives("ben", "root"), "the field owner, for ben", "the field owner, for root"},
+		"told by more":          {knownAccount, signingIn, form(tells("no such account")), form(tells("no such account here")), "the status", "the body"},
 		"told in another way": {knownAccount, signingIn, form(func(a *formApp) { a.fails = a.says("wrong password", "no such account") }), form(func(a *formApp) {
 			a.fails = func(w http.ResponseWriter, _ *http.Request, name string, _ int) {
 				w.WriteHeader(map[bool]int{true: http.StatusUnauthorized, false: http.StatusNotFound}[name == a.account])
@@ -295,6 +297,46 @@ func siblings(token bool) func(*testing.T) Spec {
 			return !strings.HasSuffix(origin, "localhost") || token && !strings.Contains(string(b), "token-of-")
 		}, a), "cookie")
 	}
+}
+
+const savedNote = "POST /notes/{id}"
+
+// anyCookie writes for everybody who has a session cookie, even an invented one. Perhaps it only shows the note.
+func anyCookie(changes bool) func(*testing.T) Spec {
+	return func(*testing.T) Spec { return inventedWrite(changes, func(old string) string { return old }) }
+}
+
+func anyCookieAnswers(*testing.T) Spec {
+	return inventedWrite(false, func(string) string { return "" })
+}
+
+func inventedWrite(changes bool, shows func(old string) string) Spec {
+	a := newInventedApp(status(http.StatusUnauthorized, ""))
+	a.mux.HandleFunc(savedNote, func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie(a.cookie)
+		if err != nil {
+			a.visitor(w, r)
+			return
+		}
+		id := r.PathValue("id")
+		note, ok := a.notes[id]
+		name, known := a.sessions[c.Value]
+		if !ok || known && name != note[0] {
+			http.NotFound(w, r)
+			return
+		}
+		if known || changes {
+			a.notes[id] = [2]string{note[0], r.FormValue("text")}
+		}
+		_, _ = io.WriteString(w, "It is saved. "+shows(note[1]))
+	})
+	s := a.spec()
+	o := s.Objects["note"]
+	o.Read = note1
+	s.Objects["note"] = o
+	s.Routes, s.Rules[savedNote] = append(s.Routes, savedNote), access.Owner("note")
+	s.Requests[savedNote] = Request{Body: Form(url.Values{"text": {Marker}}), Shows: "It is saved"}
+	return s
 }
 
 func the(r *report, w way, words string) *finding {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -53,6 +54,136 @@ func TestAttacksJSON(t *testing.T) {
 	}
 }
 
+// longer are texts that somebody can put into a report, for what an attack finds: title, impact and
+// remediation. They are in the public domain.
+var longer = map[string]string{
+	visitorGetsIn: "VX-AUTH-10", roleMissing: "VX-AUTHZ-01", ownerRole: "VX-AUTHZ-01", nobodyMay: "VX-AUTHZ-01",
+	foreignObject: "VX-IDOR-01", mixedIDs: "VX-IDOR-01", leakingList: "VX-IDOR-01",
+	crossSiteWrite: "VX-CSRF-01", subdomainWrite: "VX-CSRF-01", getWrites: "VX-CSRF-01",
+	noSniff: "VX-MISC-03", framing: "VX-MISC-04", scriptPolicy: "VX-MISC-03", referrerPolicy: "VX-MISC-03",
+	storedAnswer: "VX-INFO-05", storedPublic: "VX-INFO-05",
+	cookieScript: "VX-MISC-02", cookieSameSite: "VX-MISC-02", cookieSecure: "VX-MISC-02",
+	foreignRead: "VX-CORS-01", foreignWrite: "VX-CORS-01", openRedirect: "VX-REDIR-01",
+	extraField: "VX-MASS-01", unlimitedBody: "VX-EXC-02", limitOverrun: "VX-RACE-01",
+	keptSession: "VX-AUTH-02", knownAccount: "VX-AUTH-01",
+}
+
+// attacksPageText is docs/attacks.md. Files for other programs link to its parts.
+func attacksPageText() string {
+	// The texts are plain ones, so what Markdown would read as a mark must not be one.
+	plain := strings.NewReplacer("<", "\\<", "*", "\\*", "_", "\\_", "[", "\\[", "`", "\\`").Replace
+	var b strings.Builder
+	b.WriteString(`# The attacks
+
+<!-- Written from attack/catalog.go by: go test ./attack -run TestAttacksPage -update -->
+
+Each attack has an ID that never changes its meaning. This page says what a finding proves, what it does not prove, and
+how to repair it. [attacks.json](../attack/attacks.json) has the same for other programs. The ASVS numbers are
+those of version 5.0.0.
+
+Where there is a longer text for a report, it is from [Vulnatrix](https://github.com/synt0x-lab/vulnatrix), and free to copy.
+`)
+	group := ""
+	for _, e := range slices.SortedFunc(slices.Values(catalog), func(a, b entry) int { return strings.Compare(a.ID, b.ID) }) {
+		if g := middleOf(e.ID); g != group {
+			fmt.Fprintf(&b, "\n## %s\n", g)
+			group = g
+		}
+		fmt.Fprintf(&b, "\n### %s\n\n**%s**\n\n", e.ID, plain(strings.ToUpper(e.Title[:1])+e.Title[1:]))
+		if e.Retired != "" {
+			fmt.Fprintf(&b, "Not tried since %s.\n\n", e.Retired)
+		}
+		fmt.Fprintf(&b, "%s\n\n- **Repair:** %s\n- **What it does not prove:** %s\n- **Standards:**", plain(e.Proves), plain(e.Repair), plain(e.DoesNotProve))
+		for _, c := range e.CWE {
+			fmt.Fprintf(&b, " [%s](https://cwe.mitre.org/data/definitions/%s.html),", c, strings.TrimPrefix(c, "CWE-"))
+		}
+		fmt.Fprintf(&b, " OWASP Top 10 %s", strings.Join(e.OWASP, ", "))
+		for i, a := range e.ASVS {
+			if i == 0 {
+				b.WriteString(", ASVS")
+			} else {
+				b.WriteString(",")
+			}
+			b.WriteString(" " + strings.TrimPrefix(a.ID, "v5.0.0-"))
+		}
+		fmt.Fprintf(&b, "\n- **Since:** %s\n", e.Since)
+		if id := longer[e.ID]; id != "" {
+			fmt.Fprintf(&b, "- **Longer text:** [%s](https://github.com/synt0x-lab/vulnatrix/blob/main/findings/%s.yaml)\n", id, id)
+		}
+	}
+	return b.String()
+}
+
+func TestAttacksPage(t *testing.T) {
+	const file = "../docs/attacks.md"
+	want := attacksPageText()
+	if *update {
+		if err := os.WriteFile(file, []byte(want), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := readText(t, file); got != want {
+		t.Error("docs/attacks.md does not fit the code; run: go test ./attack -run TestAttacksPage -update")
+	}
+	for _, e := range catalog {
+		if strings.Count(want, "\n### "+e.ID+"\n") != 1 || !strings.Contains(want, e.ID) {
+			t.Errorf("%s is not on the page once", e.ID)
+		}
+	}
+	for id, text := range longer {
+		if attackByID(id) == nil || !regexp.MustCompile(`^VX-[A-Z]+-[0-9]{2}$`).MatchString(text) {
+			t.Errorf("%s: %s", id, text)
+		}
+	}
+	for id := range repairs {
+		if attackByID(id) == nil {
+			t.Errorf("there is no %s to repair", id)
+		}
+	}
+}
+
+// inEvidence has the attacks whose evidence says how to repair it, and words from there. The report does not say
+// it twice.
+var inEvidence = map[string]string{
+	crossSiteWrite: "check Origin too", subdomainWrite: "check Origin too", getWrites: "use POST", unlimitedBody: "http.MaxBytesReader",
+	foreignHostAnswered: "refuse every host that is not yours", withoutRightCode: "Refuse when", foreignCode: "Check that the code belongs to this",
+	routeNoRule: "replace access.Rule{}", methodNoRule: "register it with a method",
+	slowHeaders: "Set ReadHeaderTimeout", slowBody: "Set ReadTimeout", slowAnswer: "Set WriteTimeout", idleClient: "Set IdleTimeout",
+}
+
+// The report says how to repair what is broken. That is no part of the evidence, which exceptions compare.
+func TestRepairInTheReport(t *testing.T) {
+	line := "\n  repair:   " + repairs[foreignObject] + "\n"
+	r := check(everybodyReads().spec(nil))
+	if text := r.String(); strings.Count(text, line) != 1 || strings.Count(r.brief()[0], line) != 1 {
+		t.Errorf("want %q once in\n%s", line, text)
+	}
+	for _, e := range catalog {
+		var b strings.Builder
+		f := proven(e.ID, readDoc)
+		f.write(&b)
+		if got := strings.Contains(b.String(), "\n  repair:   "+e.Repair+"\n"); got == (inEvidence[e.ID] != "" || middleOf(e.ID) == "SESSION") {
+			t.Errorf("%s: %v\n%s", e.ID, got, b.String())
+		}
+		b.Reset()
+		f.exception = &Exception{Until: "2027-01-31"}
+		f.write(&b)
+		if strings.Contains(b.String(), "repair:") {
+			t.Errorf("%s is accepted:\n%s", e.ID, b.String())
+		}
+	}
+	for _, f := range r.findings {
+		if strings.Contains(f.evidence, repairs[f.id]) || slices.ContainsFunc(f.what, func(s string) bool { return strings.Contains(s, repairs[f.id]) }) {
+			t.Errorf("the evidence has the repair: %q", f.evidence)
+		}
+	}
+	unclear := finding{verdict: inconclusive, title: "x"}
+	var b strings.Builder
+	if unclear.write(&b); strings.Contains(b.String(), "repair:") {
+		t.Errorf("nothing is known to be broken:\n%s", b.String())
+	}
+}
+
 func TestCatalog(t *testing.T) {
 	cwe, owasp, asvs := regexp.MustCompile(`^CWE-[1-9][0-9]*$`), regexp.MustCompile(`^A(0[1-9]|10):2025$`), regexp.MustCompile(`^v5\.0\.0-[1-9][0-9]*\.[1-9][0-9]*\.[1-9][0-9]*$`)
 	version := regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
@@ -62,7 +193,7 @@ func TestCatalog(t *testing.T) {
 			t.Errorf("%s: bad or used twice", e.ID)
 		}
 		ids[e.ID], titles[e.Title] = true, true
-		if len(e.CWE) == 0 || len(e.OWASP) == 0 || e.ASVS == nil || e.Skip == nil || e.Proves == "" || e.DoesNotProve == "" ||
+		if len(e.CWE) == 0 || len(e.OWASP) == 0 || e.ASVS == nil || e.Skip == nil || e.Proves == "" || e.DoesNotProve == "" || e.Repair == "" ||
 			!version.MatchString(e.Since) || e.Retired != "" && !version.MatchString(e.Retired) {
 			t.Errorf("%s: something is missing", e.ID)
 		}
@@ -258,6 +389,9 @@ func TestEveryAttackSucceeds(t *testing.T) {
 			t.Errorf("%s: the attack did not succeed:\n%s", e.ID, r)
 		}
 		for _, f := range r.findings {
+			if words := inEvidence[f.id]; !strings.Contains(f.evidence, words) {
+				t.Errorf("%s: the report has no repair, and the evidence does not say %q: %q", f.id, words, f.evidence)
+			}
 			if !hasWhat(f) {
 				t.Errorf("%s: whether the ID says what succeeded is wrong: %q", f.id, f.what)
 			}

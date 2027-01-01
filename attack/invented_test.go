@@ -277,6 +277,9 @@ func TestInventedSession(t *testing.T) {
 			before := 0
 			beforeInvented = func(r *report) { before = r.held }
 			run := check(s)
+			if i := slices.IndexFunc(run.findings, func(f *finding) bool { return !hasWhat(f) }); i >= 0 {
+				t.Errorf("%s does not say what succeeded: %q", run.findings[i].route, run.findings[i].what)
+			}
 			if got := inventedOnly(run); !slices.Equal(got, tt.want) || len(run.findings) != len(tt.want) {
 				t.Errorf("want %q, got %q:\n%s", tt.want, got, run)
 			}
@@ -740,6 +743,9 @@ func TestInventedSessionWrites(t *testing.T) {
 		var found []string
 		if name == "any cookie" {
 			found = []string{"BROKEN " + write}
+		}
+		if slices.ContainsFunc(r.findings, func(f *finding) bool { return !hasWhat(f) }) {
+			t.Errorf("%s: a finding does not say what succeeded:\n%s", name, r)
 		}
 		if got := inventedOnly(r); !slices.Equal(got, found) || !strings.Contains(r.String(), tt.want) || len(found) > 0 && !strings.Contains(r.String(), "is new in v0.9.0") {
 			t.Errorf("%s: want %q and %q, got %q:\n%s", name, found, tt.want, got, r)

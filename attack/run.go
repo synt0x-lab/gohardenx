@@ -17,12 +17,14 @@ import (
 func Run(t testing.TB, spec Spec) {
 	t.Helper()
 	onlyInTests()
+	file := openSarif(t)
 	r := checkWithFiles(spec, t.Name())
+	saved := file.save(t, r, spec.Trace)
 	if r.green() {
-		t.Log("\n" + r.String())
+		t.Log("\n" + r.String() + saved)
 		return
 	}
-	t.Errorf("\n%s\nRun again: go test -run '^%s$'", r, t.Name())
+	t.Errorf("\n%s\n%sRun again: go test -run '^%s$'", r, saved, t.Name())
 	summarize(t, t.Name(), r, r.brief()...)
 }
 

@@ -104,7 +104,7 @@ func TestTables(t *testing.T) {
 		}
 	}
 	pages, _ := filepath.Glob("../../*.md")
-	for _, page := range append(pages, "../../docs/frameworks.md", "../../docs/files.md", "../../docs/threat-model.md", "../../measure/gobreakx/README.md") {
+	for _, page := range append(pages, "../../docs/frameworks.md", "../../docs/files.md", "../../docs/attacks.md", "../../docs/threat-model.md", "../../measure/gobreakx/README.md") {
 		for _, part := range strings.Split(read(t, page), "](")[1:] {
 			link, _, _ := strings.Cut(part, ")")
 			link, _, _ = strings.Cut(link, "#")
