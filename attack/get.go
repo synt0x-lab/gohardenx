@@ -24,16 +24,16 @@ func (r *runner) attackByLink(pl plan, got, maybe []success) {
 	for _, g := range slices.Concat(got, maybe) {
 		cells = append(cells, g.cell)
 	}
-	tried := map[bool]bool{}
+	tried := map[[2]bool]bool{} // own or not, of a user or of a group
 	for i, c := range append(cells, r.ownCells(pl)...) {
-		owns := r.relationOf(c.name, c.owner).own()
-		if tried[owns] {
+		what := [2]bool{r.relationOf(c.name, c.owner).own(), slices.Contains(r.users, c.owner)}
+		if tried[what] {
 			continue
 		}
 		c.allowed, c.link = false, true // a change that cannot be explained must be reported
 		out := r.attempt(pl, c)
 		// Who was turned away shows nothing, so the next one is tried.
-		tried[owns] = i < len(got) || out.problem != nil || out.changed || out.status < 400
+		tried[what] = i < len(got) || out.problem != nil || out.changed || out.status < 400
 		f := proven(getWrites, route)
 		f.advised, f.evidence = true, "Read showed something else after the request of an allowed actor; a link or an image on any page can send it, so use POST"
 		f.repeat = route + " as " + c.name + " (credentials omitted)"

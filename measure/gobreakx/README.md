@@ -19,7 +19,7 @@ never replaces a result that is there.
 
 ## Result for GoBreakX 0.1.8
 
-Measured on 2027-01-01 with the source code of GoHardenX v0.9.0.
+Measured on 2027-01-01 with the source code of GoHardenX v0.9.1.
 
 | Case | Attack | What the Spec has for it, besides rules, objects and requests | Vulnerable image | Secure image |
 |---|---|---|---|---|

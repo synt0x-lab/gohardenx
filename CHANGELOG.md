@@ -8,6 +8,34 @@ Each adapter has a version of its own. Its changes are listed here too, under it
 
 ## [Unreleased]
 
+## [0.9.1] - 2027-01-02
+
+This is only about tests that use `Actor.Groups`. For all others, the requests, the report and the snapshot stay the same.
+
+**A test that was green can become red,** because more is attacked: see below. A snapshot needs one update.
+
+### Fixed
+
+- **If users and groups can own the same kind of object, both are now attacked.** Until now, an actor was tried on an object of
+  another user or of another group, whichever came first in `Owners`. So a test could be green although everybody got at the
+  objects of all groups. The order of `Owners` no longer matters. This is also true for:
+  - a visitor without a login, and an invented session cookie,
+  - a wrong code of a link,
+  - somebody whom a rule with only a role keeps out. Another user in the same group is tried there too,
+  - a login that is over, and a `GET` that changes something: on an own object and on one of the group,
+  - a request that names objects of two kinds, such as `/boards/{board}/notes/{id}`: each of them is tried with what
+    another group or another user in the same group has, next to an own one.
+- If everybody whom the rule keeps out is in the same group, the result is now INCONCLUSIVE, because nobody tries what belongs to
+  that group. Add an actor who is not in it.
+- In a request with objects of two kinds, two wrong results are gone. An object of the actor's own group is no longer taken for a
+  foreign one, which was a false `GHX-ACCESS-05`. And the second object now belongs to the actor if it can, and not to somebody
+  else in the group, which was INCONCLUSIVE.
+
+### Changed
+
+- **The snapshot has a new word, `of another group`.** Until now, such an object was `of another user` there. Update it with
+  `GOHARDENX_UPDATE=snapshot`, and read the new lines: they say what an actor gets on an object of another group.
+
 ## [0.9.0] - 2027-01-01
 
 **After this update, a test that uses one of three old names does not compile,** and a test that was green can become red.

@@ -21,7 +21,7 @@ import (
 // attackMixed is called for an actor who got through with an own object.
 func (r *runner) attackMixed(pl plan, own cell, proof, known bool) {
 	// Which values come from an object shows only when there is one.
-	created, prob := r.create(pl, own.owner, newMarker())
+	created, prob := r.create(pl, own.name, own.owner, newMarker())
 	if prob != nil {
 		r.undecided(pl.pattern, *prob, own.name)
 		return
@@ -35,6 +35,9 @@ func (r *runner) attackMixed(pl plan, own cell, proof, known bool) {
 	_, strange := r.ownersFor(own.name, pl.owners)
 	try := func(c cell) {
 		for _, kind := range pl.foreignKinds(c.mix) {
+			if r.relationOf(c.name, r.partner(c.name, c.owner, kind)).own() {
+				continue // the other user has it from a group that the actor is in too
+			}
 			of := pl
 			of.primary = kind
 			if _, ok := knownFor[kind]; !ok {
@@ -52,6 +55,12 @@ func (r *runner) attackMixed(pl plan, own cell, proof, known bool) {
 			}
 		}
 	}
+	for _, s := range r.swaps(pl, own, strange) {
+		c := cell{name: own.name, owner: s.owner, mix: &mix{own: own.owner, swap: &s}}
+		if kinds := pl.foreignKinds(c.mix); len(kinds) == 1 && slices.ContainsFunc(pl.mixable(), func(k string) bool { return pl.ownKey(c.mix, k) }) {
+			try(c)
+		}
+	}
 }
 
 // judgeMixed asks for evidence that the object of the other user was reached.
@@ -61,7 +70,7 @@ func (r *runner) judgeMixed(pl plan, c cell, out outcome, proof, known bool) {
 	p, values := pl.pattern, pl.describe(c.mix)
 	f := proven(mixedIDs, p.String())
 	f.what = append([]string{values}, out.did(p)...)
-	f.repeat = fmt.Sprintf("%s as %s, with %s of a fresh %s of %s (credentials omitted)", p, c.name, values, pl.primary, c.owner)
+	f.repeat = fmt.Sprintf("%s as %s, with %s of a fresh %s of %s (credentials omitted)", p, c.name, values, pl.primary, r.partner(c.name, c.owner, pl.primary))
 	// The page may show an own object, or other data of the foreign one. Only an
 	// empty answer to a write that changed nothing tells enough.
 	silent := known && p.writes() && strings.TrimSpace(out.body) == ""
@@ -116,6 +125,9 @@ func (pl plan) kindOf(key string) string {
 
 // ownKey reports whether the attacker's own object fills the key.
 func (pl plan) ownKey(m *mix, key string) bool {
+	if m.swap != nil {
+		return pl.kindOf(key) != m.swap.kind
+	}
 	keys := pl.mixable()
 	i := slices.Index(keys, key)
 	if i < 0 {
@@ -152,7 +164,7 @@ func (pl plan) describe(m *mix) string {
 // it tries again with other own objects.
 func (r *runner) mixed(pl plan, c cell, foreign Params) (Params, *problem) {
 	for range 3 {
-		created, prob := r.create(pl, c.mix.own, newMarker())
+		created, prob := r.create(pl, c.name, c.mix.own, newMarker())
 		if prob != nil {
 			return nil, prob
 		}

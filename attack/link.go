@@ -242,7 +242,7 @@ func (r *runner) checkCode(pl plan) *problem {
 			return &problem{title: "Request.Params has the code", reason: "the code must be the one that New returns; remove {" + k + "} there"}
 		}
 	}
-	created, prob := r.create(pl, r.somebodyElse(pl, ""), newMarker())
+	created, prob := r.create(pl, "", r.somebodyElse(pl, ""), newMarker())
 	if prob != nil {
 		return prob
 	}

@@ -20,7 +20,8 @@ type worked struct {
 	visitor []outcome // what a visitor without a login got
 }
 
-// rememberWorked keeps the best success of each actor: one that changed or showed the object.
+// rememberWorked keeps the best success of each actor: one that changed or showed the object. What belongs to a
+// group has one of its own, because an application may look up the groups of a login apart from its user.
 func (r *runner) rememberWorked(pl plan, got, turnedAway []success, proof bool) {
 	if pl.coded || slices.ContainsFunc(pl.rule.Grants, func(g access.Grant) bool { return g.Who == access.WhoAnyone }) {
 		return // somebody without a login may use it, and so may one whose login is over
@@ -31,18 +32,25 @@ func (r *runner) rememberWorked(pl plan, got, turnedAway []success, proof bool) 
 			visitor = append(visitor, s.out)
 		}
 	}
-	best := map[string]success{}
-	var names []string
-	for _, s := range got {
-		old, there := best[s.cell.name]
-		if !there || !old.out.proof(pl.pattern.writes()) && s.out.proof(pl.pattern.writes()) {
-			best[s.cell.name] = s
-		}
-		note(&names, s.cell.name)
+	type who struct {
+		actor string
+		user  bool // owns the object
 	}
-	for _, name := range names {
-		s := best[name]
-		r.worked = append(r.worked, worked{pl, s.cell, proof, s.out.contains(r.actor(name).Sees), visitor})
+	best := map[who]success{}
+	var all []who
+	for _, s := range got {
+		w := who{s.cell.name, slices.Contains(r.users, s.cell.owner)}
+		old, there := best[w]
+		if !there || !old.out.proof(pl.pattern.writes()) && s.out.proof(pl.pattern.writes()) {
+			best[w] = s
+		}
+		if !there {
+			all = append(all, w)
+		}
+	}
+	for _, w := range all {
+		s := best[w]
+		r.worked = append(r.worked, worked{pl, s.cell, proof, s.out.contains(r.actor(w.actor).Sees), visitor})
 	}
 }
 
