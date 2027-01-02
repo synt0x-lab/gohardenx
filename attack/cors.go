@@ -140,7 +140,7 @@ func (r *runner) readAsOrigin(pl plan, got []success) {
 	}
 	// One object is enough, because nothing is written.
 	marker := newMarker()
-	created, prob := r.create(pl, c.owner, marker)
+	created, prob := r.create(pl, c.name, c.owner, marker)
 	if prob != nil {
 		r.undecided(p, *prob, c.name)
 		return
@@ -163,7 +163,7 @@ func (r *runner) readAsOrigin(pl plan, got []success) {
 	q, open := pl.request.withoutBody(), false
 	for i, origin := range foreignOrigins(r.spec.Target.origin(p)) {
 		if pl.coded && i > 0 { // the code may work only once
-			if created, prob = r.create(pl, c.owner, marker); prob != nil {
+			if created, prob = r.create(pl, c.name, c.owner, marker); prob != nil {
 				r.undecided(p, *prob, c.name)
 				return
 			}
@@ -298,7 +298,7 @@ func (r *runner) writeAsOrigin(pl plan, v success) {
 		r.report.corsSimple = true
 		return
 	}
-	created, prob := r.create(pl, v.cell.owner, newMarker())
+	created, prob := r.create(pl, v.cell.name, v.cell.owner, newMarker())
 	if prob != nil {
 		r.undecided(p, *prob, v.cell.name)
 		return

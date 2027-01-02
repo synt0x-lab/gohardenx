@@ -109,7 +109,8 @@ func (c cell) kind() attackKind {
 type mix struct {
 	first    int
 	ownFirst bool
-	own      string // the owner of the own object
+	own      string   // the owner of the own object
+	swap     *besides // in place of first and ownFirst
 }
 
 type plan struct {
@@ -218,7 +219,7 @@ func (r *runner) plan(p pattern, rule access.Rule) (plan, *problem) {
 	owners := r.users
 	if len(pl.kinds) > 0 {
 		owners = slices.DeleteFunc(slices.Clone(r.ownersOf(pl.kinds[0])), func(n string) bool {
-			return slices.ContainsFunc(pl.kinds, func(k string) bool { return r.partner(n, k) == "" })
+			return slices.ContainsFunc(pl.kinds, func(k string) bool { return r.partner("", n, k) == "" })
 		})
 	}
 	if len(pl.kinds) > 0 && len(owners) == 0 {
@@ -270,15 +271,21 @@ func (r *runner) plan(p pattern, rule access.Rule) (plan, *problem) {
 			}
 			continue
 		}
-		refused = append(refused, c)
+		others := r.othersFor(pl, a.Name)
+		for _, o := range others {
+			refused = append(refused, cell{name: a.Name, owner: o})
+		}
 		for _, o := range own {
-			if pl.primary != "" && c.owner != o {
+			if pl.primary != "" && !slices.Contains(others, o) {
 				// The application may let the owner in although the rule does not.
 				refused = append(refused, cell{name: a.Name, owner: o, own: true})
 			}
 		}
 	}
-	refused = append(refused, cell{name: Anonymous, owner: somebodyElse(""), foreign: pl.owned})
+	r.checkOutside(pl, refused)
+	for _, o := range r.othersFor(pl, "") {
+		refused = append(refused, cell{name: Anonymous, owner: o, foreign: pl.owned})
+	}
 	if pl.link != nil {
 		with, alone := pl.withLink(refused, r.relationOf)
 		if alone && (len(allowed) > 0 || len(rule.Grants) == 0) {
@@ -297,11 +304,12 @@ func (r *runner) plan(p pattern, rule access.Rule) (plan, *problem) {
 	return pl, nil
 }
 
-// somebodyElse prefers an owner who has nothing to do with the actor.
+// somebodyElse prefers an owner who has nothing to do with the actor. It is for somebody who may use the
+// object of anybody. For a refusal, one owner is not enough: see othersFor.
 func (r *runner) somebodyElse(pl plan, actor string) string {
-	for _, rel := range []relation{outsider, mate} {
+	for _, most := range []relation{stranger, mate} {
 		for _, o := range pl.owners {
-			if r.relationOf(actor, o) == rel {
+			if r.relationOf(actor, o) <= most {
 				return o
 			}
 		}
@@ -352,9 +360,18 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 	stop := func(p problem) outcome { out.problem = &p; return out }
 	kind := r.kind
 	objectMarker := newMarker()
-	created, prob := r.create(pl, c.owner, objectMarker)
+	var created map[string]Params
+	var prob *problem
+	if c.mix != nil && c.mix.swap != nil {
+		created, out.same, prob = r.swapped(pl, c, objectMarker)
+	} else {
+		created, prob = r.create(pl, c.name, c.owner, objectMarker)
+	}
 	if prob != nil {
 		return stop(*prob)
+	}
+	if out.same {
+		return out
 	}
 	original := created[pl.primary]
 	named := pl.named(created[pl.primaryKind()])
@@ -393,7 +410,7 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 		}
 		return stop(problem{title: "nothing fills {" + name + "}", reason: reason})
 	}
-	if c.mix != nil {
+	if c.mix != nil && c.mix.swap == nil {
 		if params, prob = r.mixed(pl, c, params); prob != nil {
 			return stop(*prob)
 		}
@@ -426,7 +443,7 @@ func (r *runner) request(pl plan, c cell, missing Params, w *watch) (out outcome
 	// come last if the actor is also the reader.
 	readerFirst := false
 	if w != nil {
-		name := r.readerOf(pl.primary, c.owner)
+		name := r.readerOf(pl.primary, r.partner(c.name, c.owner, pl.primary))
 		if w.reader, prob = r.signIn(name, true); prob != nil {
 			return stop(*prob)
 		}
@@ -568,15 +585,15 @@ func (r *runner) unusedKeys(pl plan) []problem {
 	return out
 }
 
-// create makes one fresh object of every kind for one user.
-func (r *runner) create(pl plan, owner, marker string) (map[string]Params, *problem) {
+// create makes one fresh object of every kind for one owner.
+func (r *runner) create(pl plan, actor, owner, marker string) (map[string]Params, *problem) {
 	created := map[string]Params{}
 	for _, k := range pl.kinds {
 		m := marker
 		if k != pl.primary {
 			m = newMarker()
 		}
-		params, err := r.spec.Objects[k].New(r.partner(owner, k), m)
+		params, err := r.spec.Objects[k].New(r.partner(actor, owner, k), m)
 		if err != nil {
 			return nil, newFailed(k, err)
 		}
@@ -966,7 +983,8 @@ func (r *runner) attackCells(pl plan) map[string]bool {
 	}
 	pl.strange = r.strangers(pl)
 	clear(r.alive)
-	gotIn := map[string]bool{} // refused actors who got at an object of somebody else
+	gotIn := map[string]bool{}    // refused actors who got in
+	atOthers := map[string]bool{} // at an object of somebody else
 	succeeded, proof, effect := false, false, false
 	var owners []cell // who succeeded with an own object
 	var got []success
@@ -974,7 +992,7 @@ func (r *runner) attackCells(pl plan) map[string]bool {
 	known := false      // an own object is recognized by its marker or a change
 	var turnedAway []success
 	for _, c := range pl.cells {
-		if gotIn[c.name] {
+		if gotIn[c.name] && (c.own || !atOthers[c.name]) {
 			continue // the own object is nothing special then
 		}
 		out := r.attempt(pl, c)
@@ -1003,12 +1021,15 @@ func (r *runner) attackCells(pl plan) map[string]bool {
 		}
 		before := r.report.held
 		visitor := c.name == Anonymous && (p.method == http.MethodGet || p.writes()) && pl.link == nil
-		gotIn[c.name] = r.judgeRefused(pl, c, out, succeeded, proof) || gotIn[c.name]
+		got := r.judgeRefused(pl, c, out, succeeded, proof)
+		if got {
+			gotIn[c.name], atOthers[c.name] = true, !c.own
+		}
 		if out.problem == nil {
 			turnedAway = append(turnedAway, success{c, out})
 		}
 		switch {
-		case gotIn[c.name]:
+		case got:
 			r.measured(pl, c, breaksIn)
 		case r.report.held > before:
 			r.measured(pl, c, refused)

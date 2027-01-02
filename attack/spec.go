@@ -155,8 +155,9 @@ type Actor struct {
 	User string
 	// Groups are other owners whose objects this actor may use like own ones, such as a team.
 	// Name them in Owners of each kind of object that a group can own; New then gets the name of
-	// the group. An object of another user in the same group is still that of somebody else, and
-	// it is attacked too. So let two users be in each group. A group must not have the name of a user.
+	// the group. The actor is tried on an object of another user, of another group, and of another
+	// user in the same group, if somebody like that can own one. So let two users be in each group,
+	// and somebody outside it. A group must not have the name of a user.
 	// An actor without the groups of the user, such as a token for personal data only, leaves them out.
 	Groups []string
 	// LoginCheck replaces Spec.LoginCheck for this actor.
@@ -210,7 +211,7 @@ type Object struct {
 	// one in Actors whose User is the owner, so list a user's full login first.
 	ReadAs string
 	// Owners names the users (Actor.User) and the groups (Actor.Groups) who can own such an
-	// object. By default all users can, and no group.
+	// object, in any order. By default all users can, and no group. If both can, both are attacked.
 	Owners []string
 }
 

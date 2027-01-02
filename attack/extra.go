@@ -242,7 +242,7 @@ func (r *runner) passedOn(pl plan, c cell, e Extra, plain, with extraRound, othe
 // roundOfExtra sends the request once, and looks at Read before and after it.
 func (r *runner) roundOfExtra(pl plan, c cell, e Extra, with bool) (out extraRound, prob *problem) {
 	clear(r.alive)
-	created, prob := r.create(pl, c.owner, newMarker())
+	created, prob := r.create(pl, c.name, c.owner, newMarker())
 	if prob != nil {
 		return out, prob
 	}

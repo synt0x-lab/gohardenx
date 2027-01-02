@@ -45,9 +45,9 @@ other computers. Please do not change that to attack a system that is not yours.
 ```sh
 sha256sum --check SHA256SUMS
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity="https://github.com/synt0x-lab/gohardenx/.github/workflows/release.yml@refs/tags/v0.9.0" \
+  --certificate-identity="https://github.com/synt0x-lab/gohardenx/.github/workflows/release.yml@refs/tags/v0.9.1" \
   --certificate-oidc-issuer=https://token.actions.githubusercontent.com SHA256SUMS
-gh attestation verify gohardenx-0.9.0-attacks.json --repo synt0x-lab/gohardenx
+gh attestation verify gohardenx-0.9.1-attacks.json --repo synt0x-lab/gohardenx
 ```
 
 The modules themselves are checked by `go`, with the public checksum database.

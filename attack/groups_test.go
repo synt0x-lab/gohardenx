@@ -20,7 +20,7 @@ type teamUser struct {
 	teams []string
 	role  string
 }
-type teamThing struct{ team, person, project, text string }
+type teamThing struct{ team, person, project, text, code string }
 type teamApp struct {
 	route.Mux
 	bug    string
@@ -344,7 +344,7 @@ func TestSnapshotOwner(t *testing.T) {
 	for _, u := range append(r.access["GET /notes/{id}"], r.access["GET /keys/{id}"]...) {
 		seen[u.Object+", "+u.Result] = true
 	}
-	want := map[string]bool{"of a group of the actor, allowed": true, "of another user in the same group, refused": true, "of another user, refused": true, "own, allowed": true}
+	want := map[string]bool{"of a group of the actor, allowed": true, "of another user in the same group, refused": true, "of another user, refused": true, "of another group, refused": true, "own, allowed": true}
 	if !maps.Equal(seen, want) {
 		t.Errorf("got %v", sortedKeys(seen))
 	}

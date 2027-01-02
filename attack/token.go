@@ -117,7 +117,7 @@ func (r *runner) openPage(pl plan, page, name string) (pattern, Request, Params,
 			return fail("the page needs an object, and this actor cannot own one; name another page in FromFor")
 		}
 		var prob *problem
-		if created, prob = r.create(pl, user, newMarker()); prob != nil {
+		if created, prob = r.create(pl, name, user, newMarker()); prob != nil {
 			return of.pattern, of.request, nil, prob
 		}
 	}
